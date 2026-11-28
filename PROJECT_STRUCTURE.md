@@ -17,7 +17,7 @@ hreader/
 │   │   ├── main.js             # Vue 应用入口
 │   │   ├── App.vue             # 书架、阅读器、聊天侧栏和设置的组装
 │   │   ├── features/
-│   │   │   ├── Bookshelf/      # 书架、书籍网格和首次启动引导
+│   │   │   ├── Bookshelf/      # 文件夹与 Zotero 书架、网格和列表、首次启动引导
 │   │   │   ├── Reader/         # PDF 阅读器、选文菜单和页内交互
 │   │   │   ├── ChatPanel/      # 侧栏会话列表、消息展示和输入
 │   │   │   └── SettingsMenu.vue # 应用设置及 AI 供应商和模型选择
@@ -38,7 +38,7 @@ hreader/
 
 | 模块 | 主要入口和职责 |
 | --- | --- |
-| `services/book/` | `bookservice.go` 管理书籍目录与 PDF 文件访问，`reading_progress.go` 保存阅读位置，`annotation_service.go` 保存关联侧栏消息的大头针，`note_service.go` 管理页内笔记。截图相关文件提供 Go 端剪贴板接口。 |
+| `services/book/` | `bookservice.go` 管理书籍目录与 PDF 文件访问，`zotero.go` 检测 Zotero 数据目录并只读查询 SQLite，`zotero_local_api.go` 在数据库锁定时通过 Zotero 本地 API 读取文库。`reading_progress.go` 保存阅读位置，`annotation_service.go` 保存关联侧栏消息的大头针，`note_service.go` 管理页内笔记。截图相关文件提供 Go 端剪贴板接口。 |
 | `services/chat/` | `service.go` 提供 Wails 聊天接口。侧栏会话由 `session_manager.go`、`global_session.go`、`message_handler.go` 和 `store.go` 协作处理。`inline_conversation.go` 管理页内对话。`config_manager.go` 负责聊天服务的模型配置。 |
 | `services/config/` | `config.go` 负责应用配置的读取与写入，`api_profiles.go` 定义 API 供应商、模型、侧栏与页内模型选择及旧配置迁移。 |
 | `services/dictionary/` | `dictionary.go` 读取嵌入的 `ecdict.csv`，为 PDF 选文提供离线英文查词。 |
@@ -48,6 +48,7 @@ hreader/
 
 | 功能 | 主要文件 |
 | --- | --- |
+| 书架 | `features/Bookshelf/Bookshelf.vue` 管理目录或集合导航、搜索和视图切换。`useLibrary.js` 扫描目录、检测 Zotero 文库并加载所选模式。`BookGrid.vue` 展示网格或列表，`BookCover.vue` 按需生成 PDF 首页缩略图。 |
 | PDF 加载和渲染 | `features/Reader/Reader.vue` 组装阅读器。`usePdfDocument.js` 加载 PDF 并配置 Worker，`usePdfPages.js` 和 `PdfPageShell.vue` 负责页面渲染。 |
 | 阅读和选文交互 | 阅读器的 `composables/` 包含缩放、滚动、阅读进度、公式导航及截图逻辑。`SelectionActionMenu.vue` 展示选文操作和查词结果。 |
 | 页内标记 | `AnnotationPin.vue` 显示关联侧栏消息的大头针。`NoteMarker.vue` 显示页内笔记和对话标记。`useNotes.js` 管理笔记，`useInlineAsk.js` 与 `InlineAskPopup.vue` 管理页内对话。 |
@@ -55,6 +56,12 @@ hreader/
 | 截图交付 | 阅读器下的 `useScreenshot.ts` 生成截图，公共 `composables/useScreenshot.js` 负责复制到剪贴板及向已打开的侧栏添加图片附件。 |
 
 前端通过 `frontend/bindings/` 调用 `main.go` 中注册的 Wails 服务。修改 Go 服务接口后，构建任务会重新生成绑定。
+
+## 书架数据流
+
+- **文件夹模式**递归扫描所选目录中的 PDF。前端根据相对路径构建目录树，并按文件名筛选。
+- **Zotero 模式**在所选目录含有 `zotero.sqlite` 时可用。Go 服务读取个人文库的集合、父子关系和附件归属，并定位 `storage/` 中已下载的 PDF。数据库锁定时，服务改用 Zotero 的本机 API。API 未启用或无法连接时，书架显示设置引导，并允许重试或切回文件夹模式。
+- 两种模式都将本地 PDF 路径交给现有阅读器。网格按需读取 PDF 首页，并在内存中缓存缩略图。
 
 ## 本地数据
 
@@ -64,4 +71,4 @@ hreader/
 | `<用户配置目录>/hreader/config.json` | 应用设置、书架路径、API 供应商凭据及模型选择。 |
 | `<用户配置目录>/hreader/chat_store/scopes/` | `library/` 存放书架侧栏会话，`books/<book_hash>/` 存放单本书的侧栏会话和 `inline_sessions/` 页内对话。 |
 
-用户配置目录由 Go 的 `os.UserConfigDir()` 决定。PDF 保存在用户选定的书籍目录中。
+用户配置目录由 Go 的 `os.UserConfigDir()` 决定。PDF 保留在原位置。Zotero 的数据库和附件由 Zotero 管理，H-Reader 以只读方式访问。
