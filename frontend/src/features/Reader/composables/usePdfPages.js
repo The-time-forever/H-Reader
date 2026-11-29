@@ -1,4 +1,4 @@
-import { ref, onBeforeUnmount } from "vue";
+import { nextTick, ref, watch, onBeforeUnmount } from "vue";
 import 'pdfjs-dist';
 import { TextLayerBuilder } from 'pdfjs-dist/web/pdf_viewer.mjs';
 
@@ -28,6 +28,38 @@ export function usePdfPages(
     const renderTasks = new Map();         // 存储每个页面的渲染任务，用于取消
 
     const pageWidth = ref(600); // 统一管理页面宽度，所有缩放路径都通过修改它来触发重新渲染
+
+    const pageAspectRatios = ref({});
+    const paintedPages = ref(new Set());
+    const renderedWidths = new Map();
+    let layoutJob = null;
+
+    // Keep the same point on the same page in view while zoom changes all page boxes.
+    watch(pageWidth, async () => {
+        const reader = readerContainer.value;
+        if (!reader) return;
+        const viewportTop = reader.getBoundingClientRect().top + reader.clientTop;
+        // The first page whose bottom is below the viewport top is also
+        // the anchor when the viewport starts in a gap between pages.
+        let low = 1;
+        let high = totalPages.value;
+        while (low < high) {
+            const mid = Math.floor((low + high) / 2);
+            const rect = pageContainerRefs[mid]?.getBoundingClientRect();
+            if (!rect || rect.bottom > viewportTop) high = mid;
+            else low = mid + 1;
+        }
+        const anchor = pageContainerRefs[low];
+        if (!anchor) return;
+        const rect = anchor.getBoundingClientRect();
+        const offset = viewportTop - rect.top;
+        const job = layoutJob;
+        await nextTick();
+        if (job !== layoutJob || pageContainerRefs[low] !== anchor) return;
+        const resized = anchor.getBoundingClientRect();
+        const scaledOffset = offset > 0 && rect.height ? offset * resized.height / rect.height : offset;
+        reader.scrollTop += resized.top + scaledOffset - viewportTop;
+    });
 
     let pageObserver = null;    // 交叉观察器实例
     let renderTimeout = null;   // 渲染节流定时器
@@ -63,6 +95,8 @@ export function usePdfPages(
             
         } else {
             cancelPageRender(pageNum);
+            paintedPages.value.delete(pageNum);
+            renderedWidths.delete(pageNum);
             // 清除引用
             delete pageContainerRefs[pageNum];
             delete pageCanvasRefs[pageNum];
@@ -75,6 +109,10 @@ export function usePdfPages(
      */
     const ClearPages = async () => { 
         if (renderTimeout) clearTimeout(renderTimeout);
+        layoutJob = null;
+        pageAspectRatios.value = {};
+        paintedPages.value.clear();
+        renderedWidths.clear();
         pageObserver?.disconnect();
         for (const pageNum of new Set([...renderJobs.keys(), ...textLayers.keys()])) {
             cancelPageRender(pageNum);
@@ -89,11 +127,8 @@ export function usePdfPages(
      * @returns {Object} 包含 viewport 和 outputScale 的对象
      */
     const computePageViewport = (page) => {
-        const pageWidthInPoints = page.view[2] - page.view[0];  // PDF 页面宽度（单位：点, 也就是1/72英寸）
-        const scale = pageWidth.value / pageWidthInPoints; // 每个点对应的像素数，pageWidth是我们设定的页面宽度（单位：像素）
-        // 根据我们提供的scale计算viewport，viewport.width应该等于pageWidth.value
-        //  viewport包含了页面的尺寸和变换信息，比如页面的宽高（单位：像素）
-        const viewport = page.getViewport({ scale });
+        const naturalViewport = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: pageWidth.value / naturalViewport.width });
         // 高分辨率渲染（考虑 devicePixelRatio）
         // devicePixelRatio 是一个表示设备像素与CSS像素之间关系的值。对于普通屏幕，这个值通常是1；
         // 对于高DPI屏幕（如Retina显示屏），这个值可能是2或更高。这意味着在高DPI屏幕上，每个CSS像素实际上由多个物理像素组成。
@@ -102,45 +137,48 @@ export function usePdfPages(
         return { viewport, outputScale };
     };
 
-    /**
-     * 使用第1页的高度为所有页面容器预先设置高度，避免首屏滚动条先"跳一下"再稳定
-     */
-    const InitPageHeights = async () => { 
-        if (!pdfDoc.value || totalPages.value === 0) return;
-    
-        try {
-            const firstPage = await pdfDoc.value.getPage(1);
-            const { viewport } = computePageViewport(firstPage);
-    
-            // 用 Vue refs 遍历所有页面容器，而不是 querySelectorAll
-            for (let i = 1; i <= totalPages.value; i++) {
-            const container = pageContainerRefs[i];
-            const canvas = pageCanvasRefs[i];
-            if (container && canvas) {
-                container.style.height = viewport.height + 'px';
-                canvas.style.width = viewport.width + 'px';
-                canvas.style.height = viewport.height + 'px';
-            }
-            }
-        } catch (e) {
-            console.warn('prepareInitialHeights failed', e);
+    // Resolve geometry before restoring position or starting lazy paint.
+    // Bound concurrent PDF.js requests for long documents.
+    const InitPageGeometry = async () => {
+        const doc = pdfDoc.value;
+        if (!doc) return false;
+        const job = {};
+        layoutJob = job;
+        const ratios = {};
+        const batchSize = 16;
+        for (let start = 1; start <= doc.numPages; start += batchSize) {
+            const end = Math.min(start + batchSize, doc.numPages + 1);
+            await Promise.all(Array.from({ length: end - start }, async (_, index) => {
+                const pageNum = start + index;
+                try {
+                    const page = await doc.getPage(pageNum);
+                    const { width, height } = page.getViewport({ scale: 1 });
+                    ratios[pageNum] = height / width;
+                } catch (error) {
+                    console.warn(`无法读取第 ${pageNum} 页的尺寸`, error);
+                }
+            }));
+            if (job !== layoutJob || doc !== pdfDoc.value) return false;
         }
+        pageAspectRatios.value = ratios;
+        await nextTick();
+        return job === layoutJob && doc === pdfDoc.value;
     };
 
-    
     /**
      * 渲染单一页面：先算尺寸，再画 canvas，最后再补文本层
      * @param {number} pageNum - 要渲染的页码
      */
     const RenderPage = async (pageNum) => {
         // 检查是否正在渲染或 PDF 文档是否存在
-        if (renderingPages.value.has(pageNum) || !pdfDoc.value) {
-            console.warn('RenderPage: pageNum is rendering or pdfDoc is null');
+        if (!pdfDoc.value || !pageAspectRatios.value[pageNum] ||
+            renderingPages.value.has(pageNum) || renderedWidths.get(pageNum) === pageWidth.value) {
             return;
         }
         
         console.log(`开始渲染第 ${pageNum} 页`);
         // 标记正在渲染的页码，避免重复渲染
+        renderedWidths.delete(pageNum);
         renderingPages.value.add(pageNum);
         const job = {};
         renderJobs.set(pageNum, job);
@@ -151,22 +189,18 @@ export function usePdfPages(
             if (renderJobs.get(pageNum) !== job) return;
             const canvas = pageCanvasRefs[pageNum];
             const textLayer = pageTextLayerRefs[pageNum];
-            const pageContainer = pageContainerRefs[pageNum];
             if (!canvas) {
                 console.warn(`第 ${pageNum} 页的 canvas 不存在`);
                 return;
             }
 
             // 计算页面视口和输出缩放比例
+            const width = pageWidth.value;
             const { viewport, outputScale } = computePageViewport(page);
             console.log(viewport);
-            // canvas.width和canvas.height是画布的实际像素尺寸，canvas.style.width和canvas.style.height是画布在页面上的显示尺寸
-            // 即前者决定了渲染的清晰度，后者决定了画布在页面上的大小。
-            // 通过设置canvas.width和canvas.height为viewport的尺寸乘以outputScale，我们确保了在高DPI屏幕上渲染的清晰度。
+            // Set the bitmap resolution. CSS keeps the canvas fitted to the page box.
             canvas.width = Math.floor(viewport.width * outputScale);
             canvas.height = Math.floor(viewport.height * outputScale);
-            canvas.style.width = viewport.width + 'px';
-            canvas.style.height = viewport.height + 'px';
 
             // context.setTransform()方法用于设置当前的变换矩阵。通过将outputScale应用于x和y轴，我们确保了在高DPI屏幕上渲染的内容被正确缩放，从而保持清晰度。
             const context = canvas.getContext('2d');
@@ -193,10 +227,7 @@ export function usePdfPages(
             if (renderJobs.get(pageNum) !== job) return;
             renderTasks.delete(pageNum); // 渲染完成后清除任务引用
 
-            // 渲染完成后再回写容器高度，防止页面之间重叠
-            if (pageContainer) {
-                pageContainer.style.height = canvas.style.height;
-            }
+            paintedPages.value.add(pageNum);
 
             if (textLayer) {
                 removeTextLayer(pageNum);
@@ -212,6 +243,7 @@ export function usePdfPages(
                 if (renderJobs.get(pageNum) !== job) layer.cancel();
             }
 
+            if (renderJobs.get(pageNum) === job) renderedWidths.set(pageNum, width);
             console.log(`第 ${pageNum} 页渲染完成`);
         } catch (err) {
             // 如果是取消操作导致的错误，静默处理
@@ -235,17 +267,17 @@ export function usePdfPages(
 
         pageObserver = new IntersectionObserver((entries) => {
             entries.forEach(entry => {
-            const pageNum = parseInt(entry.target.dataset.pageNum);
-            
-            if (entry.isIntersecting && !renderingPages.value.has(pageNum)) {
-                currentPages.value.add(pageNum);
-                RenderPage(pageNum);
-            } else if (!entry.isIntersecting) {
-                currentPages.value.delete(pageNum);
-            }
+                const pageNum = Number(entry.target.dataset.pageNum);
+                if (entry.isIntersecting) {
+                    currentPages.value.add(pageNum);
+                    RenderPage(pageNum);
+                } else {
+                    currentPages.value.delete(pageNum);
+                }
             });
             console.log('当前可见页码:', Array.from(currentPages.value));
         }, {
+            root: readerContainer.value,
             rootMargin: '200px' // 提前200px开始加载
         });
         
@@ -253,17 +285,16 @@ export function usePdfPages(
         pageContainers?.forEach(container => pageObserver.observe(container));
     };
 
-    // 重新渲染可见页面
-    const RerenderVisiblePages = async () => {
-    if (renderTimeout) clearTimeout(renderTimeout);
+    const RerenderVisiblePages = () => {
+        if (renderTimeout) clearTimeout(renderTimeout);
 
-    renderTimeout = setTimeout(() => {
-        console.log('重新渲染可见页面:', Array.from(currentPages.value));
-        currentPages.value.forEach(pageNum => {
-            cancelPageRender(pageNum);
-            RenderPage(pageNum);
-        });
-    }, RENDER_THROTTLE);
+        renderTimeout = setTimeout(() => {
+            currentPages.value.forEach(pageNum => {
+                if (renderedWidths.get(pageNum) === pageWidth.value) return;
+                cancelPageRender(pageNum);
+                RenderPage(pageNum);
+            });
+        }, RENDER_THROTTLE);
     };
 
     onBeforeUnmount(ClearPages);
@@ -271,7 +302,9 @@ export function usePdfPages(
     return {
         RegisterPageRefs,
         ClearPages,
-        InitPageHeights,
+        InitPageGeometry,
+        pageAspectRatios,
+        paintedPages,
         SetupIntersectionObserver,
         RerenderVisiblePages,
         pageCanvasRefs,

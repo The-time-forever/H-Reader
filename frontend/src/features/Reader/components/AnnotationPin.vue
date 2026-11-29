@@ -16,14 +16,6 @@ const props = defineProps({
         type: Object,
         required: true, // 大头针数据对象
     },
-    x: {
-        type: Number,
-        required: true, // X 坐标（像素）
-    },
-    y: {
-        type: Number,
-        required: true, // Y 坐标（像素）
-    },
 });
 
 // 定义组件事件
@@ -92,8 +84,8 @@ const handleContextMenu = async (event) => {
         ref="pin"
         class="annotation-pin pdf-page-marker"
         :style="{ 
-            left: x + 'px', 
-            top: y + 'px'
+            left: annotation.x * 100 + '%',
+            top: annotation.y * 100 + '%'
         }"
         @dblclick="handleDoubleClick"
         @contextmenu="handleContextMenu"

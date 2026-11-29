@@ -35,10 +35,8 @@ const props = defineProps({
     type: Number,
     default: 600, // 页面宽度
   },
-  pageHeight: {
-    type: Number,
-    default: 840, // 页面高度（默认 A4 比例）
-  },
+  pageAspectRatio: { type: Number, default: 1.4 },
+  painted: Boolean,
 });
 
 // 定义组件事件
@@ -62,22 +60,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   props.register(props.pageNum, null);
 });
-
-/**
- * 计算大头针的实际像素坐标
- */
-const getPinPosition = (annotation) => {
-  // 直接使用 props.pageWidth 和 props.pageHeight
-  // 这两个值是响应式的，会随缩放正确更新
-  const pixelX = annotation.x * props.pageWidth;
-  const pixelY = annotation.y * props.pageHeight;
-  
-  
-  return {
-    x: pixelX,
-    y: pixelY
-  };
-};
 
 // Both PDF markers use the same 12px icon size at a page width of 732px.
 const markerSize = computed(() => 12 * Math.max(0.5, Math.min(2, props.pageWidth / 732)));
@@ -114,18 +96,20 @@ const handlePinRemove = (annotationId) => {
     ref="container"
     class="pdf-page-container"
     :data-page-num="pageNum"
-    :style="{ '--pdf-marker-size': markerSize + 'px' }"
+    :style="{
+      width: pageWidth + 'px',
+      height: pageWidth * pageAspectRatio + 'px',
+      '--pdf-marker-size': markerSize + 'px',
+    }"
   >
-    <canvas ref="canvas" class="pdf-page-canvas"></canvas>
+    <canvas ref="canvas" class="pdf-page-canvas" :class="{ 'is-painted': painted }"></canvas>
     <div ref="textLayer" class="pdf-text-layer-host"></div>
     
     <!-- 渲染当前页的大头针 -->
     <AnnotationPin
-      v-for="annotation in annotations"
+      v-for="annotation in painted ? annotations : []"
       :key="annotation.id"
       :annotation="annotation"
-      :x="getPinPosition(annotation).x"
-      :y="getPinPosition(annotation).y"
       @dblclick="handlePinDoubleClick"
       @remove="handlePinRemove"
     />
@@ -162,7 +146,7 @@ const handlePinRemove = (annotationId) => {
   background: white;
   margin-bottom: 20px;
   box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-  width: fit-content;
+  flex: none;
   
   position: relative;
   left: 0;
@@ -200,7 +184,13 @@ const handlePinRemove = (annotationId) => {
 
 .pdf-page-canvas {
   display: block;
-  z-index: 1;
+  width: 100%;
+  height: 100%;
+  visibility: hidden;
+}
+
+.pdf-page-canvas.is-painted {
+  visibility: visible;
 }
 
 .pdf-text-layer-host {

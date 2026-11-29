@@ -54,7 +54,9 @@ const { pdfDoc, totalPages, LoadPdfDocument } = usePdfDocument();
 const { 
   RegisterPageRefs,    // 注册页面 DOM 引用(所有页面)
   ClearPages,          // 清除所有页面
-  InitPageHeights,     // 初始化页面高度
+  InitPageGeometry,
+  pageAspectRatios,
+  paintedPages,
   SetupIntersectionObserver, // 设置交叉观察器用于懒加载
   RerenderVisiblePages,// 重新渲染可见页面
   pageCanvasRefs,      // 页面 Canvas 引用集合
@@ -413,8 +415,8 @@ const {
  * 3. 等待 Vue 更新 DOM（nextTick）
  * 4. 重置滚动位置记录（ResetLastScrollTop）
  * 5. 自适应宽度（FitWidth）
- * 6. 初始化所有页面容器高度（InitPageHeights）
- *    - 使用第一页高度预先设置，确保滚动条位置正确
+ * 6. 初始化所有页面容器高度（InitPageGeometry）
+ *    - 按各页的实际宽高比确定占位，绘制时保持布局稳定
  * 7. 设置交叉观察器（SetupIntersectionObserver）
  *    - 用于懒加载，只渲染可见区域的页面
  * 8. 标记 PDF 已加载完成（markPdfLoaded）
@@ -438,7 +440,7 @@ const loadPdf = async (source) => {
     // 步骤 3-7: 初始化和布局
     ResetLastScrollTop();
     FitWidth();
-    await InitPageHeights();
+    if (!await InitPageGeometry()) return;
     SetupIntersectionObserver();
     
     // 步骤 8: 标记 PDF 已加载完成
@@ -606,35 +608,6 @@ const getPageAnnotations = (pageNum) => {
   return pins;
 };
 
-/**
- * 获取指定页码的高度（从 canvas 中获取）
- */
-const getPageHeight = (pageNum) => {
-  const canvas = pageCanvasRefs[pageNum];
-  if (canvas) {
-    // 优先使用 canvas 的实际渲染尺寸
-    // 如果 canvas 已经有 style.width 和 style.height，说明已经渲染过
-    const styleWidth = canvas.style.width;
-    const styleHeight = canvas.style.height;
-    
-    if (styleWidth && styleHeight && styleWidth.endsWith('px') && styleHeight.endsWith('px')) {
-      const width = parseFloat(styleWidth);
-      const height = parseFloat(styleHeight);
-      
-      // 根据当前 pageWidth 和已知的宽高比重新计算高度
-      // 这样可以确保在缩放时高度正确更新
-      if (width > 0) {
-        const aspectRatio = height / width;
-        return pageWidth.value * aspectRatio;
-      }
-    }
-    
-    // 降级方案：根据 pageWidth 和默认比例计算
-    return pageWidth.value * 1.4;
-  }
-  return pageWidth.value * 1.4; // 默认 A4 比例
-};
-
 // 暴露给父组件的方法和属性
 defineExpose({
   flushNote,
@@ -690,7 +663,8 @@ defineExpose({
         :saving-note="saving"
         :note-save-error="saveError"
         :pageWidth="pageWidth"
-        :pageHeight="getPageHeight(pageNum)"
+        :page-aspect-ratio="pageAspectRatios[pageNum]"
+        :painted="paintedPages.has(pageNum)"
         @pin-dblclick="handlePinDoubleClick"
         @pin-remove="handleRemoveAnnotation"
         @note-edit="editNote"
