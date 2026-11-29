@@ -1,5 +1,27 @@
 import { ref } from 'vue';
 
+function firstSelectedTextRect(range, textLayers) {
+  const fragment = range.cloneRange();
+  for (const layer of textLayers) {
+    const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (!range.intersectsNode(node)) continue;
+
+      const start = node === range.startContainer ? range.startOffset : 0;
+      const end = node === range.endContainer ? range.endOffset : node.length;
+      const firstCharacter = node.data.slice(start, end).search(/\S/);
+      if (firstCharacter < 0) continue;
+
+      fragment.setStart(node, start + firstCharacter);
+      fragment.setEnd(node, end);
+      const rect = Array.from(fragment.getClientRects()).find(rect => rect.width > 0 && rect.height > 0);
+      if (rect) return rect;
+    }
+  }
+  return null;
+}
+
 /**
  * useFormulaNavigation - 公式导航 Composable
  * 
@@ -160,8 +182,10 @@ export function useFormulaNavigation({
       const range = selection.getRangeAt(0);
       const reader = readerContainer.value;
       // WebKit can anchor a whole text item at its enclosing page element.
-      if (!reader?.contains(range.commonAncestorContainer) ||
-          !Array.from(reader.querySelectorAll('.textLayer')).some(layer => range.intersectsNode(layer))) {
+      const textLayers = reader?.contains(range.commonAncestorContainer)
+        ? Array.from(reader.querySelectorAll('.textLayer')).filter(layer => range.intersectsNode(layer))
+        : [];
+      if (!textLayers.length) {
         showFormulaPopup.value = false;
         return;
       }
@@ -172,7 +196,8 @@ export function useFormulaNavigation({
         ?? normalized.match(/^(\d+(?:\.\d+)*)$/)?.[1];
       const formula = formulaMap.value.get(formulaNumber);
       const rect = range.getBoundingClientRect();
-      selectionTopLeft.value = { x: rect.left, y: rect.top };
+      const firstTextRect = firstSelectedTextRect(range, textLayers);
+      selectionTopLeft.value = firstTextRect ? { x: firstTextRect.left, y: firstTextRect.top } : null;
       const focusRange = range.cloneRange();
       focusRange.collapse(selection.focusNode === range.startContainer && selection.focusOffset === range.startOffset);
       const focusRect = focusRange.getBoundingClientRect();
