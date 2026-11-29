@@ -6,14 +6,17 @@ H-Reader 是一款面向论文、教材和技术文档的桌面 PDF 阅读器，
 
 ## 下载
 
-请在发行版列表中选择最新发布的版本，并下载适合你系统的文件。 [Gitee 发行版](https://gitee.com/xming-kaede/hreader/releases) · [GitHub Releases](https://github.com/YxMingY/H-Reader/releases)
+从发行页下载适合你系统和芯片的附件。 [Gitee 发行版](https://gitee.com/xming-kaede/hreader/releases) · [GitHub Releases](https://github.com/YxMingY/H-Reader/releases)
 
 | 平台 | 下载附件 |
 | --- | --- |
-| macOS Apple Silicon | `HReader-<版本>-macos-arm64.zip`，解压后打开应用 |
-| Windows x64 | `HReader-<版本>-windows-amd64.exe`，便携版，下载后直接运行 |
+| macOS Apple Silicon（M 系列） | `macOS-arm64.app.zip` 或 `macOS-arm64.dmg` |
+| macOS Intel | `macOS-x86_64.app.zip` 或 `macOS-x86_64.dmg` |
+| macOS 通用版 | `macOS-universal.dmg`，支持两种芯片 |
+| Windows x64 | `Windows-x64-Setup.exe`，运行安装向导 |
+| Linux x64 | `Linux-amd64.deb` 用于 Ubuntu／Debian，或下载 `Linux-x86_64.AppImage` 并赋予执行权限后运行 |
 
-两个发布页均提供 `SHA256SUMS.txt` 供校验。
+macOS 的 `.app.zip` 解压后得到 `H-Reader.app`，可移入「应用程序」。打开 `.dmg` 后，将应用拖入「应用程序」。可在苹果菜单的「关于本机」查看芯片类型。也可以在 GitHub 发行附件旁查看 SHA-256。
 
 ## 阅读时能做什么
 
