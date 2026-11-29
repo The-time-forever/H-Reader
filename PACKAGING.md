@@ -11,38 +11,123 @@
 | [Linux](#linux) `.deb` | 在 Ubuntu／Debian 上用 APT 安装 | Linux，或交叉编译 ELF 后用 Wails 打包 |
 | Linux `.AppImage` | 添加执行权限后运行 | 与目标架构匹配的 Linux 环境 |
 
-## 构建前准备
+## 用脚本打包
 
-- 从目标发布标签取干净源码，记录标签对应的提交。使用项目规定的 Go 版本、Wails CLI 和 npm。Wails 任务会构建前端并生成 bindings。手动运行 `go build` 时，先构建 `frontend/dist`，若 Go 暴露给前端的方法有变化，先按项目任务更新 bindings。
-- 建议在独立构建目录里区分各平台产物。Windows 和 Linux 默认都使用 `bin/`，macOS 及 Linux 的原始可执行文件默认都叫 `bin/hreader`。
-- 对外附件文件名带上版本和架构，例如 `H-Reader-v1.0.1-beta.20261129.1-Linux-amd64.deb`。macOS 和 Windows 的系统版本字段通常保持数值格式，完整 beta 标签可以放在附件名和发行页上。
-- 打包完成后检查格式、架构和版本，再计算 SHA-256。交叉编译和静态检查只能确认产物结构，启动或安装需要在目标系统上验证。
+```sh
+./scripts/package-release.sh v1.0.1-beta.20261129.1 macos arm64
+./scripts/package-release.sh v1.0.1-beta.20261129.1 windows amd64
+./scripts/package-release.sh v1.0.1-beta.20261129.1 linux amd64
+```
+
+脚本从本地 Git 标签导出源码到临时目录，用标签里的锁文件执行 `npm ci` 并重新构建前端。成功后，包和 `SHA256SUMS.txt` 一起写入 `bin/releases/<标签>/<平台>/<架构>/`。同一路径已有产物时，先把原目录移到别处再重新打包。脚本会在输出前校验附件，无需更改工作区的源码或标签。
+
+| 平台 | 架构 | 默认产物 | 用 `--format` 只建一个 |
+| --- | --- | --- | --- |
+| `macos` | `arm64`、`amd64`、`universal` | DMG 和应用 ZIP | `dmg`、`app.zip` |
+| `windows` | `amd64` | 便携版 EXE 和 NSIS 安装器 | `exe`、`setup.exe` |
+| `linux` | `amd64` | DEB 和 AppImage | `deb`、`appimage` |
+
+例如，只生成 Intel Mac 的应用 ZIP 便可省去 DMG 所需的磁盘映像服务：
+
+```sh
+./scripts/package-release.sh v1.0.1-beta.20261129.1 macos amd64 --format app.zip
+cd bin/releases/v1.0.1-beta.20261129.1/macos/amd64
+shasum -a 256 -c SHA256SUMS.txt  # macOS
+# Linux 上也可以运行 sha256sum -c SHA256SUMS.txt
+```
+
+用 `v1.0.1-beta.20261129.1` 已在 Apple Silicon Mac 上跑通上述五种平台与架构组合，十份产物均通过 SHA-256 复核。也验证了 `--format app.zip` 只输出一个包。Windows 和 Linux 是交叉构建，验证范围包含包的结构及架构，安装和桌面启动仍待实测。
+
+### 首次准备
+
+1. 在 macOS 或 Linux 上准备 Bash、Git、Go（版本见 `go.mod`）、与标签匹配的 Wails CLI，以及 Node.js 和 npm。目标标签必须存在于本地。工作环境需能访问 Go 模块源和 npm 注册表，或者提前准备好对应版本的缓存。网络不稳定时，可配置可用的 npm 镜像，完整的包仍由锁文件校验。
+2. **打包 macOS**须在 macOS 上执行，并配置 Xcode 命令行工具。如果是受限环境，为 `hdiutil` 提供访问磁盘映像服务的权限。应用使用仓库的默认 ad-hoc 签名。
+3. **打包 Windows**可从 macOS 或 Linux 交叉编译。生成 NSIS 安装器时，把 `makensis` 加入 `PATH`。若仅解压了 NSIS 工具包，还要把 `NSISDIR` 指向对应的 `share/nsis`。便携版只需编译工具，无需 NSIS。
+4. **打包 Linux**时，Debian／Ubuntu x64 构建机需要 C 编译器、`pkg-config`、`libgtk-3-dev` 和 `libwebkit2gtk-4.1-dev`。打包 DEB 还要有 `ar` 和 `objdump`（Linux 上通常由 `binutils` 提供）。脚本根据 ELF 的符号版本填写 glibc 最低依赖。从 Mac 交叉构建时，按下面的步骤配置 Linux sysroot。
+5. **生成 AppImage**还需要 Python 3、`mksquashfs`、`unsquashfs` 和已校验的官方 x86-64 Type 2 运行时。macOS 可用 Homebrew 的 `squashfs`，Debian／Ubuntu 可用 `squashfs-tools`。把下面两项放进构建机的 shell 环境。使用 `continuous` 下载时，每次更换运行时都要从上游发行页重新核对 SHA-256。[AppImage Type 2 运行时](https://github.com/AppImage/type2-runtime/releases)
+
+```sh
+export HREADER_APPIMAGE_RUNTIME=/absolute/path/to/runtime-x86_64
+export HREADER_APPIMAGE_RUNTIME_SHA256="替换为上游公布的64位十六进制SHA-256"
+```
+
+如果在 macOS 上只解包了 SquashFS 的 Homebrew bottle，建议给两个工具各建一个包装脚本，在脚本内部设置 `DYLD_LIBRARY_PATH` 后再执行真实工具。只在调用打包脚本前导出该变量，经过 macOS 系统程序时可能被清除。本次验证用下列包装方式解决了 LZO 符号加载错误。将包装目录放到 `PATH` 前面，`unsquashfs` 使用对应的同名二进制。
+
+```sh
+#!/bin/sh
+export DYLD_LIBRARY_PATH="/absolute/path/to/lzo/lib:/opt/homebrew/opt/lz4/lib:/opt/homebrew/opt/xz/lib:/opt/homebrew/opt/zstd/lib"
+exec /absolute/path/to/squashfs/bin/mksquashfs "$@"
+```
+
+### 在 macOS 上准备 Linux x64 交叉编译
+
+在 Debian Bookworm x64 构建机或容器中，用 APT 安装 `libc6-dev`、`linux-libc-dev`、`libgtk-3-dev` 和 `libwebkit2gtk-4.1-dev`，连同它们的依赖。将该环境的 `/usr/include`、`/usr/lib`、`/usr/share/pkgconfig` 和 `/lib` 中的构建文件及库复制到 Mac 的临时或专用 sysroot，保持目录层级和符号链接。指向绝对路径的库链接应改为 sysroot 内的相对链接，避免解析到 macOS 本机路径。在 Mac 上安装 Zig 和 pkgconf，然后准备两个可执行脚本。
+
+编译器包装脚本（例如 `linux-cc`）：
+
+```sh
+#!/bin/sh
+exec /absolute/path/to/zig cc -target x86_64-linux-gnu.2.36 "$@"
+```
+
+pkg-config 包装脚本（例如 `linux-pkg-config`）：
+
+```sh
+#!/bin/sh
+export 但是PKG_CONFIG_SYSROOT_DIR=/absolute/path/to/debian-sysroot
+export PKG_CONFIG_LIBDIR="$PKG_CONFIG_SYSROOT_DIR/usr/lib/x86_64-linux-gnu/pkgconfig:$PKG_CONFIG_SYSROOT_DIR/usr/share/pkgconfig"
+exec /absolute/path/to/pkgconf "$@"
+```
+
+给两个包装脚本执行权限，并把下面两项加入构建环境。第一条检查会验证 GTK 和 WebKitGTK 的 pkg-config 路径，交叉编译会继续检查头文件和库能否链接。
+
+```sh
+export HREADER_LINUX_CC=/absolute/path/to/linux-cc
+export HREADER_LINUX_PKG_CONFIG=/absolute/path/to/linux-pkg-config
+"$HREADER_LINUX_PKG_CONFIG" --print-errors --exists gtk+-3.0 webkit2gtk-4.1
+```
+
+## 手工打包
+
+日常发布可以直接用上面的脚本。想了解每个包是怎么生成的，或只想重跑其中一步，就按下面对应平台的步骤操作。
+
+1. 在终端进入 H-Reader 的源码目录，也就是能看到 `go.mod`、`Taskfile.yml` 和 `frontend/` 的地方。以下命令都从这里运行，除非步骤中另有说明。
+2. 准备 Go、Node.js／npm 和 Wails CLI。要打包某个已发布的版本，先准备该 Git 标签对应的源码副本。手工任务使用你当前目录里的源码。
+3. 到 `bin/` 找生成的文件。继续构建另一种芯片或平台前，先把需要保留的文件移到单独的目录，避免同名文件被覆盖。
 
 ## Windows
 
+**用哪台电脑？** 便携版和安装器都可以在 Mac 或 Linux 上为 Windows x64 构建。示例命令使用 Bash。
+
 ### 便携版 EXE
+
+在源码目录运行：
 
 ```sh
 wails3 task windows:build ARCH=amd64 CGO_ENABLED=0
-file bin/hreader.exe
 ```
 
-入口为 [Windows Taskfile](build/windows/Taskfile.yml)。任务会生成包含图标、清单和版本的 `.syso`，再生成带 GUI 子系统的 `bin/hreader.exe`。本次发布从 Mac 交叉编译，生产构建使用 `GOOS=windows GOARCH=amd64 CGO_ENABLED=0` 和 `-tags production -ldflags='-w -s -H windowsgui'`。手工构建前，使用 `windows:generate:syso` 生成与目标架构匹配的资源文件。
+完成后，`bin/hreader.exe` 就是便携版。将它复制到 Windows 电脑后可以直接双击。用 `file bin/hreader.exe` 检查时，x64 程序应显示为 `PE32+` 和 `x86-64`。构建任务会同时处理前端、图标和 Windows 版本信息。 [Windows Taskfile](build/windows/Taskfile.yml)
 
-**常见问题**
-
-- 便携版省去了安装过程，应用配置仍按应用自身的路径保存。如果目标电脑没有 WebView2 Runtime，需要先安装。离线环境可以预备 Microsoft 的离线运行时安装包。[Microsoft WebView2 分发文档](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
-- x64 应用应显示为 `PE32+`、`x86-64`。若架构不符，同时检查 `ARCH` 和旧的 `.syso` 文件。
+启动需要 Windows 上的 WebView2 Runtime。如果目标机器上缺少它，先安装运行时。 [Microsoft WebView2 分发文档](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
 
 ### NSIS 安装器
+
+1. 准备 NSIS，在终端运行 `makensis -VERSION`。看到版本号后继续。
+2. 在源码目录运行下面的命令。它会先构建 Windows 程序，再用 NSIS 把程序和 WebView2 引导程序装进安装器。
 
 ```sh
 wails3 task windows:package ARCH=amd64 CGO_ENABLED=0
 ```
 
-需要 `makensis`。默认任务使用 [project.nsi](build/windows/nsis/project.nsi)，生成 WebView2 引导程序并将便携版 EXE 打进安装器。输出为 `bin/hreader-amd64-installer.exe`，发布时可重命名为带版本号的 `Setup.exe`。
+生成的 `bin/hreader-amd64-installer.exe` 可以重命名为带版本号的 `Setup.exe`。在 Windows 上运行它会打开安装向导。缺少 WebView2 Runtime 时，引导程序会联网安装。 [NSIS 配置](build/windows/nsis/project.nsi) · [Microsoft WebView2 分发文档](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
 
-若已有编译好的 `bin/hreader.exe`，可单独执行安装器步骤。在 POSIX shell 中从仓库根目录运行：
+安装器外壳可能显示为 `PE32` 和 `Intel 80386`。判断安装进去的是不是 x64 程序，要检查里面使用的 `bin/hreader.exe`。完整验证还包括在 Windows 上安装、启动和卸载。
+
+<details>
+<summary>已有 EXE，怎样只重做安装器？</summary>
+
+在源码目录运行下面的命令。`repo_root` 记录当前目录，方便切到 NSIS 脚本目录后仍能找到 EXE：
 
 ```sh
 repo_root="$PWD"
@@ -53,74 +138,63 @@ wails3 generate webview2bootstrapper -dir "$repo_root/build/windows/nsis"
 )
 ```
 
-**常见问题**
+如果使用临时解压的 NSIS 工具，把 `NSISDIR` 指向它的 `share/nsis` 目录。本次发布是在 Mac 上把校验过的 Homebrew NSIS 3.13 工具解包后运行的。
 
-- 本次 Mac 缺少 `makensis`。使用 Homebrew 配置的镜像下载 NSIS 3.13，核对 SHA-256 后解包到临时目录。用完整路径运行 `makensis`，将 `NSISDIR` 指向解包后的 `share/nsis`，无需全局安装。
-- 安装器外层可能被 `file` 识别为 `PE32 / Intel 80386 / Nullsoft Installer`。内层程序的架构要对原始 `bin/hreader.exe` 单独检查。
-- WebView2 Evergreen 引导程序在需要安装运行时时会联网。Windows 实测应覆盖双击、安装、启动和卸载，并记录签名状态。[Microsoft WebView2 分发文档](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
+</details>
 
 ## macOS
 
-`.app.zip` 解压后得到可直接打开的 `H-Reader.app`。`.dmg` 打开后可以把同一个应用拖到「应用程序」。按芯片分开发行能减少下载量。通用版适合需要同时支持两种芯片的场景。
+**用哪台电脑？** 在 Mac 上构建，需要 Xcode 命令行工具。Apple Silicon 是 M 系列芯片，构建参数用 `arm64`。Intel 的构建参数用 `amd64`，产物名和 `lipo` 输出用 `x86_64`。
 
-### 从源码构建应用
+### 第一步：生成应用
 
-在 macOS 上安装 Xcode 命令行工具。选择一个命令运行，应用输出到 `bin/hreader.app`。连续运行多个命令时，先把每次生成的包移到不同目录，避免被下次构建覆盖。[macOS Taskfile](build/darwin/Taskfile.yml)
+根据要交付给谁，**只选择下列一条命令**：
 
 ```sh
 wails3 task darwin:package ARCH=arm64    # Apple Silicon
 wails3 task darwin:package ARCH=amd64    # Intel
-wails3 task darwin:package:universal     # 两种芯片
+wails3 task darwin:package:universal     # 两种芯片都能用
 ```
 
-项目的 `darwin:package:dmg` 还会创建带背景的 DMG。当前仓库缺少该任务默认使用的 `build/darwin/dmg-background.png`，可准备背景图，或使用下面的 `hdiutil` 命令生成标准拖拽安装盘。
+三条命令的输出都叫 `bin/hreader.app`。它在 Finder 中看起来是一个应用图标，在终端中则是包含程序、图标和配置的目录。要打包另一种芯片，先把当前应用打成 ZIP 或 DMG，再运行下一条构建命令。 [macOS Taskfile](build/darwin/Taskfile.yml)
 
-### 从现有构建生成两个 DMG 和两个 ZIP
-
-发布 `v1.0.1-beta.20261129.1` 时，分别留下了 `mac-arm64` 和 `mac-amd64` 两个 Go 生产二进制。手工编译时使用 `GOARCH=arm64` 或 `GOARCH=amd64`，并设置 `CGO_ENABLED=1`、`MACOSX_DEPLOYMENT_TARGET=12.0`，执行 `go build -tags production -trimpath`。手工编译 Intel 版时若遗漏 CGO，Wails 原生窗口实现会缺失，导致编译报未定义符号。
-
-打包时复用同一构建的通用 `H-Reader.app` 作为模板。下面整理了实际用过的命令，复现时将三个输入路径换成已有的包和二进制。
+在继续之前，可以看它包含哪些架构，以及签名是否完整：
 
 ```sh
-set -eu
-version=v1.0.1-beta.20261129.1
-template=/absolute/path/to/H-Reader.app
-arm_binary=/absolute/path/to/mac-arm64
-intel_binary=/absolute/path/to/mac-amd64
-out="$PWD/bin"
-mkdir -p "$out"
-
-for arch in arm64 x86_64; do
-  binary="$arm_binary"
-  if [ "$arch" = x86_64 ]; then
-    binary="$intel_binary"
-  fi
-
-  stage="$(mktemp -d /tmp/hreader-dmg.XXXXXX)"
-  app="$stage/H-Reader.app"
-  prefix="$out/H-Reader-$version-macOS-$arch"
-  ditto "$template" "$app"
-  install -m 755 "$binary" "$app/Contents/MacOS/hreader"
-  codesign --force --deep --sign - "$app"
-  codesign --verify --deep --strict "$app"
-  test "$(lipo -archs "$app/Contents/MacOS/hreader")" = "$arch"
-
-  ln -s /Applications "$stage/Applications"
-  hdiutil create -volname H-Reader -srcfolder "$stage" -format UDZO "$prefix.dmg"
-  hdiutil verify "$prefix.dmg"
-
-  ditto -c -k --sequesterRsrc --keepParent "$app" "$prefix.app.zip"
-  check="$(mktemp -d /tmp/hreader-zip-check.XXXXXX)"
-  ditto -x -k "$prefix.app.zip" "$check"
-  unpacked="$check/H-Reader.app"
-  test "$(lipo -archs "$unpacked/Contents/MacOS/hreader")" = "$arch"
-  codesign --verify --deep --strict "$unpacked"
-  cmp "$app/Contents/MacOS/hreader" "$unpacked/Contents/MacOS/hreader"
-  shasum -a 256 "$prefix.dmg" "$prefix.app.zip"
-done
+lipo -archs bin/hreader.app/Contents/MacOS/hreader
+codesign --verify --deep --strict bin/hreader.app
 ```
 
-最初生成通用 DMG 时，`hdiutil create` 在受限环境里报「设备未配置」。允许访问 macOS 磁盘映像服务后重跑成功。生成两个单架构 DMG 时沿用了可访问该服务的环境。
+### 第二步：把应用做成 ZIP 或 DMG
+
+**ZIP** 适合直接下载和解压。下面以 Apple Silicon 为例，Intel 版请将文件名里的 `arm64` 改成 `x86_64`：
+
+```sh
+ditto -c -k --sequesterRsrc --keepParent bin/hreader.app bin/H-Reader-macOS-arm64.app.zip
+```
+
+生成的 ZIP 解压后应看到 `hreader.app`。可对解压出来的应用再次运行上面的 `lipo` 和 `codesign` 检查。
+
+**DMG** 打开后是一个虚拟磁盘。先把应用和「应用程序」快捷入口放到一个临时目录，再把该目录做成磁盘映像：
+
+```sh
+stage="$(mktemp -d /tmp/hreader-dmg.XXXXXX)"
+ditto bin/hreader.app "$stage/H-Reader.app"
+ln -s /Applications "$stage/Applications"
+hdiutil create -volname H-Reader -srcfolder "$stage" -format UDZO bin/H-Reader-macOS-arm64.dmg
+hdiutil verify bin/H-Reader-macOS-arm64.dmg
+```
+
+完成后，`bin/H-Reader-macOS-arm64.dmg` 就是可交付文件。Intel 版同样把文件名里的架构改成 `x86_64`。如果 `hdiutil` 报「设备未配置」，检查当前终端是否可以访问 macOS 磁盘映像服务。项目的带背景 DMG 任务还需要额外的背景图，以上命令用的是标准拖拽安装盘。
+
+<details>
+<summary>本次发布如何复用现有二进制？</summary>
+
+发布 `v1.0.1-beta.20261129.1` 时，两个芯片的生产程序已经分别编译好。我们复制通用 `H-Reader.app`，在每个副本中用 `install -m 755` 将对应的单架构程序放到 `Contents/MacOS/hreader`，再用 `codesign --force --deep --sign -` 重新签名。然后用上面的 `ditto` 和 `hdiutil` 命令生成 ZIP 和 DMG。
+
+如果绕过 Wails 任务直接用 Go 编译，Apple Silicon 和 Intel 分别设置 `GOARCH=arm64` 和 `GOARCH=amd64`，同时设置 `CGO_ENABLED=1` 和 `MACOSX_DEPLOYMENT_TARGET=12.0`，再执行 `go build -tags production -trimpath`。遗漏 CGO 会让 Intel 构建找不到 Wails 的原生窗口实现。
+
+</details>
 
 ### 体积和验证结果
 
@@ -138,54 +212,64 @@ done
 
 ## Linux
 
+**用哪台电脑？** 手工打包先用 x64 Linux 电脑。手头只有 Mac 时，建议按前面的交叉编译准备使用打包脚本，复杂的工具路径由脚本统一处理。
+
 ### DEB 安装包
 
-优先在 x64 Linux 构建机上打包。当前 Wails 依赖默认走 **GTK 3 + WebKitGTK 4.1**。先准备 C 编译器、`pkg-config`、`libgtk-3-dev` 和 `libwebkit2gtk-4.1-dev`，并检查 `pkg-config --exists gtk+-3.0 webkit2gtk-4.1`。随后执行：
+DEB 适合 Ubuntu 和 Debian。打包分三步：
 
-```sh
-wails3 task linux:build ARCH=amd64
-wails3 task linux:generate:dotdesktop
-# 将下方配置路径换成本次发布使用的 nfpm 配置副本。
-GOARCH=amd64 wails3 tool package -name hreader -format deb \
-  -config /path/to/release-nfpm.yaml -out bin
-```
+1. **编译程序。** 先确认构建机安装了 C 编译器、`pkg-config`、`libgtk-3-dev` 和 `libwebkit2gtk-4.1-dev`，再运行：
 
-以 [nfpm 配置](build/linux/nfpm/nfpm.yaml) 为模板。在副本里将版本设为本次 beta 对应的 Debian 版本，例如 `1.0.1~beta.20261129.1`。模板的 `release: "1"` 会追加 Debian 修订号。补齐维护者字段，并让 DEB 的 `Depends` 匹配实际链接的库。本次产物声明了 `libc6 (>= 2.34)`、`libgtk-3-0` 和 `libwebkit2gtk-4.1-0`。模板默认写的是 GTK 4 依赖，只有明确用 `gtk4` 标签构建并验证过 GTK 4／WebKitGTK 6.0 时才使用这组依赖。
+   ```sh
+   pkg-config --exists gtk+-3.0 webkit2gtk-4.1
+   wails3 task linux:build ARCH=amd64
+   wails3 task linux:generate:dotdesktop
+   ```
 
-```sh
-dpkg-deb -I ./H-Reader-Linux-amd64.deb
-dpkg-deb -c ./H-Reader-Linux-amd64.deb
-sudo apt install ./H-Reader-Linux-amd64.deb
-```
+   这一步会得到 `bin/hreader` 和应用菜单用的 `build/linux/hreader.desktop`。第一条命令成功时通常没有输出。若它失败，先检查两个开发库是否齐全。
 
-**常见问题**
+2. **填写软件包信息。** 把配置复制一份：
 
-- 非 Linux 主机上的项目任务默认走 Docker。没有 Docker 时，优先找 Linux 构建机。本次在 Mac 上使用 Zig、pkgconf 和 Debian Bookworm amd64 sysroot。将构建包解到临时 sysroot，用 `PKG_CONFIG_SYSROOT_DIR` 和 `PKG_CONFIG_LIBDIR` 指向对应头文件和库路径，再用 `GOOS=linux GOARCH=amd64 CGO_ENABLED=1` 及目标为 `x86_64-linux-gnu.2.36` 的 `zig cc` 交叉编译。最终移除 Zig 0.14 不支持的 `-rpath-link` 参数才链接成功。
-- 当前 Wails 版本的 `purego` WebKit 后端交叉编译失败。应用需要走可用的 Linux GUI 后端，编译成无界面的服务端不能代替桌面包。
-- 用 `file` 和 `objdump -p` 检查 ELF 架构、动态依赖和是否意外带上构建机的库路径。依赖和 glibc 版本决定目标发行版兼容范围。Ubuntu 24.04 将 GTK 3 库打包为 `libgtk-3-0t64`，实际安装应让 APT 解析依赖并验证启动。[Ubuntu GTK 3](https://packages.ubuntu.com/noble/amd64/libgtk-3-0t64) · [Ubuntu WebKitGTK 4.1](https://packages.ubuntu.com/noble/libwebkit2gtk-4.1-0)
-- 本次 DEB 已核对元数据、文件清单和包内 ELF，尚未在 Linux 上实装。
+   ```sh
+   cp build/linux/nfpm/nfpm.yaml bin/release-nfpm.yaml
+   ```
+
+   打开 `bin/release-nfpm.yaml`，填写 `version` 和 `maintainer`。例如版本可填 `1.0.1~beta.20261129.1`，模板会再追加修订号 `-1`。该模板的 `depends:` 原本写的是 GTK 4。这里用默认 GTK 3 构建，所以把该列表里的两个包名改成 `libgtk-3-0` 和 `libwebkit2gtk-4.1-0`。本次 beta 产物还声明了 `libc6 (>= 2.34)`，其他版本的最低 glibc 版本应以二进制实际要求为准。
+
+3. **生成并检查。** 仍在源码目录运行：
+
+   ```sh
+   GOARCH=amd64 wails3 tool package -name hreader -format deb \
+     -config bin/release-nfpm.yaml -out bin
+   dpkg-deb -I bin/hreader.deb
+   dpkg-deb -c bin/hreader.deb
+   ```
+
+   第一条命令生成 `bin/hreader.deb`。后两条分别显示版本、架构、依赖和包内文件。带桌面的 Ubuntu 或 Debian 可以用 `sudo apt install ./bin/hreader.deb` 实装检查。本次发布只核对了包结构和程序架构。 [DEB 配置模板](build/linux/nfpm/nfpm.yaml) · [Ubuntu WebKitGTK 4.1](https://packages.ubuntu.com/noble/libwebkit2gtk-4.1-0)
 
 ### AppImage
 
-项目的标准流程使用与目标同架构的 Linux 构建机。[AppImage 任务](build/linux/Taskfile.yml) 和 [linuxdeploy 脚本](build/linux/appimage/build.sh) 负责打包。该任务构建 Linux 程序、生成 `.desktop` 文件，再调用 linuxdeploy 打包。脚本用 `uname -m` 选择 linuxdeploy 架构。
+AppImage 是单个可执行文件。用户下载后加上执行权限，就可以尝试运行。它仍可能依赖系统里的图形库。
+
+在 x64 Linux 源码目录中，项目提供这条命令：
 
 ```sh
 wails3 task linux:create:appimage ARCH=amd64
 ```
 
-打包后进入产物目录，用户可以这样运行：
+任务会构建程序，再调用 linuxdeploy。产物预期在 `bin/hreader.AppImage`。这个项目任务在该 beta 上尚未实测，已验证的打包方式是前面的发行脚本和下面折叠的 macOS 手工记录。 [AppImage 任务](build/linux/Taskfile.yml) · [linuxdeploy 脚本](build/linux/appimage/build.sh)
+
+拿到文件后，在 Linux 上到文件所在目录运行：
 
 ```sh
 chmod +x ./hreader.AppImage
 ./hreader.AppImage
 ```
 
-**常见问题**
+如果报 FUSE 错误，先检查目标系统的 FUSE 兼容库。Ubuntu 24.04 上对应的包叫 `libfuse2t64`。也可以用 `--appimage-extract` 解包，再尝试运行 `squashfs-root/AppRun`。 [AppImage FUSE 文档](https://docs.appimage.org/user-guide/troubleshooting/fuse.html)
 
-- linuxdeploy 本身也是 AppImage。执行时报 FUSE 错误时，先核对宿主支持。Ubuntu 24.04 的 FUSE 2 兼容库名为 `libfuse2t64`。支持的 AppImage 可用 `--appimage-extract-and-run`，也可用 `--appimage-extract` 解包后运行 `squashfs-root/AppRun`，适合容器内排查。[AppImage FUSE 文档](https://docs.appimage.org/user-guide/troubleshooting/fuse.html)
-- AppImage 的可移植范围仍受 glibc、架构和宿主图形栈影响。GTK、WebKitGTK 的动态库和 WebKit 子进程是否能正常找到，要从干净的目标系统上验证。当前标签的 Linux 端 Wails／linuxdeploy 任务尚未实测。
-
-#### 在 macOS 上打包 Linux x86-64 AppImage
+<details>
+<summary>进阶记录：在 macOS 上手工组装 Linux x86-64 AppImage</summary>
 
 `v1.0.1-beta.20261129.1` 复用了 DEB 构建产出的 Linux x86-64 ELF，并在 Apple Silicon Mac 上手工组装 AppImage Type 2。macOS 运行本机的 SquashFS 工具，Linux 版 Type 2 运行时作为文件前缀写进产物。[AppImage AppDir 结构](https://docs.appimage.org/packaging-guide/manual.html) · [官方 Type 2 运行时](https://github.com/AppImage/type2-runtime/releases)
 
@@ -229,3 +313,5 @@ shasum -a 256 "$artifact"
 本次确认产物是 x86-64 ELF，文件头含 AppImage Type 2 标记，SquashFS 从 ELF 节表结束处的第 944632 字节偏移开始。包内 `AppRun` 可执行且通过 shell 语法检查，桌面文件和图标齐全，解包出的程序与 DEB 构建产出的 ELF 逐字节一致。产物约 25 MB，SHA-256 为 `39f53f64d998ece5fa85ff8d36ac509a103695a842faf54d62ee677459fe36ec`，与 GitHub 发行页附件一致。GitHub 和 Gitee 均已列出该附件。[GitHub 发行页](https://github.com/YxMingY/H-Reader/releases/tag/v1.0.1-beta.20261129.1) · [Gitee 发行页](https://gitee.com/xming-kaede/hreader/releases/tag/v1.0.1-beta.20261129.1)
 
 这份 AppImage 使用宿主系统的 GTK 3 和 WebKitGTK 4.1。验证在 macOS 上通过静态检查和解包完成，Linux 桌面启动、FUSE 挂载和 PDF 交互仍待实测。
+
+</details>
