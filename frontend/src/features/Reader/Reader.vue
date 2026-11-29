@@ -65,6 +65,7 @@ const {
   renderingPages,      // 正在渲染的页面集合
   currentPages,        // 当前可见页面集合
   pageWidth,           // 页面宽度（用于缩放）
+  SetPageWidth,
  } = usePdfPages(pdfDoc, totalPages, readerContainer, pdfCanvas);
 
  // 缩放管理 - 处理页面缩放相关功能
@@ -74,7 +75,7 @@ const {
   ZoomIn,      // 放大
   ZoomOut,     // 缩小
   HandleResize,// 处理窗口大小变化
-} = useScaleAdjust(RerenderVisiblePages, readerContainer, pageWidth, emit);
+} = useScaleAdjust(RerenderVisiblePages, readerContainer, pageWidth, SetPageWidth);
 
 // 滚动管理 - 处理页面滚动和导航
 const {

@@ -1,4 +1,4 @@
-import { ref, onMounted, onBeforeUnmount, nextTick } from "vue";
+import { onMounted, onBeforeUnmount } from "vue";
 
 /**
  * useScaleAdjust - 页面缩放管理 Composable
@@ -13,7 +13,7 @@ export function useScaleAdjust(
     RerenderVisiblePages, // 重新渲染可见页面的函数
     readerContainer,      // 阅读器容器元素
     pageWidth,            // 页面宽度响应式变量
-    emit,                 // 事件发射器
+    SetPageWidth,         // 更新布局并保持缩放锚点
 ) {
     const MIN_PAGE_WIDTH = 200;   // 最小页面宽度（像素）
     const MAX_PAGE_WIDTH = 4800;  // 最大页面宽度（像素）
@@ -22,42 +22,23 @@ export function useScaleAdjust(
     let resizeTimeout = null;  // 窗口调整节流定时器
     let wheelTimeout = null;   // 滚轮事件节流定时器
 
-    /**
-     * 设置页面宽度（带范围限制）
-     * @param {number} nextWidth - 新的页面宽度
-     */
-    const SetPageWidth = (nextWidth) => {
-        // 所有缩放路径都收敛到这里：先夹紧，再重渲染可见页，最后通知外部当前缩放结果。
+    let centerTimeout = null;
+    let lastPointer = null;
+    let gestureStartWidth = null;
+
+    const resizePages = (nextWidth, pointer) => {
         const clamped = Math.min(Math.max(nextWidth, MIN_PAGE_WIDTH), MAX_PAGE_WIDTH);
         if (clamped === pageWidth.value) return;
-        pageWidth.value = clamped;
+        clearTimeout(centerTimeout);
+        SetPageWidth(clamped, pointer);
         RerenderVisiblePages();
-        // 窗口大小改变后，若页面宽度小于等于容器宽度，则将横向滚动条居中
-        if(nextWidth <= readerContainer.value.clientWidth) {
-            nextTick();
-            setTimeout(() => {
-                scrollToCenter();
-            }, 100); // 等待 100ms 确保页面重新渲染完成
+        if (!pointer && nextWidth <= readerContainer.value?.clientWidth) {
+            centerTimeout = setTimeout(scrollToCenter, 100);
         }
-        // emit('rescale', clamped);
     };
 
-
-    /**
-     * 放大页面
-     */
-    const ZoomIn = () => {
-        // 放大按钮与滚轮向上共用同一套缩放步长。
-        SetPageWidth(pageWidth.value * ZOOM_STEP);
-    };
-    
-    /**
-     * 缩小页面
-     */
-    const ZoomOut = () => {
-        // 缩小按钮与滚轮向下共用同一套缩放步长。
-        SetPageWidth(pageWidth.value / ZOOM_STEP);
-    };
+    const ZoomIn = () => resizePages(pageWidth.value * ZOOM_STEP);
+    const ZoomOut = () => resizePages(pageWidth.value / ZOOM_STEP);
 
     const scrollToCenter = () => {
         if (readerContainer.value) {
@@ -83,7 +64,7 @@ export function useScaleAdjust(
         // fitWidth 只负责把"页面宽度"贴合当前阅读器容器，页面高度仍由每页 viewport 动态计算。
         const containerWidth = readerContainer.value.clientWidth - 40;
         console.log("containerWidth", containerWidth);
-        SetPageWidth(containerWidth);
+        resizePages(containerWidth);
     };
 
     /**
@@ -91,23 +72,45 @@ export function useScaleAdjust(
      * @param {WheelEvent} event - 滚轮事件对象
      */
     const HandleWheel = (event) => {
-        // 检测 Ctrl 或 Cmd 键
         if (!event.ctrlKey && !event.metaKey) return;
-        
         event.preventDefault();
-        
-        // 节流：避免频繁重新渲染
-        if (wheelTimeout) return;
-        
+        if (gestureStartWidth !== null || wheelTimeout || !event.deltaY) return;
+
         wheelTimeout = setTimeout(() => {
             wheelTimeout = null;
         }, 100);
-        
-        if (event.deltaY < 0) {
-            ZoomIn();  // 向上滚动，放大
-        } else {
-            ZoomOut(); // 向下滚动，缩小
-        }
+
+        const step = event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP;
+        resizePages(pageWidth.value * step, { x: event.clientX, y: event.clientY });
+    };
+
+    const rememberPointer = (event) => {
+        lastPointer = { x: event.clientX, y: event.clientY };
+    };
+
+    const handleGestureStart = (event) => {
+        event.preventDefault();
+        clearTimeout(centerTimeout);
+        gestureStartWidth = pageWidth.value;
+    };
+
+    const handleGestureChange = (event) => {
+        if (gestureStartWidth === null) return;
+        event.preventDefault();
+        if (!Number.isFinite(event.scale) || event.scale <= 0) return;
+
+        const rect = reader.getBoundingClientRect();
+        const inReader = (point) => point && point.x >= rect.left && point.x < rect.right &&
+            point.y >= rect.top && point.y < rect.bottom;
+        const gesturePoint = { x: event.clientX, y: event.clientY };
+        const center = { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
+        const pointer = inReader(gesturePoint) ? gesturePoint : lastPointer;
+        resizePages(gestureStartWidth * event.scale, inReader(pointer) ? pointer : center);
+    };
+
+    const handleGestureEnd = (event) => {
+        event.preventDefault();
+        gestureStartWidth = null;
     };
 
     /**
@@ -124,16 +127,31 @@ export function useScaleAdjust(
         }, 200);
     };
 
-    onMounted(() => { 
+    const readerListeners = {
+        wheel: HandleWheel,
+        pointerenter: rememberPointer,
+        pointermove: rememberPointer,
+        gesturestart: handleGestureStart,
+        gesturechange: handleGestureChange,
+        gestureend: handleGestureEnd,
+    };
+    let reader;
+    onMounted(() => {
         window.addEventListener('resize', HandleResize);
-        readerContainer.value?.addEventListener('wheel', HandleWheel, { passive: false });
+        reader = readerContainer.value;
+        for (const [name, listener] of Object.entries(readerListeners)) {
+            reader?.addEventListener(name, listener, { passive: false });
+        }
     });
 
     onBeforeUnmount(() => {
         window.removeEventListener('resize', HandleResize);
-        readerContainer.value?.removeEventListener('wheel', HandleWheel);
-        if (resizeTimeout) clearTimeout(resizeTimeout);
-        if (wheelTimeout) clearTimeout(wheelTimeout);
+        for (const [name, listener] of Object.entries(readerListeners)) {
+            reader?.removeEventListener(name, listener);
+        }
+        clearTimeout(resizeTimeout);
+        clearTimeout(wheelTimeout);
+        clearTimeout(centerTimeout);
     });
 
     return {

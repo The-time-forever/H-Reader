@@ -1,4 +1,4 @@
-import { nextTick, ref, watch, onBeforeUnmount } from "vue";
+import { nextTick, ref, onBeforeUnmount } from "vue";
 import 'pdfjs-dist';
 import { TextLayerBuilder } from 'pdfjs-dist/web/pdf_viewer.mjs';
 
@@ -34,32 +34,48 @@ export function usePdfPages(
     const renderedWidths = new Map();
     let layoutJob = null;
 
-    // Keep the same point on the same page in view while zoom changes all page boxes.
-    watch(pageWidth, async () => {
+    const SetPageWidth = async (width, pointer) => {
         const reader = readerContainer.value;
-        if (!reader) return;
-        const viewportTop = reader.getBoundingClientRect().top + reader.clientTop;
-        // The first page whose bottom is below the viewport top is also
-        // the anchor when the viewport starts in a gap between pages.
+        if (!reader || !totalPages.value) {
+            pageWidth.value = width;
+            return;
+        }
+
+        const readerRect = reader.getBoundingClientRect();
+        const targetY = pointer?.y ?? readerRect.top + reader.clientTop;
+        // In a page gap, anchor to the next page and preserve the gap offset.
         let low = 1;
         let high = totalPages.value;
         while (low < high) {
             const mid = Math.floor((low + high) / 2);
             const rect = pageContainerRefs[mid]?.getBoundingClientRect();
-            if (!rect || rect.bottom > viewportTop) high = mid;
+            if (!rect || rect.bottom > targetY) high = mid;
             else low = mid + 1;
         }
         const anchor = pageContainerRefs[low];
-        if (!anchor) return;
-        const rect = anchor.getBoundingClientRect();
-        const offset = viewportTop - rect.top;
+        const before = anchor?.getBoundingClientRect();
         const job = layoutJob;
+        pageWidth.value = width;
+        if (!before) return;
+
         await nextTick();
-        if (job !== layoutJob || pageContainerRefs[low] !== anchor) return;
-        const resized = anchor.getBoundingClientRect();
-        const scaledOffset = offset > 0 && rect.height ? offset * resized.height / rect.height : offset;
-        reader.scrollTop += resized.top + scaledOffset - viewportTop;
-    });
+        if (job !== layoutJob || reader !== readerContainer.value ||
+            pageContainerRefs[low] !== anchor || pageWidth.value !== width) return;
+
+        const after = anchor.getBoundingClientRect();
+        const scaleOffset = (offset, oldSize, newSize) => {
+            if (!oldSize || offset <= 0) return offset;
+            if (offset >= oldSize) return newSize + offset - oldSize;
+            return offset * newSize / oldSize;
+        };
+        const y = scaleOffset(targetY - before.top, before.height, after.height);
+        const deltaY = after.top + y - targetY;
+        if (pointer) {
+            const x = scaleOffset(pointer.x - before.left, before.width, after.width);
+            reader.scrollLeft += after.left + x - pointer.x;
+        }
+        reader.scrollTop += deltaY;
+    };
 
     let pageObserver = null;    // 交叉观察器实例
     let renderTimeout = null;   // 渲染节流定时器
@@ -313,6 +329,7 @@ export function usePdfPages(
         renderingPages,
         currentPages,
         pageWidth,
+        SetPageWidth,
     };
     
 }
