@@ -32,6 +32,7 @@ import AnnotationPin from './components/AnnotationPin.vue';
 import SelectionActionMenu from './components/SelectionActionMenu.vue';
 import InlineAskPopup from './components/InlineAskPopup.vue';
 import { useInlineAsk } from './composables/useInlineAsk';
+import { usePdfLinks } from './composables/usePdfLinks';
 import { useHighlights } from './composables/useHighlights';
 import { useNotes } from './composables/useNotes';
 
@@ -62,7 +63,7 @@ const {
   SetupIntersectionObserver, // 设置交叉观察器用于懒加载
   RerenderVisiblePages,// 重新渲染可见页面
   pageCanvasRefs,      // 页面 Canvas 引用集合
-  pageTextLayerRefs,   // 页面文本层引用集合
+  textDivsByPage,
   pageContainerRefs,   // 页面容器引用集合
   renderingPages,      // 正在渲染的页面集合
   currentPages,        // 当前可见页面集合
@@ -271,18 +272,18 @@ const {
   showFormulaPopup,
   popupPosition,
   hasJumped,
-  extractFormulas,
+  setFormulaTargets,
+  jumpToTarget,
+  jumpTarget,
   setupSelectionListener,
   jumpToFormula,
   returnToPreviousPosition,
   dismissSelectionMenu,
   cleanup: cleanupFormulaNav,
-} = useFormulaNavigation({
-  pdfDoc,
-  totalPages,
-  readerContainer,
-  pageContainerRefs,
-  pageCanvasRefs,
+} = useFormulaNavigation({ readerContainer, pageContainerRefs });
+const { linkRectsByPage, preview: pdfLinkPreview, hideLinkPreview,
+  onLinkPointerMove, onLinkPointerDown, followPdfLink, onLinkFocus, activateLink } = usePdfLinks({
+  pdfDoc, textDivsByPage, pageContainerRefs, jumpTarget, jumpToTarget, setFormulaTargets,
 });
 const dictionaryEntry = ref(null);
 watch([selectedText, showFormulaPopup, selectedIsFormulaNumber], async ([text, open, isNumber], _, onCleanup) => {
@@ -460,6 +461,7 @@ const {
 const loadPdf = async (source) => {
   try {
     // 步骤 1-2: 清除旧数据并加载新 PDF
+    cleanupFormulaNav();
     await ClearPages();
     await LoadPdfDocument(source);
     await nextTick();
@@ -478,8 +480,7 @@ const loadPdf = async (source) => {
       await loadAnnotations();
     }
     
-    // 步骤 8.6: 提取公式编号并设置选择监听
-    await extractFormulas();
+    // 步骤 8.6: 设置选择监听
     setupSelectionListener();
     
     // 步骤 9: 恢复阅读进度（如果有保存的进度）
@@ -566,7 +567,10 @@ onBeforeUnmount(() => {
  * 处理阅读器点击（在选择模式下）
  */
 const handleReaderClick = async (event) => {
-  if (!isSelectingMode.value) return;
+  if (!isSelectingMode.value) {
+    if (followPdfLink(event)) event.preventDefault();
+    return;
+  }
   
   // 如果点击的是大头针或其他 UI 元素，不处理
   if (event.target.closest('.annotation-pin, .pdf-note-marker, .selection-mode-hint')) {
@@ -693,6 +697,10 @@ defineExpose({
     :class="{ 'selection-mode': isSelectingMode }"
     @click="handleReaderClick"
     @contextmenu="handleReaderContextMenu"
+    @pointermove="onLinkPointerMove"
+    @pointerdown="onLinkPointerDown"
+    @pointerleave="hideLinkPreview"
+    @scroll.passive="hideLinkPreview"
   >
     <!-- 选择模式提示 -->
     <div v-if="isSelectingMode" class="selection-mode-hint">
@@ -711,6 +719,7 @@ defineExpose({
         :annotations="getPageAnnotations(pageNum)"
         :notes="notesByPage.get(pageNum)"
         :highlights="highlightsByPage.get(pageNum)"
+        :pdf-link-rects="linkRectsByPage.get(pageNum)"
         :inline-markers="inlineMarkersByPage.get(pageNum)"
         :editing-note="editing"
         :saving-note="saving"
@@ -718,6 +727,9 @@ defineExpose({
         :pageWidth="pageWidth"
         :page-aspect-ratio="pageAspectRatios[pageNum]"
         :painted="paintedPages.has(pageNum)"
+        @pdf-link-focus="onLinkFocus"
+        @pdf-link-blur="hideLinkPreview"
+        @pdf-link-activate="activateLink"
         @pin-dblclick="handlePinDoubleClick"
         @pin-remove="handleRemoveAnnotation"
         @note-edit="editNote"
@@ -759,6 +771,15 @@ defineExpose({
       @update:question="inlineAsk.question = $event"
       @save-note="saveInlineAnswerAsNote"
     />
+    <Teleport to="body">
+      <div v-if="pdfLinkPreview" class="pdf-link-preview" role="tooltip"
+        :style="{
+          left: pdfLinkPreview.x + 'px',
+          top: pdfLinkPreview.above ? undefined : pdfLinkPreview.y + 14 + 'px',
+          bottom: pdfLinkPreview.above ? 'calc(100vh - ' + (pdfLinkPreview.y - 12) + 'px)' : undefined,
+        }"
+      >{{ pdfLinkPreview.text }}</div>
+    </Teleport>
     <Teleport v-if="readerContainer" :to="readerContainer.parentElement">
       <Transition name="formula-return">
         <button
@@ -838,6 +859,30 @@ defineExpose({
   .formula-return-leave-active {
     transition: none;
   }
+}
+
+.pdf-link-preview {
+  position: fixed;
+  z-index: 9998;
+  box-sizing: border-box;
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: calc(50vh - 20px);
+  overflow: auto;
+  padding: 9px 12px;
+  border: 1px solid #dce4ed;
+  border-radius: 8px;
+  background: #fff;
+  color: #24364a;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.reader-view.pdf-link-hover:not(.selection-mode) .textLayer :is(span, br) {
+  cursor: pointer;
 }
 
 .reader-view {

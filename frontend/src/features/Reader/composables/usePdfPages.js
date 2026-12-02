@@ -1,4 +1,4 @@
-import { nextTick, ref, onBeforeUnmount } from "vue";
+import { shallowReactive, nextTick, ref, onBeforeUnmount } from "vue";
 import 'pdfjs-dist';
 import { TextLayerBuilder } from 'pdfjs-dist/web/pdf_viewer.mjs';
 
@@ -82,7 +82,10 @@ export function usePdfPages(
 
     const RENDER_THROTTLE = 200; // 渲染节流时间（毫秒）
 
+    const textDivsByPage = shallowReactive(new Map());
+
     const removeTextLayer = (pageNum) => {
+        textDivsByPage.delete(pageNum);
         const layer = textLayers.get(pageNum);
         if (!layer) return;
         layer.cancel();
@@ -247,7 +250,13 @@ export function usePdfPages(
 
             if (textLayer) {
                 removeTextLayer(pageNum);
+                let textDivs;
                 const layer = new TextLayerBuilder({
+                    highlighter: {
+                        setTextMapping: divs => { textDivs = divs; },
+                        enable() {},
+                        disable() {},
+                    },
                     pdfPage: page,
                     onAppend: (div) => {
                         if (renderJobs.get(pageNum) === job) textLayer.append(div);
@@ -257,6 +266,7 @@ export function usePdfPages(
                 textLayers.set(pageNum, layer);
                 await layer.render({ viewport });
                 if (renderJobs.get(pageNum) !== job) layer.cancel();
+                else if (textDivs) textDivsByPage.set(pageNum, textDivs);
             }
 
             if (renderJobs.get(pageNum) === job) renderedWidths.set(pageNum, width);
@@ -325,6 +335,7 @@ export function usePdfPages(
         RerenderVisiblePages,
         pageCanvasRefs,
         pageTextLayerRefs,
+        textDivsByPage,
         pageContainerRefs,
         renderingPages,
         currentPages,

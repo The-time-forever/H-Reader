@@ -27,6 +27,7 @@ const props = defineProps({
     default: () => [], // 当前页的大头针列表
   },
   highlights: { type: Array, default: () => [] },
+  pdfLinkRects: { type: Array, default: () => [] },
   notes: { type: Array, default: () => [] },
   inlineMarkers: { type: Array, default: () => [] },
   editingNote: { type: Object, default: null },
@@ -41,7 +42,7 @@ const props = defineProps({
 });
 
 // 定义组件事件
-const emit = defineEmits(['pin-dblclick', 'pin-remove', 'note-edit', 'note-save', 'note-draft', 'note-contextmenu', 'open-inline-ask', 'inline-ask-contextmenu', 'open-note-conversation']);
+const emit = defineEmits(['pdf-link-focus', 'pdf-link-blur', 'pdf-link-activate', 'pin-dblclick', 'pin-remove', 'note-edit', 'note-save', 'note-draft', 'note-contextmenu', 'open-inline-ask', 'inline-ask-contextmenu', 'open-note-conversation']);
 
 // DOM 元素引用
 const container = ref(null); // 页面容器元素
@@ -112,6 +113,22 @@ const handlePinRemove = (annotationId) => {
         :style="{
           left: `${rect.x * 100}%`, top: `${rect.y * 100}%`,
           width: `${rect.width * 100}%`, height: `${rect.height * 100}%`,
+        }"
+      />
+    </div>
+    <div v-if="painted && pdfLinkRects.length" class="pdf-link-layer">
+      <component v-for="rect in pdfLinkRects" :key="rect.key" :is="rect.focusable ? 'button' : 'span'"
+        class="pdf-link-rect"
+        :type="rect.focusable ? 'button' : undefined"
+        :aria-hidden="rect.focusable ? undefined : true"
+        :aria-label="rect.focusable ? (rect.kind === 'citation' ? '引文 ' : '公式 ') + rect.link.number : undefined"
+        @focus="emit('pdf-link-focus', $event, rect.link)"
+        @blur="emit('pdf-link-blur')"
+        @click.stop="rect.focusable && emit('pdf-link-activate', rect.link)"
+        :class="[rect.kind, { 'jump-target': rect.selected }]"
+        :style="{
+          left: rect.x * 100 + '%', top: rect.y * 100 + '%',
+          width: rect.width * 100 + '%', height: rect.height * 100 + '%',
         }"
       />
     </div>
@@ -217,6 +234,46 @@ const handlePinRemove = (annotationId) => {
 .pdf-highlight-rect {
   position: absolute;
   background: #ffdb28;
+}
+
+.pdf-link-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+
+.pdf-link-rect {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--pdf-link-line);
+  background: var(--pdf-link-fill);
+}
+
+.pdf-link-rect:focus-visible {
+  outline: 2px solid var(--pdf-link-line);
+  outline-offset: 1px;
+}
+
+.pdf-link-rect.citation {
+  --pdf-link-line: #237bd7;
+  --pdf-link-fill: rgb(70 157 255 / 20%);
+  --pdf-target-fill: rgb(70 157 255 / 38%);
+}
+
+.pdf-link-rect.formula {
+  --pdf-link-line: #854cce;
+  --pdf-link-fill: rgb(154 96 232 / 20%);
+  --pdf-target-fill: rgb(154 96 232 / 38%);
+}
+
+.pdf-link-rect.jump-target {
+  border: 0;
+  border-radius: 2px;
+  background: var(--pdf-target-fill);
 }
 
 .pdf-text-layer-host {
