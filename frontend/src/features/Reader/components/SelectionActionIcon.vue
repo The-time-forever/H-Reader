@@ -1,0 +1,29 @@
+<script setup>
+defineProps({ name: { type: String, required: true } });
+</script>
+
+<template>
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <g v-if="name === 'highlight'">
+      <path d="m4 16 3 3 3-1 10-10-5-5L5 13zM12 6l5 5" />
+      <path d="M3 22h18" stroke="#d9a921" stroke-width="2.5" />
+    </g>
+    <path v-else-if="name === 'add-note'"
+      d="M5 3h14a1 1 0 0 1 1 1v11l-6 6H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 21v-5a1 1 0 0 1 1-1h5M8 8h8M8 12h5" />
+    <g v-else-if="name === 'ask-in-place'">
+      <path d="M21 11a7 7 0 0 1-7 7H9l-5 3v-5a7 7 0 0 1 5-12h5a7 7 0 0 1 7 7Z" />
+      <path d="M10 9a2 2 0 0 1 4 0c0 1.5-2 1.5-2 3m0 2.5h.01" />
+    </g>
+    <path v-else-if="name === 'trash'" stroke="#a12622"
+      d="M4 6h16M9 6V3h6v3m3 0-1 15H7L6 6m4 4v7m4-7v7" />
+    <g v-else-if="name === 'erase-highlight'">
+      <path d="m4 13 9-9a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3l-8 8H9l-5-4a1.4 1.4 0 0 1 0-2zm4-3 7 7" />
+      <path d="M12 21h8" stroke="#d9a921" stroke-width="2.5" />
+    </g>
+    <g v-else-if="name === 'sidebar-chat'">
+      <rect x="2.5" y="4.5" width="19" height="15" rx="2.5" />
+      <path d="M13 5v14M16 9h3M16 12h3M16 15h2M6 12h3m-1.5-1.5L9 12l-1.5 1.5" />
+    </g>
+  </svg>
+</template>

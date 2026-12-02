@@ -35,6 +35,7 @@ func main() {
 			application.NewService(&book.BookService{}),
 			application.NewService(&book.AnnotationService{}),
 			application.NewService(notes),
+			application.NewService(&book.HighlightService{}),
 			application.NewService(chat.NewChatService(notes)),
 			application.NewService(&dictionary.DictionaryService{}),
 		},

@@ -1,40 +1,111 @@
 <script setup>
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import SelectionActionIcon from './SelectionActionIcon.vue';
 
 const props = defineProps({
   heading: { type: String, default: '' },
   position: { type: Object, required: true },
   actions: { type: Array, required: true },
-  docked: Boolean,
   dictionaryEntry: { type: Object, default: null },
 });
 
 const emit = defineEmits(['close', 'editing-change']);
 const menu = ref(null);
+const toolbar = ref(null);
+const above = ref(false);
+const chatButton = ref(null);
+const chatPanel = ref(null);
+const chatPlacement = ref({});
+const chatLocked = ref(false);
+let openedByHover = false;
 const placement = ref({ left: '0px', top: '0px' });
 const pending = ref(false);
 const error = ref('');
 const inputAction = ref(null);
 const inputValue = ref('');
 const actionInput = ref(null);
+const moreOpen = ref(false);
+const primaryActions = computed(() => props.actions.filter(action => !action.secondary));
+const secondaryActions = computed(() => props.actions.filter(action => action.secondary));
 
-function placeMenu() {
-  if (!menu.value || props.docked) return;
+async function openChat(hover = false) {
+  if (pending.value || moreOpen.value) return;
+  openedByHover = hover;
+  moreOpen.value = true;
+  await nextTick();
+  placeChat();
+}
+
+function closeChat() {
+  moreOpen.value = false;
+  chatPlacement.value = {};
+  chatLocked.value = false;
+  openedByHover = false;
+}
+
+function leaveChat(event) {
+  if (event.pointerType === 'mouse' && !chatLocked.value) closeChat();
+}
+
+function blurChat(event) {
+  if (!event.currentTarget.contains(event.relatedTarget)) closeChat();
+}
+
+async function toggleChat() {
+  if (moreOpen.value && !openedByHover) {
+    closeChat();
+    return;
+  }
+  chatLocked.value = true;
+  openedByHover = false;
+  await openChat();
+}
+
+async function focusChat() {
+  chatLocked.value = true;
+  await openChat();
+  chatPanel.value?.querySelector('button')?.focus();
+}
+
+function placeChat() {
+  if (!chatPanel.value || !chatButton.value) return;
+  const button = chatButton.value.getBoundingClientRect();
+  const panel = chatPanel.value.getBoundingClientRect();
+  const margin = 8;
+  const fitsRight = button.right + panel.width <= window.innerWidth - margin;
+  const beside = fitsRight || button.left - panel.width >= margin;
+  const left = fitsRight ? button.right : button.left - panel.width;
+  const top = beside
+    ? button.top
+    : above.value ? button.top - panel.height : button.bottom;
+  chatPlacement.value = {
+    left: `${Math.max(margin, Math.min(left, window.innerWidth - panel.width - margin)) - button.left}px`,
+    top: `${Math.max(margin, Math.min(top, window.innerHeight - panel.height - margin)) - button.top}px`,
+  };
+}
+
+async function placeMenu() {
+  if (!menu.value) return;
   const { offsetWidth, offsetHeight } = menu.value;
   const { x, top, bottom } = props.position;
   const margin = 8;
-  const below = bottom + margin;
-  const preferredTop = below + offsetHeight <= window.innerHeight - margin
-    ? below
-    : top - offsetHeight - margin;
+  const gap = 6;
+  const below = window.innerHeight - margin - bottom - gap;
+  const spaceAbove = top - gap - margin;
+  above.value = offsetHeight > below && spaceAbove > below;
+  const rowWidth = toolbar.value?.scrollWidth || offsetWidth;
+  const preferredTop = above.value ? top - offsetHeight - gap : bottom + gap;
   placement.value = {
-    left: `${Math.max(margin, Math.min(x - offsetWidth / 2, window.innerWidth - offsetWidth - margin))}px`,
-    top: `${Math.max(margin, preferredTop)}px`,
+    left: `${Math.max(margin, Math.min(x - rowWidth / 2, window.innerWidth - offsetWidth - margin))}px`,
+    top: `${Math.max(margin, Math.min(preferredTop, window.innerHeight - offsetHeight - margin))}px`,
   };
+  await nextTick();
+  placeChat();
 }
 
 async function chooseAction(action) {
   if (action.inputPlaceholder) {
+    closeChat();
     inputAction.value = action;
     inputValue.value = '';
     error.value = '';
@@ -63,7 +134,11 @@ function handleInputEscape(event) {
 
 function handleMenuEscape(event) {
   if (event.key === 'Escape' && !event.isComposing && !inputAction.value && !pending.value) {
-    emit('close');
+    if (moreOpen.value) {
+      closeChat();
+      chatButton.value?.focus();
+    }
+    else emit('close');
   }
 }
 
@@ -87,6 +162,7 @@ async function runAction(action, value) {
 }
 
 watch(() => props.position, () => {
+  closeChat();
   error.value = '';
   nextTick(placeMenu);
 });
@@ -108,18 +184,12 @@ onBeforeUnmount(() => {
     <div
       ref="menu"
       class="selection-action-menu"
-      :class="{ docked }"
-      :style="docked ? undefined : placement"
+      :class="{ above, expanded: inputAction || dictionaryEntry }"
+      :style="placement"
       role="group"
       aria-label="PDF 选区操作"
       :aria-busy="pending"
     >
-      <div v-if="heading" class="selection-heading">{{ heading }}</div>
-      <div v-if="dictionaryEntry && !inputAction" class="dictionary-entry">
-        <strong lang="en">{{ dictionaryEntry.word }}</strong>
-        <span v-if="dictionaryEntry.phonetic" class="dictionary-phonetic">{{ dictionaryEntry.phonetic }}</span>
-        <div class="dictionary-translation" lang="zh">{{ dictionaryEntry.translation }}</div>
-      </div>
       <form v-if="inputAction" class="selection-input-form" @submit.prevent="submitInput" @keydown.esc="handleInputEscape">
         <input
           ref="actionInput"
@@ -134,14 +204,51 @@ onBeforeUnmount(() => {
           <button type="button" :disabled="pending" @click="cancelInput">取消</button>
         </div>
       </form>
-      <div v-else class="selection-actions" @mousedown.prevent>
+      <div v-else ref="toolbar" class="selection-actions selection-toolbar" @mousedown.prevent>
         <button
-          v-for="action in actions"
+          v-for="action in primaryActions"
           :key="action.id"
           type="button"
+          :class="{ 'icon-button': action.icon }"
+          :aria-label="action.icon ? action.label : undefined"
+          :title="action.icon ? action.label : undefined"
           :disabled="pending"
           @click="chooseAction(action)"
-        >{{ action.label }}</button>
+        >
+          <SelectionActionIcon v-if="action.icon" :name="action.icon" />
+          <template v-else>{{ action.label }}</template>
+        </button>
+        <div v-if="secondaryActions.length" class="chat-actions"
+          @pointerleave="leaveChat" @focusout="blurChat">
+          <button
+            ref="chatButton"
+            type="button"
+            class="icon-button"
+            aria-label="右侧聊天"
+            title="右侧聊天"
+            :disabled="pending"
+            :aria-expanded="moreOpen"
+            @pointerenter="$event.pointerType === 'mouse' && openChat(true)"
+            @click="toggleChat"
+            @keydown.down.prevent="focusChat"
+          ><SelectionActionIcon name="sidebar-chat" /></button>
+          <div v-if="moreOpen" ref="chatPanel" class="chat-branches" :style="chatPlacement"
+            role="group" aria-label="右侧聊天操作">
+            <button
+              v-for="action in secondaryActions"
+              :key="action.id"
+              type="button"
+              :disabled="pending"
+              @click="chooseAction(action)"
+            >{{ action.label }}</button>
+          </div>
+        </div>
+      </div>
+      <div v-if="heading" class="selection-heading">{{ heading }}</div>
+      <div v-if="dictionaryEntry && !inputAction" class="dictionary-entry">
+        <strong lang="en">{{ dictionaryEntry.word }}</strong>
+        <span v-if="dictionaryEntry.phonetic" class="dictionary-phonetic">{{ dictionaryEntry.phonetic }}</span>
+        <div class="dictionary-translation" lang="zh">{{ dictionaryEntry.translation }}</div>
       </div>
       <div v-if="error" class="selection-error" role="alert">{{ error }}</div>
     </div>
@@ -150,11 +257,14 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .selection-action-menu {
+  display: flex;
+  flex-direction: column;
   position: fixed;
   z-index: 10000;
   box-sizing: border-box;
-  max-width: min(340px, calc(100vw - 16px));
-  padding: 8px;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 16px));
+  padding: 4px;
   border: 1px solid #ddd;
   border-radius: 8px;
   background: white;
@@ -163,9 +273,13 @@ onBeforeUnmount(() => {
   font-size: 13px;
 }
 
-.selection-action-menu.docked {
-  right: 24px;
-  bottom: 24px;
+.selection-action-menu.expanded {
+  width: min(300px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+}
+
+.selection-action-menu.above {
+  flex-direction: column-reverse;
 }
 
 .selection-heading,
@@ -174,7 +288,8 @@ onBeforeUnmount(() => {
 }
 
 .dictionary-entry {
-  padding: 2px 4px 8px;
+  border-top: 1px solid #e5ebf1;
+  padding: 6px 5px;
 }
 
 .dictionary-phonetic {
@@ -208,14 +323,56 @@ onBeforeUnmount(() => {
 .selection-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 3px;
+}
+
+.above .dictionary-entry {
+  border-top: 0;
+  border-bottom: 1px solid #e5ebf1;
+}
+
+.selection-toolbar {
+  align-self: flex-start;
+  width: max-content;
+  max-width: 100%;
+}
+
+.chat-actions {
+  position: relative;
+}
+
+.chat-branches {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  min-width: max-content;
+  padding: 3px;
+  border: 1px solid #ddd;
+  border-radius: 7px;
+  background: white;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 16%);
+}
+
+.chat-branches button {
+  text-align: left;
+  white-space: nowrap;
+}
+
+.selection-actions .icon-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: #314963;
 }
 
 .selection-actions button {
-  padding: 6px 9px;
-  border: 1px solid #d4e0ea;
-  border-radius: 5px;
-  background: #edf5fc;
+  min-height: 28px;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
   color: #17476b;
   cursor: pointer;
 }

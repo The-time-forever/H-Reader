@@ -158,6 +158,7 @@
 
     <!-- 全局 Toast 确认框 -->
     <ToastConfirm ref="toastRef" />
+    <ToastNotice />
     
     <!-- 全局图片预览 -->
     <ImagePreview ref="imagePreviewRef" />
@@ -173,6 +174,7 @@ import Reader from './features/Reader/Reader.vue';
 import ChatPanel from './features/ChatPanel/ChatPanel.vue';
 import SettingsMenu from './features/SettingsMenu.vue';
 import ToastConfirm from './components/ToastConfirm.vue';
+import ToastNotice from './components/ToastNotice.vue';
 import ImagePreview from './components/ImagePreview.vue';
 
 // 导入 composables

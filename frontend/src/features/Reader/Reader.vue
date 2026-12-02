@@ -10,6 +10,7 @@
  * - 截图功能
  */
 import { computed, ref, nextTick, onMounted, onBeforeUnmount, watch, markRaw } from 'vue';
+import { showNotice } from '../../composables/useNotice';
 import { DictionaryService } from '../../../bindings/hreader/services/dictionary';
 
 // 导入各个功能模块的 composables
@@ -31,6 +32,7 @@ import AnnotationPin from './components/AnnotationPin.vue';
 import SelectionActionMenu from './components/SelectionActionMenu.vue';
 import InlineAskPopup from './components/InlineAskPopup.vue';
 import { useInlineAsk } from './composables/useInlineAsk';
+import { useHighlights } from './composables/useHighlights';
 import { useNotes } from './composables/useNotes';
 
 // 定义组件属性
@@ -192,6 +194,7 @@ function pageActions(anchor, text, close) {
   return [
     {
       id: 'add-note',
+      icon: 'add-note',
       label: '笔记',
       run: async () => {
         await addNote(anchor, text);
@@ -200,6 +203,7 @@ function pageActions(anchor, text, close) {
     },
     {
       id: 'ask-in-place',
+      icon: 'ask-in-place',
       label: '原地问',
       run: () => {
         openInlineAsk(anchor, text);
@@ -212,6 +216,7 @@ function pageActions(anchor, text, close) {
 function handleNoteContextMenu(event, note) {
   openNoteMenu(event, [{
     id: 'delete-note',
+    icon: 'trash',
     label: '删除笔记',
     run: async () => {
       await removeNote(note);
@@ -223,6 +228,7 @@ function handleNoteContextMenu(event, note) {
 function handleInlineAskContextMenu(event, marker) {
   openNoteMenu(event, [{
     id: 'delete-inline-ask',
+    icon: 'trash',
     label: '删除原地问',
     run: async () => {
       const { id } = marker;
@@ -293,16 +299,34 @@ watch([selectedText, showFormulaPopup, selectedIsFormulaNumber], async ([text, o
   }
 });
 
+const { highlightsByPage, highlightLoadError, addHighlight, removeHighlight } =
+  useHighlights(bookPathRef, readerContainer);
+
 const selectionActions = computed(() => {
-  if (hasJumped.value) {
-    return [{ id: 'return', label: '返回原位', run: returnToPreviousPosition }];
-  }
   const text = selectedText.value;
   const anchor = noteAnchor(selectionPoint.value) ?? noteAnchor({
     x: popupPosition.value.x,
     y: (popupPosition.value.top + popupPosition.value.bottom) / 2,
   });
   const availablePageActions = anchor ? pageActions(anchor, text, dismissSelectionMenu) : [];
+  if (bookPathRef.value && text) {
+    availablePageActions.unshift({
+      id: 'highlight',
+      icon: 'highlight',
+      label: '高亮',
+      run: async () => {
+        selectionActionPending.value = true;
+        try {
+          if (await addHighlight()) {
+            dismissSelectionMenu();
+            showNotice('右键点击高亮即可删除', { once: 'highlight-delete' });
+          }
+        } finally {
+          selectionActionPending.value = false;
+        }
+      },
+    });
+  }
   if (selectedFormula.value) {
     return [{ id: 'jump', label: '跳转公式', run: jumpToFormula }, ...availablePageActions];
   }
@@ -324,15 +348,18 @@ const selectionActions = computed(() => {
     onSaved: pinAnchor ? pinSavedMessage(pinAnchor, bookPath) : undefined,
   });
   return [
-    { id: 'chat', label: '插入聊天', run: () => useSelection(text) },
+    ...availablePageActions,
+    { id: 'chat', secondary: true, label: '插入聊天', run: () => useSelection(text) },
     {
       id: 'ask',
+      secondary: true,
       label: '提问',
       inputPlaceholder: '输入你的问题',
       run: (question) => sendSelection(`${question}：\n${text}`),
     },
     {
       id: 'explain',
+      secondary: true,
       label: '解释',
       run: async () => {
         const word = text.replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, '');
@@ -343,7 +370,6 @@ const selectionActions = computed(() => {
         await sendSelection(`${prompt}：\n${text}`);
       },
     },
-    ...availablePageActions,
   ];
 });
 
@@ -502,8 +528,15 @@ watch(() => props.bookPath, (newBookPath) => {
 });
 
 // 组件挂载时加载 PDF
+function closeFormulaReturn(event) {
+  if (event.key === 'Escape' && !event.isComposing && hasJumped.value && !noteMenu.value) {
+    dismissSelectionMenu();
+  }
+}
+
 onMounted(() => {
   document.addEventListener('pointerdown', closeNoteMenu, true);
+  document.addEventListener('keydown', closeFormulaReturn);
   if (props.pdfSource) {
     void DictionaryService.Prepare().catch(error => console.warn('离线词库加载失败', error));
     loadPdf(props.pdfSource);
@@ -514,6 +547,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   // 清理公式导航监听
   document.removeEventListener('pointerdown', closeNoteMenu, true);
+  document.removeEventListener('keydown', closeFormulaReturn);
   cleanupFormulaNav();
   
   // 清理 PDF.js 创建的隐藏 canvas 元素
@@ -584,7 +618,23 @@ const handleReaderContextMenu = (event) => {
   const anchor = noteAnchor({ x: event.clientX, y: event.clientY });
   if (!anchor) return;
   event.preventDefault();
-  openNoteMenu(event, pageActions(anchor, '', () => { noteMenu.value = null; }));
+  const actions = pageActions(anchor, '', () => { noteMenu.value = null; });
+  const highlight = paintedPages.value.has(anchor.pageNum) &&
+    highlightsByPage.value.get(anchor.pageNum)?.slice().reverse().find(rect =>
+      anchor.x >= rect.x && anchor.x <= rect.x + rect.width &&
+      anchor.y >= rect.y && anchor.y <= rect.y + rect.height);
+  if (highlight) {
+    actions.unshift({
+      id: 'remove-highlight',
+      icon: 'erase-highlight',
+      label: '移除高亮',
+      run: async () => {
+        const menu = noteMenu.value;
+        if (await removeHighlight(highlight.id) && noteMenu.value === menu) noteMenu.value = null;
+      },
+    });
+  }
+  openNoteMenu(event, actions);
 };
 
 /**
@@ -650,6 +700,7 @@ defineExpose({
     </div>
     
     <div v-if="loadError" class="note-load-error" role="alert">{{ loadError }}</div>
+    <div v-if="highlightLoadError" class="note-load-error" role="alert">{{ highlightLoadError }}</div>
     <div v-if="inlineLoadError" class="note-load-error" role="alert">{{ inlineLoadError }}</div>
     <div class="pdf-canvas-container" ref="pdfCanvas">
       <PdfPageShell
@@ -659,6 +710,7 @@ defineExpose({
         :register="RegisterPageRefs"
         :annotations="getPageAnnotations(pageNum)"
         :notes="notesByPage.get(pageNum)"
+        :highlights="highlightsByPage.get(pageNum)"
         :inline-markers="inlineMarkersByPage.get(pageNum)"
         :editing-note="editing"
         :saving-note="saving"
@@ -679,12 +731,11 @@ defineExpose({
     </div>
     
     <SelectionActionMenu
-      v-if="showFormulaPopup && !noteMenu && selectionActions.length"
+      v-if="showFormulaPopup && !hasJumped && !noteMenu && selectionActions.length"
       :heading="selectedFormula ? `公式 (${selectedFormula.number}) · 第 ${selectedFormula.pageNum} 页` : ''"
       :actions="selectionActions"
       :dictionary-entry="dictionaryEntry"
       :position="popupPosition"
-      :docked="hasJumped"
       @close="dismissSelectionMenu"
       @editing-change="selectionInputActive = $event"
     />
@@ -708,6 +759,22 @@ defineExpose({
       @update:question="inlineAsk.question = $event"
       @save-note="saveInlineAnswerAsNote"
     />
+    <Teleport v-if="readerContainer" :to="readerContainer.parentElement">
+      <Transition name="formula-return">
+        <button
+          v-if="hasJumped"
+          class="formula-return-button"
+          type="button"
+          @click="returnToPreviousPosition"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m9 6-5 5 5 5M4 11h10a5 5 0 0 1 5 5" />
+          </svg>
+          返回原位
+        </button>
+      </Transition>
+    </Teleport>
   </div>
 </template>
 
@@ -723,6 +790,54 @@ defineExpose({
 .pdf-screenshot-outline {
   position: fixed;
   z-index: 9999;
+}
+
+.formula-return-button {
+  position: absolute;
+  z-index: 110;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 999px;
+  background: #222a35;
+  color: #fff;
+  box-shadow: 0 3px 12px rgb(0 0 0 / 22%);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.formula-return-button:hover {
+  background: #38475b;
+}
+
+.formula-return-button:focus-visible {
+  outline: 2px solid #6baff2;
+  outline-offset: 2px;
+}
+
+.formula-return-enter-active,
+.formula-return-leave-active {
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.formula-return-enter-from,
+.formula-return-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -5px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .formula-return-enter-active,
+  .formula-return-leave-active {
+    transition: none;
+  }
 }
 
 .reader-view {

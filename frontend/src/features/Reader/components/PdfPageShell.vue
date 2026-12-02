@@ -26,6 +26,7 @@ const props = defineProps({
     type: Array,
     default: () => [], // 当前页的大头针列表
   },
+  highlights: { type: Array, default: () => [] },
   notes: { type: Array, default: () => [] },
   inlineMarkers: { type: Array, default: () => [] },
   editingNote: { type: Object, default: null },
@@ -103,6 +104,17 @@ const handlePinRemove = (annotationId) => {
     }"
   >
     <canvas ref="canvas" class="pdf-page-canvas" :class="{ 'is-painted': painted }"></canvas>
+    <div v-if="painted && highlights.length" class="pdf-highlight-layer" aria-hidden="true">
+      <div
+        v-for="rect in highlights"
+        :key="rect.key"
+        class="pdf-highlight-rect"
+        :style="{
+          left: `${rect.x * 100}%`, top: `${rect.y * 100}%`,
+          width: `${rect.width * 100}%`, height: `${rect.height * 100}%`,
+        }"
+      />
+    </div>
     <div ref="textLayer" class="pdf-text-layer-host"></div>
     
     <!-- 渲染当前页的大头针 -->
@@ -191,6 +203,20 @@ const handlePinRemove = (annotationId) => {
 
 .pdf-page-canvas.is-painted {
   visibility: visible;
+}
+
+.pdf-highlight-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.34;
+  mix-blend-mode: multiply;
+}
+
+.pdf-highlight-rect {
+  position: absolute;
+  background: #ffdb28;
 }
 
 .pdf-text-layer-host {

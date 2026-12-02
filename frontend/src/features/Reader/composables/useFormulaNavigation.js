@@ -205,7 +205,12 @@ export function useFormulaNavigation({
         x: focusRect.height ? focusRect.left : rect.right,
         y: focusRect.height ? focusRect.top + focusRect.height / 2 : rect.bottom,
       };
-      popupPosition.value = { x: rect.left + rect.width / 2, top: rect.top, bottom: rect.bottom };
+      const y = selectionPoint.value.y;
+      popupPosition.value = {
+        x: selectionPoint.value.x,
+        top: focusRect.height ? Math.min(focusRect.top, y) : y,
+        bottom: focusRect.height ? Math.max(focusRect.bottom, y) : y,
+      };
       selectedText.value = text;
       selectedIsFormulaNumber.value = Boolean(formulaNumber);
       selectedFormula.value = formula ? { number: formulaNumber, ...formula } : null;
@@ -246,7 +251,7 @@ export function useFormulaNavigation({
    * 1. 先 GoToPage 确保目标页已渲染且可见
    * 2. 等待平滑滚动完成
    * 3. 重新获取页面/canvas 尺寸，精确滚动到公式位置
-   * 4. 保持悬浮窗可见（固定在右下角），显示"返回"按钮
+   * 4. 在阅读区顶部显示“返回原位”按钮
    */
   async function jumpToFormula() {
     if (!selectedFormula.value || !readerContainer.value) return;

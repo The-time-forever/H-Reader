@@ -139,6 +139,115 @@ export class BookInfo {
     }
 }
 
+export class Highlight {
+    /**
+     * Creates a new Highlight instance.
+     * @param {Partial<Highlight>} [$$source = {}] - The source object to create the Highlight.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("color" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["color"] = "";
+        }
+        if (!("createdAt" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["createdAt"] = 0;
+        }
+        if (!("rects" in $$source)) {
+            /**
+             * @member
+             * @type {HighlightRect[]}
+             */
+            this["rects"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Highlight instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {Highlight}
+     */
+    static createFrom($$source = {}) {
+        const $$createField3_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("rects" in $$parsedSource) {
+            $$parsedSource["rects"] = $$createField3_0($$parsedSource["rects"]);
+        }
+        return new Highlight(/** @type {Partial<Highlight>} */($$parsedSource));
+    }
+}
+
+export class HighlightRect {
+    /**
+     * Creates a new HighlightRect instance.
+     * @param {Partial<HighlightRect>} [$$source = {}] - The source object to create the HighlightRect.
+     */
+    constructor($$source = {}) {
+        if (!("pageNum" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["pageNum"] = 0;
+        }
+        if (!("x" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["x"] = 0;
+        }
+        if (!("y" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["y"] = 0;
+        }
+        if (!("width" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["width"] = 0;
+        }
+        if (!("height" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["height"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new HighlightRect instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {HighlightRect}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new HighlightRect(/** @type {Partial<HighlightRect>} */($$parsedSource));
+    }
+}
+
 export class Note {
     /**
      * Creates a new Note instance.
@@ -309,8 +418,8 @@ export class ZoteroLibrary {
      * @returns {ZoteroLibrary}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType1;
-        const $$createField1_0 = $$createType3;
+        const $$createField0_0 = $$createType3;
+        const $$createField1_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("collections" in $$parsedSource) {
             $$parsedSource["collections"] = $$createField0_0($$parsedSource["collections"]);
@@ -359,8 +468,8 @@ export class ZoteroPDF {
      * @returns {ZoteroPDF}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType4;
-        const $$createField2_0 = $$createType5;
+        const $$createField0_0 = $$createType6;
+        const $$createField2_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("book" in $$parsedSource) {
             $$parsedSource["book"] = $$createField0_0($$parsedSource["book"]);
@@ -373,9 +482,11 @@ export class ZoteroPDF {
 }
 
 // Private type creation functions
-const $$createType0 = ZoteroCollection.createFrom;
+const $$createType0 = HighlightRect.createFrom;
 const $$createType1 = $Create.Array($$createType0);
-const $$createType2 = ZoteroPDF.createFrom;
+const $$createType2 = ZoteroCollection.createFrom;
 const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = BookInfo.createFrom;
-const $$createType5 = $Create.Array($Create.Any);
+const $$createType4 = ZoteroPDF.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = BookInfo.createFrom;
+const $$createType7 = $Create.Array($Create.Any);

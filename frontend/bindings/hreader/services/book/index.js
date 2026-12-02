@@ -4,16 +4,20 @@
 
 import * as AnnotationService from "./annotationservice.js";
 import * as BookService from "./bookservice.js";
+import * as HighlightService from "./highlightservice.js";
 import * as NoteService from "./noteservice.js";
 export {
     AnnotationService,
     BookService,
+    HighlightService,
     NoteService
 };
 
 export {
     Annotation,
     BookInfo,
+    Highlight,
+    HighlightRect,
     Note,
     ZoteroCollection,
     ZoteroLibrary,
