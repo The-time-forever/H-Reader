@@ -343,6 +343,10 @@ func (t *TracedConversation) ExportJSON() (string, error) {
 // ImportJSON 从 JSON 字符串恢复带 trace 的会话状态。
 // 如果输入里不包含 trace 字段，则会恢复为默认的 EmptyTraceState。
 func (t *TracedConversation) ImportJSON(data string) error {
+	data, _, err := MigrateConversationJSON(data)
+	if err != nil {
+		return err
+	}
 	var snapshot tracedConversationJSONSnapshot
 	if err := json.Unmarshal([]byte(data), &snapshot); err != nil {
 		return err

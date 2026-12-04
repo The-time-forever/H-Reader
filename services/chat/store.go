@@ -447,7 +447,7 @@ func (c *ChatService) loadStoredSession(scope *chatScopeMeta, sessionID string) 
 	}
 
 	var stored storedChatSession
-	if err := readJSONFile(scope.sessionFilePath(sessionID), &stored); err != nil {
+	if err := readConversationFile(scope.sessionFilePath(sessionID), &stored); err != nil {
 		return nil, err
 	}
 

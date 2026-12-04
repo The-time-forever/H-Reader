@@ -73,7 +73,7 @@ func (c *ChatService) inlinePath(bookPath, id string) (string, error) {
 
 func loadInlineConversation(path string) (storedInlineConversation, error) {
 	var stored storedInlineConversation
-	if err := readJSONFile(path, &stored); err != nil {
+	if err := readConversationFile(path, &stored); err != nil {
 		return stored, err
 	}
 	if stored.Version != inlineConversationVersion || stored.ID+".json" != filepath.Base(path) {

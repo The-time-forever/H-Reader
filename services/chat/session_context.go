@@ -14,6 +14,7 @@ const (
 	defaultSidebarBudget = 32_768 + sidebarOutputReserve
 	sidebarOutputReserve = 4096
 	minimumSidebarBudget = 8192
+	customSidebarBudget  = 1_048_576 + sidebarOutputReserve
 )
 
 type SessionContext struct {
@@ -67,12 +68,12 @@ func maximumSidebarBudget(route apiRoute) int {
 			}
 		}
 	}
-	return defaultSidebarBudget
+	return customSidebarBudget
 }
 
 func sidebarBudgets(maximum int) []int {
 	var budgets []int
-	for _, input := range []int{4096, 8192, 12_288, 16_384, 32_768, 65_536, 131_072, 262_144, 524_288} {
+	for _, input := range []int{4096, 8192, 12_288, 16_384, 32_768, 65_536, 131_072, 262_144, 524_288, 1_048_576} {
 		budget := input + sidebarOutputReserve
 		if budget <= maximum {
 			budgets = append(budgets, budget)

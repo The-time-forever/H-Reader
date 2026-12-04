@@ -19,7 +19,10 @@ func TestSidebarContextAllowsCustomLimitsWithinKnownModelCapacity(t *testing.T) 
 	}{
 		{llmkit.Config{Provider: llmkit.ProviderDeepSeek, Model: "deepseek-flash"}, 1_048_576, true},
 		{llmkit.Config{Provider: llmkit.ProviderOpenAI, Model: "gpt-4o-mini"}, 128_000, true},
-		{llmkit.Config{Provider: llmkit.ProviderOpenAI, Model: "gpt-4o-mini", BaseURL: "https://example.test/v1"}, defaultSidebarBudget, false},
+		{llmkit.Config{Provider: llmkit.ProviderOpenAI, Model: "gpt-4o-mini", BaseURL: "https://example.test/v1"}, customSidebarBudget, true},
+		{llmkit.Config{Provider: llmkit.ProviderOpenAI, Model: "custom-model", BaseURL: "https://example.test/v1"}, customSidebarBudget, true},
+		{llmkit.Config{Provider: llmkit.ProviderDeepSeek, Model: "custom-model", BaseURL: "https://example.test/v1"}, customSidebarBudget, true},
+		{llmkit.Config{Provider: llmkit.ProviderOpenAI, Model: "unknown-model"}, customSidebarBudget, true},
 	}
 	for _, tc := range routes {
 		route := apiRoute{config: tc.config}
@@ -39,6 +42,48 @@ func TestSidebarContextAllowsCustomLimitsWithinKnownModelCapacity(t *testing.T) 
 		if slices.Contains(sidebarBudgets(maximum), sidebarOutputReserve+65_536) != tc.large {
 			t.Fatalf("unexpected 64K input preset for %+v", tc.config)
 		}
+	}
+}
+
+func TestCustomProviderContextSupportsLargeLimitsAndPersistence(t *testing.T) {
+	isolatedAPIConfig(t)
+	service := &ChatService{sidebar: apiRoute{config: llmkit.Config{
+		Provider: llmkit.ProviderOpenAI, BaseURL: "https://example.test/v1", Model: "custom-model",
+	}}}
+	session, err := service.CreateSession("library", "", "Large context")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope, err := service.resolveScope("library", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := service.loadStoredSession(scope, session.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := service.sessionContext(stored); got.InputLimit != 32_768 || got.MaxInputLimit != 1_048_576 {
+		t.Fatalf("unexpected default or maximum: %+v", got)
+	}
+	for _, input := range []int{65_536, 131_072, 262_144, 524_288, 1_048_576, 200_000} {
+		got, err := service.SetSessionContextBudget("library", "", session.SessionID, input+sidebarOutputReserve)
+		if err != nil || got.InputLimit != input {
+			t.Fatalf("set input limit %d: %+v, %v", input, got, err)
+		}
+		restarted := &ChatService{sidebar: service.sidebar}
+		restored, err := restarted.loadStoredSession(scope, session.SessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := restarted.sessionContext(restored).InputLimit; got != input {
+			t.Fatalf("restored limit %d, want %d", got, input)
+		}
+	}
+	if !slices.Contains(sidebarBudgets(customSidebarBudget), customSidebarBudget) {
+		t.Fatal("1M input preset missing")
+	}
+	if _, err := service.SetSessionContextBudget("library", "", session.SessionID, customSidebarBudget+1); err == nil {
+		t.Fatal("accepted input beyond custom maximum")
 	}
 }
 

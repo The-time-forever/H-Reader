@@ -131,6 +131,10 @@ func (conv *Conversation) ExportJSON() (string, error) {
 
 // ImportJSON 从 JSON 字符串恢复会话状态。
 func (conv *Conversation) ImportJSON(data string) error {
+	data, _, err := MigrateConversationJSON(data)
+	if err != nil {
+		return err
+	}
 	var snapshot conversationJSONSnapshot
 	if err := json.Unmarshal([]byte(data), &snapshot); err != nil {
 		return err

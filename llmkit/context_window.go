@@ -70,6 +70,10 @@ func (w *WindowConversation) ExportJSON() (string, error) {
 }
 
 func (w *WindowConversation) ImportJSON(data string) error {
+	data, _, err := MigrateConversationJSON(data)
+	if err != nil {
+		return err
+	}
 	var snapshot windowConversationSnapshot
 	if err := json.Unmarshal([]byte(data), &snapshot); err != nil {
 		return err
