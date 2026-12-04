@@ -8,10 +8,10 @@ hreader/
 ├── greetservice.go             # Wails 示例服务
 ├── services/
 │   ├── book/                   # 书架、阅读进度、大头针、笔记、截图剪贴板
-│   ├── chat/                   # 侧栏会话、页内对话、流式请求、会话存储
+│   ├── chat/                   # 侧栏与页内对话、PDF 工具桥接、上下文统计、会话存储
 │   ├── config/                 # 应用设置、API 供应商及模型配置
 │   └── dictionary/             # 内置 ECDICT 词库和离线查询
-├── llmkit/                     # Go 模块内的 LLM 客户端和会话工具包
+├── llmkit/                     # 模型请求、工具注册与执行、统一历史、窗口与摘要管理
 ├── frontend/
 │   ├── src/
 │   │   ├── main.js             # Vue 应用入口
@@ -27,6 +27,7 @@ hreader/
 │   ├── public/                # PDF.js Worker、全局样式、字体和第三方许可证
 │   └── vite.config.js         # Vite、Vue 和 Wails 插件配置
 ├── build/                      # Wails 配置、各平台构建任务和打包资源
+├── scripts/package-release.sh  # 从 Git 标签导出源码并构建发布附件
 ├── Taskfile.yml                 # build、run、dev、package 等任务入口
 ├── go.mod
 └── go.sum
@@ -39,10 +40,10 @@ hreader/
 | 模块 | 主要入口和职责 |
 | --- | --- |
 | `services/book/` | `bookservice.go` 管理书籍目录与 PDF 文件访问，`zotero.go` 检测 Zotero 数据目录并只读查询 SQLite，`zotero_local_api.go` 在数据库锁定时通过 Zotero 本地 API 读取文库。`reading_progress.go` 保存阅读位置，`annotation_service.go` 保存关联侧栏消息的大头针，`note_service.go` 管理页内笔记。截图相关文件提供 Go 端剪贴板接口。 |
-| `services/chat/` | `service.go` 提供 Wails 聊天接口。侧栏会话由 `session_manager.go`、`global_session.go`、`message_handler.go` 和 `store.go` 协作处理。`inline_conversation.go` 管理页内对话。`config_manager.go` 负责聊天服务的模型配置。 |
+| `services/chat/` | `service.go` 提供 Wails 聊天接口。侧栏会话由 `session_manager.go`、`global_session.go`、`message_handler.go` 和 `store.go` 协作处理。`inline_conversation.go` 管理页内对话。`pdf_tools.go` 定义 PDF 工具并转发前端执行请求，`pdf_context.go` 生成引用和限制返回文本量，`session_context.go` 管理每会话输入上限、草稿估算和缓存用量。`config_manager.go` 负责聊天服务的模型配置。 |
 | `services/config/` | `config.go` 负责应用配置的读取与写入，`api_profiles.go` 定义 API 供应商、模型、侧栏与页内模型选择及旧配置迁移。 |
 | `services/dictionary/` | `dictionary.go` 读取嵌入的 `ecdict.csv`，为 PDF 选文提供离线英文查词。 |
-| `llmkit/` | `client.go` 封装 OpenAI 兼容客户端，`conversation.go` 和 `traced_conversation.go` 管理对话。上下文窗口、预算压缩和流式超时分别由 `context_window.go`、`context_budget.go` 和 `stream_timeout.go` 实现。 |
+| `llmkit/` | `client.go` 封装 OpenAI 兼容客户端，`conversation.go` 和 `traced_conversation.go` 管理对话。`context_window.go` 管理最近轮次窗口，`context_budget.go` 管理预算和摘要，`stream_timeout.go` 管理流式超时。工具和历史的具体分工见下文。 |
 
 ## 前端入口
 
@@ -52,15 +53,58 @@ hreader/
 | PDF 加载和渲染 | `features/Reader/Reader.vue` 组装阅读器。`usePdfDocument.js` 加载 PDF 并配置 Worker，`usePdfPages.js` 和 `PdfPageShell.vue` 负责页面渲染。 |
 | 阅读和选文交互 | 阅读器的 `composables/` 包含缩放、滚动、阅读进度、公式导航及截图逻辑。`SelectionActionMenu.vue` 展示选文操作和查词结果。 |
 | 页内标记 | `AnnotationPin.vue` 显示关联侧栏消息的大头针。`NoteMarker.vue` 显示页内笔记和对话标记。`useNotes.js` 管理笔记，`useInlineAsk.js` 与 `InlineAskPopup.vue` 管理页内对话。 |
-| 右侧栏对话 | `features/ChatPanel/ChatPanel.vue` 组装会话列表、输入区和消息展示，邻近的 `composables/` 负责会话切换、输入和流式响应。 |
+| 右侧栏对话 | `features/ChatPanel/ChatPanel.vue` 组装会话列表、输入区和消息展示。`useChatStream.js` 处理流式消息和 PDF 工具事件，`useContextPreview.js` 更新草稿的上下文估算，`useStreamStatus.js` 控制读取状态的显示时长。`ChatContextStatus.vue` 提供输入上限选择与缓存统计。 |
+| PDF 内容读取 | 阅读器下的 `usePdfEvidence.js` 提取文字、执行搜索和页面读取、生成截图并管理引用跳转。`pdfPageStructure.js` 推断分栏、文字行和搜索范围，`pdfPageReading.js` 按整页或半页组织文字并支持续读。`pdfToolEvents.js` 将执行结果交回 Go 服务。 |
 | 截图交付 | 阅读器下的 `useScreenshot.ts` 生成截图，公共 `composables/useScreenshot.js` 负责复制到剪贴板及向已打开的侧栏添加图片附件。 |
 
-前端通过 `frontend/bindings/` 调用 `main.go` 中注册的 Wails 服务。修改 Go 服务接口后，构建任务会重新生成绑定。
+前端通过 `frontend/bindings/` 调用 `main.go` 中注册的 Wails 服务。绑定由 Wails 生成，修改 Go 服务接口和传输类型后需重新生成。
+
+## AI 请求与 PDF 工具
+
+一次右侧栏提问按以下顺序处理。
+
+1. `ChatPanel.vue` 收集用户文字、图片、选区和当前 PDF 信息，调用聊天服务。
+2. `message_handler.go` 加载当前会话。`pdf_tools.go` 设置当前文档的系统说明，准备选区摘录和允许使用的工具。
+3. llmkit 组合系统说明、摘要、对话历史和本轮内容，把工具定义放入模型请求的 `tools` 字段。
+4. 模型请求查阅 PDF 时，Go 服务通过 Wails 事件交给当前阅读器。`usePdfEvidence.js` 在已打开的 PDF 上执行，`pdfToolEvents.js` 提交文字、来源位置或截图。
+5. llmkit 把工具结果加入本轮历史并继续请求模型，直到生成回答。聊天服务保存会话，并返回引用和用量统计。
+
+右侧栏提供 `search_pdf`、`read_pdf_page` 和按权限启用的 `render_pdf_region`。`read_pdf_page` 支持 `full`、`left`、`right`、`top`、`bottom`，较长页面通过 `nextOffset` 续读。内部的分栏与文字块用于阅读顺序和搜索定位。
+
+原地问保留 `search_pdf`、`read_pdf_pages`、`read_pdf_region` 和按权限启用的截图工具。开启 PDF 工具时，llmkit 还会加入 `recall_tool_history`，用于找回当前会话保存过的摘录和工具结果。右侧栏每轮最多执行 12 次工具调用，原地问为 4 次。次数用完后会要求模型根据已有内容完成回答。
+
+### llmkit 的职责
+
+| 文件 | 职责 |
+| --- | --- |
+| `tools.go` | 外部注册工具名称、参数定义和执行函数。按本轮允许列表生成工具定义。 |
+| `tool_stream.go` | 执行流式工具循环，处理调用次数、状态回调和最终回答。 |
+| `tool_output.go` | 检测输出到正文中的异常工具标记，包括 DSML，配合重试处理。 |
+| `conversation.go` | 以完整轮次保存选区摘录、用户消息、工具调用及结果、助手回答，并导入或导出会话。 |
+| `tool_history.go` | 将轮次展开为模型消息、估算工具相关 token，并提供历史查询工具。 |
+| `traced_conversation.go`、`context_budget.go` | 管理右侧栏的摘要、预算和回溯状态。固定系统说明与会话摘要分别保存。 |
+| `context_window.go` | 为原地问选择预算内的最近完整轮次。 |
+| `request_usage.go`、`cache_usage.go` | 取得请求用量，将 DeepSeek 缓存字段适配为通用统计字段。 |
+| `deepseek.go` | 为 DeepSeek 摘要请求关闭思考模式。 |
+
+### 两种会话的历史管理
+
+| 项目 | 右侧栏 | 原地问 |
+| --- | --- | --- |
+| 会话类型 | `TracedConversation` | `WindowConversation` |
+| 默认输入范围 | 32K token，可按会话调整 | 总预算 16K，预留 4K 回答空间 |
+| 历史进入请求的方式 | 摘要加近期完整轮次 | 最近最多六轮，受 token 预算限制 |
+| 超出预算 | 整理较早内容为摘要 | 减少本次携带的较早轮次 |
+| 本地保存 | 完整轮次、工具结果、摘要及回溯状态 | 完整轮次和工具结果 |
+
+聊天界面消息与 llmkit 状态保存在同一个会话文件中。界面消息负责展示和引用，`llm_state_json` 保存模型所需的完整轮次及会话状态。工具调用记录属于各轮历史的一部分。
+
+右侧栏的输入估算包含系统说明、摘要、历史、草稿、图片和工具定义。缓存命中数来自供应商返回的实际用量。多个请求按命中 token 总数与已知输入 token 总数计算比例，部分请求缺少用量时会标注「部分请求」。
 
 ## 书架数据流
 
 - **文件夹模式**递归扫描所选目录中的 PDF。前端根据相对路径构建目录树，并按文件名筛选。
-- **Zotero 模式**在所选目录含有 `zotero.sqlite` 时可用。Go 服务读取个人文库的集合、父子关系和附件归属，并定位 `storage/` 中已下载的 PDF。数据库锁定时，服务改用 Zotero 的本机 API。API 未启用或无法连接时，书架显示设置引导，并允许重试或切回文件夹模式。
+- **Zotero 模式**在所选目录含有 `zotero.sqlite` 时自动启用，也可手动切回文件夹模式。Go 服务读取个人文库的集合、父子关系和附件归属，并定位 `storage/` 中已下载的 PDF。数据库锁定时，服务改用 Zotero 的本机 API。API 未启用或无法连接时，书架显示设置引导，并允许重试或切回文件夹模式。
 - 两种模式都将本地 PDF 路径交给现有阅读器。网格按需读取 PDF 首页，并在内存中缓存缩略图。
 
 ## 本地数据
@@ -72,3 +116,21 @@ hreader/
 | `<用户配置目录>/hreader/chat_store/scopes/` | `library/` 存放书架侧栏会话，`books/<book_hash>/` 存放单本书的侧栏会话和 `inline_sessions/` 页内对话。 |
 
 用户配置目录由 Go 的 `os.UserConfigDir()` 决定。PDF 保留在原位置。Zotero 的数据库和附件由 Zotero 管理，H-Reader 以只读方式访问。
+
+## 回归测试与构建
+
+在仓库根目录运行前端回归测试和 Go 测试。
+
+```sh
+node --test $(rg --files frontend/src -g '*.test.js')
+go test ./...
+```
+
+前端测试覆盖分栏、整页与半页读取、搜索、引用定位、上下文估算和状态显示。Go 测试通过本地模拟接口检查工具循环、历史保存、摘要、调用上限与缓存统计。
+
+```sh
+wails3 generate bindings -clean=true
+npm --prefix frontend run build
+```
+
+需要启动 macOS 应用验证时，按 `AGENTS.md` 使用独立的 `HReaderQA.app` 和测试数据目录。发布打包流程见 [PACKAGING.md](PACKAGING.md)。
