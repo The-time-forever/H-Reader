@@ -30,6 +30,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hreader/services/book"
 	"os"
 	"path/filepath"
 	"sort"
@@ -460,6 +461,9 @@ func (c *ChatService) loadStoredSession(scope *chatScopeMeta, sessionID string) 
 		stored.SchemaVersion = chatStoreSchemaVersion
 	}
 
+	if err := c.syncSessionAnnotations(scope, &stored); err != nil {
+		return nil, err
+	}
 	return &stored, nil
 }
 
@@ -479,10 +483,25 @@ func (c *ChatService) loadStoredSession(scope *chatScopeMeta, sessionID string) 
 //   - 错误信息（如果文件写入失败）
 func (c *ChatService) persistSession(scope *chatScopeMeta, stored *storedChatSession) error {
 	stored.SchemaVersion = chatStoreSchemaVersion
+	if pending := stored.EditedMessagePins; pending != nil && len(stored.Messages) >= pending.MessageIndex+2 {
+		pins := make([]book.Annotation, 0, len(pending.Pins))
+		for _, pin := range pending.Pins {
+			if pin.MessageIndex < pending.MessageIndex || pin.MessageIndex >= pending.MessageIndex+2 {
+				continue
+			}
+			pin.Note = stored.Messages[pin.MessageIndex].Content
+			pins = append(pins, pin)
+		}
+		stored.PendingAnnotationSync = &annotationSync{Upserts: pins}
+		stored.EditedMessagePins = nil
+	}
 	if err := writeJSONAtomic(scope.sessionFilePath(stored.SessionID), stored); err != nil {
 		return err
 	}
 
+	if err := c.syncSessionAnnotations(scope, stored); err != nil {
+		return err
+	}
 	// 更新索引
 	idx, err := c.loadScopeIndex(scope)
 	if err != nil {
@@ -491,4 +510,21 @@ func (c *ChatService) persistSession(scope *chatScopeMeta, stored *storedChatSes
 
 	upsertSessionSummary(idx, summaryFromStoredSession(stored))
 	return c.saveScopeIndex(scope, idx)
+}
+
+// Replay a durable pin update before returning a saved session to its caller.
+func (c *ChatService) syncSessionAnnotations(scope *chatScopeMeta, stored *storedChatSession) error {
+	change := stored.PendingAnnotationSync
+	if change == nil {
+		return nil
+	}
+	if err := book.ApplySessionAnnotations(scope.BookHash, stored.SessionID, change.RemoveFrom, change.Upserts); err != nil {
+		return fmt.Errorf("同步大头针失败: %w", err)
+	}
+	stored.PendingAnnotationSync = nil
+	if err := writeJSONAtomic(scope.sessionFilePath(stored.SessionID), stored); err != nil {
+		stored.PendingAnnotationSync = change
+		return err
+	}
+	return nil
 }

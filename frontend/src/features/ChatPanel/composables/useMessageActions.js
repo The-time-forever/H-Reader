@@ -37,7 +37,7 @@ export function useMessageActions({
   const isLastRound = (index) => {
     const len = messages.value.length;
     // 最新的 user 和 assistant 消息是最后两条
-    return index >= len - 2;
+    return Number.isInteger(index) && index >= 0 && index < len && index >= len - 2;
   };
 
   /**
@@ -54,7 +54,9 @@ export function useMessageActions({
    * 
    * @returns {Promise<boolean>} 是否成功回滚
    */
-  const rollbackLastRound = async () => {
+  let rollbackPending = false;
+  const rollbackLastRound = async (editing = false) => {
+    if (rollbackPending) return false;
     if (!activeSessionId.value) {
       errorMessage.value = '当前没有活跃会话';
       return false;
@@ -66,18 +68,24 @@ export function useMessageActions({
     }
     
     errorMessage.value = '';
+    rollbackPending = true;
     try {
-      // 调用后端 API 回滚一轮（n=1）
-      const deletedPairs = await ChatService.RollbackSessionMessages(
-        props.scopeType,
-        scopeBookPath.value,
-        activeSessionId.value,
-        1
-      );
+      const sessionId = activeSessionId.value;
+      const bookPath = scopeBookPath.value;
+      const reader = props.readerRef;
+      const deletedPairs = editing
+        ? await ChatService.PrepareSessionMessageEdit(props.scopeType, bookPath, sessionId)
+        : await ChatService.RollbackSessionMessages(props.scopeType, bookPath, sessionId, 1);
       
       if (deletedPairs > 0) {
         // 重新加载会话以同步状态
-        await loadSession(activeSessionId.value, { keepSelection: true });
+        if (activeSessionId.value === sessionId && scopeBookPath.value === bookPath) {
+          await loadSession(sessionId, { keepSelection: true });
+        }
+        if (props.readerRef === reader && scopeBookPath.value === bookPath) {
+          reader?.cancelSelectionMode?.();
+          await reader?.loadAnnotations?.();
+        }
         return true;
       } else {
         errorMessage.value = '没有可删除的消息对';
@@ -86,6 +94,8 @@ export function useMessageActions({
     } catch (err) {
       errorMessage.value = `回滚失败：${err?.message || err}`;
       return false;
+    } finally {
+      rollbackPending = false;
     }
   };
 
@@ -96,6 +106,7 @@ export function useMessageActions({
    * @returns {Promise<void>}
    */
   const handleDeleteRound = async (messageIndex) => {
+    if (!isLastRound(messageIndex)) return;
     
     try {
       const success = await rollbackLastRound();
@@ -115,12 +126,12 @@ export function useMessageActions({
    */
   const handleEditMessage = async (messageIndex) => {
     const message = messages.value[messageIndex];
-    if (!message || message.role !== 'user') {
+    if (!message || message.role !== 'user' || !isLastRound(messageIndex)) {
       return null;
     }
     
     try {
-      const success = await rollbackLastRound();
+      const success = await rollbackLastRound(true);
       if (success) {
         // 返回消息内容，由调用者填充到输入框
         console.log('已触发编辑，消息内容:', message.content);

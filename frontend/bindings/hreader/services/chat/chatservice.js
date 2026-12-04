@@ -190,6 +190,17 @@ export function LoadSession(scopeType, bookPath, sessionID) {
 }
 
 /**
+ * PrepareSessionMessageEdit removes the last round while retaining its pin positions.
+ * @param {string} scopeType
+ * @param {string} bookPath
+ * @param {string} sessionID
+ * @returns {$CancellablePromise<number>}
+ */
+export function PrepareSessionMessageEdit(scopeType, bookPath, sessionID) {
+    return $Call.ByID(614160125, scopeType, bookPath, sessionID);
+}
+
+/**
  * PreviewSessionQuestion estimates a draft using the same history, PDF evidence
  * and tool definitions as the send path. It never requests a model response.
  * @param {string} scopeType

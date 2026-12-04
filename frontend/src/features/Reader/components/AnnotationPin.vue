@@ -8,7 +8,6 @@
  * - Hover 显示提示信息
  */
 import { nextTick, onBeforeUnmount, ref } from 'vue';
-import { confirmDelete } from '../../../composables/useToast';
 
 // 定义组件属性
 const props = defineProps({
@@ -19,7 +18,7 @@ const props = defineProps({
 });
 
 // 定义组件事件
-const emit = defineEmits(['dblclick', 'remove']);
+const emit = defineEmits(['dblclick', 'contextmenu']);
 
 const pin = ref(null);
 const tooltip = ref(null);
@@ -68,14 +67,12 @@ const handleDoubleClick = (event) => {
 /**
  * 处理右键菜单
  */
-const handleContextMenu = async (event) => {
+const handleContextMenu = (event) => {
     event.preventDefault();
     event.stopPropagation();
     
-    const confirmed = await confirmDelete('这个大头针');
-    if (confirmed) {
-        emit('remove', props.annotation.id);
-    }
+    hideTooltip();
+    emit('contextmenu', event, props.annotation);
 };
 </script>
 

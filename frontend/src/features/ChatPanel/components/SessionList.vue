@@ -84,7 +84,7 @@
             <button
               class="chat-menu-item chat-menu-item-danger"
               type="button"
-              @click="deleteSession(session.session_id)"
+              @click="deleteSession(session.session_id, $event)"
             >
               删除会话
             </button>
@@ -181,13 +181,21 @@ const loadSession = (sessionId) => {
 /**
  * 删除指定会话
  * @param {string} sessionId - 要删除的会话 ID
+ * @param {MouseEvent} event - 删除按钮的点击位置
  */
-const deleteSession = async (sessionId) => {
+const deleteSession = async (sessionId, event) => {
   // 获取会话标题用于确认框
   const session = props.sessions.find(s => s.session_id === sessionId);
   const sessionTitle = session?.title || '此会话';
   
-  const confirmed = await confirmDelete(sessionTitle);
+  const trigger = event.currentTarget.closest('.chat-session-actions')
+    ?.querySelector('.chat-session-menu-btn') || event.currentTarget;
+  const anchor = {
+    trigger,
+    pointer: event.detail > 0 ? { x: event.clientX, y: event.clientY } : null,
+  };
+  activeMenuId.value = '';
+  const confirmed = await confirmDelete(sessionTitle, true, anchor);
   if (confirmed) {
     emit('delete-session', sessionId);
   }

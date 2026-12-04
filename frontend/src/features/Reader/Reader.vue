@@ -217,6 +217,19 @@ function pageActions(anchor, text, close) {
   ];
 }
 
+function handlePinContextMenu(event, annotation) {
+  openNoteMenu(event, [{
+    id: 'delete-pin',
+    icon: 'trash',
+    label: '删除大头针',
+    run: async () => {
+      const menu = noteMenu.value;
+      await removeAnnotation(annotation.id);
+      if (noteMenu.value === menu) noteMenu.value = null;
+    },
+  }]);
+}
+
 function handleNoteContextMenu(event, note) {
   openNoteMenu(event, [{
     id: 'delete-note',
@@ -664,17 +677,6 @@ const handleReaderContextMenu = (event) => {
 };
 
 /**
- * 处理删除大头针
- */
-const handleRemoveAnnotation = async (annotationId) => {
-  try {
-    await removeAnnotation(annotationId);
-  } catch (err) {
-    console.error('删除大头针失败:', err);
-  }
-};
-
-/**
  * 获取指定页码的大头针列表
  */
 const getPageAnnotations = (pageNum) => {
@@ -704,6 +706,7 @@ defineExpose({
   startAreaSelection,   // 开始区域选择方法
   showScreenshotDestinations,
   // 大头针相关
+  loadAnnotations,
   isSelectingMode,      // 是否处于选择模式
   getCurrentPageAnnotations, // 当前页的大头针列表（computed）
   startSelectionMode,     // 开始选择模式
@@ -757,7 +760,7 @@ defineExpose({
         @pdf-link-blur="hideLinkPreview"
         @pdf-link-activate="activateLink"
         @pin-dblclick="handlePinDoubleClick"
-        @pin-remove="handleRemoveAnnotation"
+        @pin-contextmenu="handlePinContextMenu"
         @note-edit="editNote"
         @note-save="flushNote"
         @note-draft="updateNoteDraft"

@@ -49,6 +49,7 @@ export function useChatStream(activeSessionId, sending, messages, errorMessage, 
   let savedMessageActions;
   let pendingAnswer;
   let activePdfRequest;
+  let annotationContext;
 
   /** 事件取消订阅函数列表：用于组件卸载时清理 */
   const eventUnsubscribers = [];
@@ -91,6 +92,7 @@ const resetStreamingState = () => {
   streamInputEstimate.value = null;
   streamAssistantIndex.value = -1;
   savedMessageActions = undefined;
+  annotationContext = undefined;
   sending.value = false;
 };
 
@@ -181,6 +183,7 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved, pdfAnc
     
     // 步骤 5: 设置流式追踪状态
     streamSessionId.value = sessionId;
+    annotationContext = { bookPath, reader };
     streamAssistantIndex.value = messages.value.length - 1;
     pendingAnswer = messages.value[streamAssistantIndex.value];
     const firstCrop = outgoingAttachments.find(item => item.onSaved);
@@ -291,6 +294,7 @@ const onStreamDone = async (event) => {
 
   const doneSessionId = streamSessionId.value;
   const saved = savedMessageActions;
+  const pinContext = annotationContext;
   let annotationError;
   if (saved) {
     try {
@@ -313,6 +317,13 @@ const onStreamDone = async (event) => {
     await loadSession(doneSessionId, { keepSelection: true });
   }
   await refreshSessions();
+  if (pinContext?.bookPath && props.bookPath === pinContext.bookPath && props.readerRef === pinContext.reader) {
+    try {
+      await pinContext.reader?.loadAnnotations?.();
+    } catch (error) {
+      annotationError = `刷新大头针失败：${error?.message || error}`;
+    }
+  }
   if (annotationError) errorMessage.value = annotationError;
 };
 

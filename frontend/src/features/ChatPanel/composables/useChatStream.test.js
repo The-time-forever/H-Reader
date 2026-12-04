@@ -131,3 +131,35 @@ test('all selections are checked against the active PDF before sending', async t
     assert.deepEqual(view.selections.value, anchors);
   } finally { view.app.unmount(); }
 });
+
+for (const outcome of ['success', 'failure', 'switched-book']) {
+  test(`saved replies refresh restored pins only in the originating book: ${outcome}`, async () => {
+    let refreshes = 0;
+    const useChatStream = load(ref, watch, onBeforeUnmount, { On: () => () => {} }, {
+      StreamSessionQuestion: async () => {},
+    }, () => () => {}, createStreamEventBuffer, () => 'pin-request');
+    const props = { scopeType: 'book', bookPath: '/test.pdf', readerRef: {
+      loadAnnotations: async () => { refreshes++; },
+    } };
+    let chat;
+    const renderer = createRenderer({ createComment: () => ({}), insert() {}, remove() {},
+      parentNode: () => null, nextSibling: () => null });
+    const app = renderer.createApp({ setup() {
+      chat = useChatStream(ref('session'), ref(false), ref([]), ref(''), async () => {},
+        async () => {}, async () => {}, async () => {}, props, ref('edited question'),
+        ref([]), ref([]), ref(false), ref(false));
+      return () => null;
+    } });
+    app.mount({});
+    try {
+      await chat.sendMessage();
+      if (outcome === 'failure') {
+        await chat.onStreamError({ data: 'test failure' });
+      } else {
+        if (outcome === 'switched-book') props.bookPath = '/other.pdf';
+        await chat.onStreamDone({ data: 'edited answer' });
+      }
+      assert.equal(refreshes, outcome === 'success' ? 1 : 0);
+    } finally { app.unmount(); }
+  });
+}

@@ -6,6 +6,7 @@ package chat
 import (
 	"fmt"
 	"hreader/llmkit"
+	"hreader/services/book"
 	"os"
 	"strings"
 	"time"
@@ -243,6 +244,15 @@ func (c *ChatService) UpdateSessionTitle(scopeType, bookPath, sessionID, title s
 //   - 会同时回滚 History 和 Trace State
 //   - 如果 n 大于实际消息对数，会删除所有消息
 func (c *ChatService) RollbackSessionMessages(scopeType, bookPath, sessionID string, n int) (int, error) {
+	return c.rollbackSessionMessages(scopeType, bookPath, sessionID, n, false)
+}
+
+// PrepareSessionMessageEdit removes the last round while retaining its pin positions.
+func (c *ChatService) PrepareSessionMessageEdit(scopeType, bookPath, sessionID string) (int, error) {
+	return c.rollbackSessionMessages(scopeType, bookPath, sessionID, 1, true)
+}
+
+func (c *ChatService) rollbackSessionMessages(scopeType, bookPath, sessionID string, n int, editing bool) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -283,6 +293,18 @@ func (c *ChatService) RollbackSessionMessages(scopeType, bookPath, sessionID str
 	messagesToRemove := deletedPairs * 2
 	if messagesToRemove > len(stored.Messages) {
 		messagesToRemove = len(stored.Messages)
+	}
+	firstRemoved := len(stored.Messages) - messagesToRemove
+	if scope.ScopeType == chatScopeBook {
+		pins, err := book.AnnotationsForSession(scope.BookHash, sessionID, firstRemoved)
+		if err != nil {
+			return 0, err
+		}
+		stored.EditedMessagePins = nil
+		if editing && len(pins) > 0 {
+			stored.EditedMessagePins = &editedMessagePins{MessageIndex: firstRemoved, Pins: pins}
+		}
+		stored.PendingAnnotationSync = &annotationSync{RemoveFrom: &firstRemoved}
 	}
 	stored.Messages = stored.Messages[:len(stored.Messages)-messagesToRemove]
 	stored.MessageCount = len(stored.Messages)

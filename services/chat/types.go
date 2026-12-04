@@ -5,6 +5,7 @@
 package chat
 
 import (
+	"hreader/services/book"
 	"time"
 )
 
@@ -89,25 +90,38 @@ type chatScopeMeta struct {
 	ScopeDir  string // 该作用域对应的文件系统目录
 }
 
+// annotationSync is saved before touching the separate pin file, allowing replay.
+type annotationSync struct {
+	RemoveFrom *int              `json:"remove_from,omitempty"`
+	Upserts    []book.Annotation `json:"upserts,omitempty"`
+}
+
+type editedMessagePins struct {
+	MessageIndex int               `json:"message_index"`
+	Pins         []book.Annotation `json:"pins"`
+}
+
 // storedChatSession 磁盘上保存的完整会话文件格式
 //
 // 一个 JSON 文件即为一个会话，包含：
 //   - LLM 状态（用于恢复对话上下文）
 //   - UI 消息列表（用于前端渲染）
 type storedChatSession struct {
-	ContextBudget      int                 `json:"context_budget,omitempty"`
-	SchemaVersion      int                 `json:"schema_version"` // 兼容性版本号
-	SessionID          string              `json:"session_id"`
-	ScopeType          string              `json:"scope_type"`
-	BookHash           string              `json:"book_hash,omitempty"`
-	BookPath           string              `json:"book_path,omitempty"`
-	Title              string              `json:"title"`
-	CreatedAt          string              `json:"created_at"`
-	UpdatedAt          string              `json:"updated_at"`
-	MessageCount       int                 `json:"message_count"`
-	LastMessagePreview string              `json:"last_message_preview"`
-	LLMStateJSON       string              `json:"llm_state_json"` // TracedConversation 状态，恢复时用 ImportJSON() 反序列化
-	Messages           []ChatMessageRecord `json:"messages"`       // 消息历史（应用层维护）
+	PendingAnnotationSync *annotationSync     `json:"pending_annotation_sync,omitempty"`
+	EditedMessagePins     *editedMessagePins  `json:"edited_message_pins,omitempty"`
+	ContextBudget         int                 `json:"context_budget,omitempty"`
+	SchemaVersion         int                 `json:"schema_version"` // 兼容性版本号
+	SessionID             string              `json:"session_id"`
+	ScopeType             string              `json:"scope_type"`
+	BookHash              string              `json:"book_hash,omitempty"`
+	BookPath              string              `json:"book_path,omitempty"`
+	Title                 string              `json:"title"`
+	CreatedAt             string              `json:"created_at"`
+	UpdatedAt             string              `json:"updated_at"`
+	MessageCount          int                 `json:"message_count"`
+	LastMessagePreview    string              `json:"last_message_preview"`
+	LLMStateJSON          string              `json:"llm_state_json"` // TracedConversation 状态，恢复时用 ImportJSON() 反序列化
+	Messages              []ChatMessageRecord `json:"messages"`       // 消息历史（应用层维护）
 }
 
 // chatScopeIndex 索引文件结构，存储在 sessions_index.json

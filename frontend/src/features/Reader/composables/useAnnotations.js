@@ -25,13 +25,15 @@ export function useAnnotations(bookPathRef, currentPage, emitNavigateToMessage) 
             return;
         }
 
+        const bookPath = bookPathRef.value;
         try {
-            const result = await AnnotationService.GetAnnotations(bookPathRef.value);
+            const result = await AnnotationService.GetAnnotations(bookPath);
+            if (bookPathRef.value !== bookPath) return;
             annotations.value = result || [];
             console.log(`加载了 ${annotations.value.length} 个大头针`);
         } catch (err) {
             console.error('加载大头针失败:', err);
-            annotations.value = [];
+            if (bookPathRef.value === bookPath) annotations.value = [];
         }
     };
 

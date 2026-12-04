@@ -43,7 +43,7 @@ const props = defineProps({
 });
 
 // 定义组件事件
-const emit = defineEmits(['pdf-link-focus', 'pdf-link-blur', 'pdf-link-activate', 'pin-dblclick', 'pin-remove', 'note-edit', 'note-save', 'note-draft', 'note-contextmenu', 'open-inline-ask', 'inline-ask-contextmenu', 'open-note-conversation']);
+const emit = defineEmits(['pdf-link-focus', 'pdf-link-blur', 'pdf-link-activate', 'pin-dblclick', 'pin-contextmenu', 'note-edit', 'note-save', 'note-draft', 'note-contextmenu', 'open-inline-ask', 'inline-ask-contextmenu', 'open-note-conversation']);
 
 // DOM 元素引用
 const container = ref(null); // 页面容器元素
@@ -84,13 +84,6 @@ const inlineMarkerPositions = computed(() => {
  */
 const handlePinDoubleClick = (annotation) => {
   emit('pin-dblclick', annotation);
-};
-
-/**
- * 处理大头针删除
- */
-const handlePinRemove = (annotationId) => {
-  emit('pin-remove', annotationId);
 };
 </script>
 
@@ -152,7 +145,7 @@ const handlePinRemove = (annotationId) => {
       :key="annotation.id"
       :annotation="annotation"
       @dblclick="handlePinDoubleClick"
-      @remove="handlePinRemove"
+      @contextmenu="(event, annotation) => emit('pin-contextmenu', event, annotation)"
     />
     <NoteMarker
       v-for="note in notes"
