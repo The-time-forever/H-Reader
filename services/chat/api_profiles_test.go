@@ -81,6 +81,12 @@ func TestAPIProfileRoutingSurvivesRestartAndRestoresConversations(t *testing.T) 
 	service := newService()
 	settings := service.GetAPISettings()
 	legacyID := settings.Selections.Sidebar.ProfileID
+	if key, err := service.GetAPIProfileKey(legacyID); err != nil || key != "legacy-key" {
+		t.Fatal("failed to read the saved key for the selected configuration")
+	}
+	if _, err := service.GetAPIProfileKey("missing"); err == nil {
+		t.Fatal("reading the key for a missing configuration succeeded")
+	}
 	if legacyID != "reading" || settings.Selections.Inline.ProfileID != legacyID || len(settings.Profiles) != 2 ||
 		settings.Selections.Sidebar.Model != "reading-model" || settings.Selections.Inline.Model != "quick-model" ||
 		!reflect.DeepEqual(settings.Profiles[0].Models, []string{"reading-model", "quick-model"}) {

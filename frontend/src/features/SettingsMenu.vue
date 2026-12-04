@@ -30,14 +30,14 @@
                 <input id="profile-name" v-model.trim="draft.name" class="settings-input" :disabled="saving" required />
 
                 <label class="settings-label" for="profile-provider">供应商</label>
-                <select id="profile-provider" v-model="draft.provider" class="settings-select" :disabled="saving" @change="changeProvider">
+                <select id="profile-provider" v-model="draft.provider" class="settings-select" :disabled="saving || draft.loadingKey" @change="changeProvider">
                   <option v-if="!providers[draft.provider]" :value="draft.provider">{{ draft.provider }}</option>
                   <option v-for="(label, provider) in providers" :key="provider" :value="provider" :disabled="providerUnavailable(provider)">{{ label }}</option>
                 </select>
 
                 <template v-if="draft.provider === 'custom'">
                   <label class="settings-label" for="profile-base-url">API 地址</label>
-                  <input id="profile-base-url" v-model.trim="draft.baseUrl" class="settings-input" type="url" placeholder="https://example.com/v1" :disabled="saving" required />
+                  <input id="profile-base-url" v-model.trim="draft.baseUrl" class="settings-input" type="url" placeholder="https://example.com/v1" :disabled="saving || draft.loadingKey" required @input="clearSavedKeyOnAddressChange" />
                   <p class="settings-hint">支持 OpenAI 兼容的 Chat Completions 接口。</p>
                 </template>
 
@@ -46,13 +46,16 @@
                   id="profile-api-key"
                   v-model.trim="draft.apiKey"
                   class="settings-input"
-                  type="password"
+                  :type="draft.id ? 'text' : 'password'"
                   autocomplete="off"
                   spellcheck="false"
+                  autocapitalize="off"
                   :placeholder="canKeepKey ? '留空保留已保存的 Key' : '输入 API Key'"
                   :required="!canKeepKey"
-                  :disabled="saving"
+                  :disabled="saving || draft.loadingKey"
                 />
+                <p v-if="draft.loadingKey" class="settings-hint" role="status">正在读取 API Key…</p>
+                <p v-if="draft.keyError" class="settings-error" role="alert">{{ draft.keyError }}</p>
                 <label class="settings-label" for="new-model-name">模型列表</label>
                 <ul v-if="draft.models.length" class="profile-list">
                   <li v-for="model in draft.models" :key="model" class="profile-row">
@@ -72,7 +75,7 @@
                 <p v-if="error" class="settings-error" role="alert">{{ error }}</p>
                 <div class="settings-actions">
                   <button class="settings-button secondary" type="button" :disabled="saving" @click="dismissEditor">取消编辑</button>
-                  <button class="settings-button primary" type="submit" :disabled="saving">保存配置</button>
+                  <button class="settings-button primary" type="submit" :disabled="saving || draft.loadingKey">保存配置</button>
                 </div>
               </form>
             </section>
@@ -106,6 +109,7 @@
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue';
+import { ChatService } from '../../bindings/hreader/services/chat';
 
 const props = defineProps({
   open: Boolean,
@@ -216,10 +220,31 @@ function changeProvider() {
   modelName.value = '';
 }
 
-function editProfile(profile) {
+function clearSavedKeyOnAddressChange(event) {
+  const original = props.settings.profiles.find(profile => profile.id === draft.value.id);
+  if (original && event.target.value.trim() !== original.baseUrl &&
+    draft.value.apiKey === draft.value.savedKey) {
+    draft.value.apiKey = '';
+  }
+}
+
+async function editProfile(profile) {
   modelName.value = '';
   if (profile) {
-    draft.value = { ...profile, models: [...profile.models], apiKey: '' };
+    const editor = reactive({
+      ...profile, models: [...profile.models], apiKey: '', savedKey: '',
+      loadingKey: profile.hasKey, keyError: '',
+    });
+    draft.value = editor;
+    if (!profile.hasKey) return;
+    try {
+      editor.savedKey = await ChatService.GetAPIProfileKey(profile.id);
+      if (draft.value === editor) editor.apiKey = editor.savedKey;
+    } catch {
+      if (draft.value === editor) editor.keyError = '读取已保存的 API Key 失败，请重新打开编辑。';
+    } finally {
+      editor.loadingKey = false;
+    }
     return;
   }
   const provider = Object.keys(providers).find(value => !providerUnavailable(value));
@@ -255,7 +280,7 @@ function close() {
 }
 
 async function submitProfile() {
-  if (props.saving) return;
+  if (props.saving || draft.value.loadingKey) return;
   addModel();
   const { id, name, provider, baseUrl, models, apiKey } = draft.value;
   if (await props.saveProfile({ id, name, provider, baseUrl, models, apiKey })) dismissEditor();

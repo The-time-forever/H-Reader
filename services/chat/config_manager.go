@@ -44,6 +44,15 @@ func (c *ChatService) GetAPISettings() APISettingsView {
 	return apiSettingsView(c.config.ReadAPISettings())
 }
 
+// GetAPIProfileKey returns the saved key for a single profile being edited.
+func (c *ChatService) GetAPIProfileKey(id string) (string, error) {
+	profile, ok := c.config.ReadAPISettings().Profile(id)
+	if !ok {
+		return "", errors.New("此供应商配置已不存在，请重新打开设置")
+	}
+	return profile.APIKey, nil
+}
+
 func (c *ChatService) SaveAPIProfile(input APIProfileInput) (APISettingsView, error) {
 	profile := config.APIProfile{
 		ID: input.ID, Name: strings.TrimSpace(input.Name), Provider: strings.TrimSpace(input.Provider),

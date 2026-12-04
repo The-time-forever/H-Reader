@@ -82,6 +82,15 @@ export function DeleteSession(scopeType, bookPath, sessionID) {
 }
 
 /**
+ * GetAPIProfileKey returns the saved key for a single profile being edited.
+ * @param {string} id
+ * @returns {$CancellablePromise<string>}
+ */
+export function GetAPIProfileKey(id) {
+    return $Call.ByID(1623765831, id);
+}
+
+/**
  * @returns {$CancellablePromise<$models.APISettingsView>}
  */
 export function GetAPISettings() {
