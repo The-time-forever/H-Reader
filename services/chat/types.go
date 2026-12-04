@@ -113,3 +113,9 @@ type chatScopeIndex struct {
 	SchemaVersion int                  `json:"schema_version"`
 	Sessions      []ChatSessionSummary `json:"sessions"` // 按UpdatedAt倒序排列
 }
+
+// streamChunk carries the zero-based position assigned before Wails dispatch.
+type streamChunk struct {
+	Sequence int    `json:"sequence"`
+	Text     string `json:"text"`
+}

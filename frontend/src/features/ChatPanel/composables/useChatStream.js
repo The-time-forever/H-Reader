@@ -29,8 +29,9 @@
  * @returns {Object} 流式响应相关的状态和方法
  */
 
-import { ref, watch, onMounted, onBeforeUnmount } from 'vue';
+import { ref, watch, onBeforeUnmount } from 'vue';
 import { Events } from '@wailsio/runtime';
+import { createStreamChunkBuffer, newStreamRequestID } from './streamChunks.js';
 import { ChatService } from '../../../../bindings/hreader/services/chat';
 
 export function useChatStream(activeSessionId, sending, messages, errorMessage, loadSession, refreshSessions, scrollToBottom, createSession, props, draft, attachments) {
@@ -44,9 +45,11 @@ export function useChatStream(activeSessionId, sending, messages, errorMessage, 
   /** 当前流式响应的 assistant 消息索引：用于追加内容 */
   const streamAssistantIndex = ref(-1);
   let savedMessageActions;
+  let pendingAnswer;
 
   /** 事件取消订阅函数列表：用于组件卸载时清理 */
   const eventUnsubscribers = [];
+  let acceptChunk;
 
 /**
  * ========================================
@@ -58,14 +61,14 @@ export function useChatStream(activeSessionId, sending, messages, errorMessage, 
  * 工作流程：
  * 1. 用户发送消息 → sendMessage()
  * 2. 前端创建 user 和 assistant 占位消息
- * 3. 调用后端 SendMessageStreamInSession API
+ * 3. 调用后端 StreamSessionQuestion API
  * 4. 后端在后台 goroutine 中处理，通过事件推送分片
  * 5. 前端监听 chat_chunk 事件，逐块更新 assistant 消息
  * 6. 后端完成后发送 chat_done 事件
  * 7. 前端刷新会话数据，确保与后端同步
  * 
  * 事件类型：
- * - chat_chunk: 流式分片（字符串）
+ * - chat_chunk: 带序号的流式分片
  * - chat_done: 完整回复（字符串）
  * - chat_stream_error: 错误消息（字符串）
  */
@@ -79,6 +82,8 @@ export function useChatStream(activeSessionId, sending, messages, errorMessage, 
  * - 组件卸载
  */
 const resetStreamingState = () => {
+  stopStreamEvents();
+  pendingAnswer = undefined;
   streamSessionId.value = '';
   streamAssistantIndex.value = -1;
   savedMessageActions = undefined;
@@ -95,7 +100,7 @@ const resetStreamingState = () => {
  * 4. 流式追踪：设置 streamSessionId 和 streamAssistantIndex
  * 5. 清理输入：清空草稿及本次发送的附件
  * 6. 滚动定位：滚动到消息底部
- * 7. API 调用：调用后端流式接口 SendMessageStreamInSession
+ * 7. API 调用：调用后端流式接口 StreamSessionQuestion
  * 8. 错误处理：失败时回滚占位消息，显示错误提示
  * 
  * 设计原则：
@@ -163,6 +168,7 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved } = {})
     // 步骤 5: 设置流式追踪状态
     streamSessionId.value = sessionId;
     streamAssistantIndex.value = messages.value.length - 1;
+    pendingAnswer = messages.value[streamAssistantIndex.value];
     const firstCrop = outgoingAttachments.find(item => item.onSaved);
     const actions = [onSaved, firstCrop?.onSaved].filter(Boolean);
     if (actions.length) savedMessageActions = { scopeType, bookPath, actions };
@@ -176,12 +182,15 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved } = {})
 
     // 步骤 8: 调用后端流式 API - 发送压缩后的图片
     // 接口仅启动后台任务，发送状态由流式完成或错误事件清除。
-    await ChatService.SendMessageStreamInSession(
+    const requestID = newStreamRequestID();
+    startStreamEvents(requestID);
+    await ChatService.StreamSessionQuestion(
       scopeType,
       bookPath,
       sessionId,
       text,
-      pendingImages
+      pendingImages,
+      requestID
     );
   } catch (err) {
     // 错误处理：回滚占位消息
@@ -212,33 +221,15 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved } = {})
 /**
  * 处理流式分片事件
  * 
- * 安全检查：
- * 1. 验证 streamSessionId 是否存在
- * 2. 验证事件来自当前活跃会话
- * 3. 验证 assistant 消息索引有效
- * 4. 验证目标消息角色为 assistant
- * 
- * 追加策略：
- * - 直接将分片拼接到现有内容后面
- * - 每次追加后滚动到底部
- * 
- * @param {Object} event - Wails 事件对象，data 字段包含文本分片
+ * @param {Object} event - Wails 事件对象，data 字段包含分片序号和文本
  */
 const onStreamChunk = async (event) => {
-  if (!streamSessionId.value) return;
-  if (activeSessionId.value !== streamSessionId.value) return;
-
-  const chunk = String(event?.data || '');
+  if (!pendingAnswer || !acceptChunk) return;
+  const chunk = acceptChunk(event?.data);
   if (!chunk) return;
 
-  const index = streamAssistantIndex.value;
-  if (index < 0 || index >= messages.value.length) return;
-
-  const target = messages.value[index];
-  if (!target || target.role !== 'assistant') return;
-
-  target.content = (target.content || '') + chunk;
-  await scrollToBottom();
+  pendingAnswer.content += chunk;
+  if (activeSessionId.value === streamSessionId.value) await scrollToBottom();
 };
 
 /**
@@ -255,17 +246,10 @@ const onStreamChunk = async (event) => {
  */
 const onStreamDone = async (event) => {
   if (!streamSessionId.value) return;
+  stopStreamEvents();
 
-  const full = String(event?.data || '');
-  const index = streamAssistantIndex.value;
-  if (
-    activeSessionId.value === streamSessionId.value &&
-    index >= 0 &&
-    index < messages.value.length &&
-    messages.value[index]?.role === 'assistant'
-  ) {
-    messages.value[index].content = full || messages.value[index].content || '';
-  }
+  const full = event?.data;
+  if (pendingAnswer && typeof full === 'string') pendingAnswer.content = full;
 
   const doneSessionId = streamSessionId.value;
   const saved = savedMessageActions;
@@ -321,7 +305,7 @@ const onStreamError = async (event) => {
     activeSessionId.value === streamSessionId.value &&
     index >= 0 &&
     index < messages.value.length &&
-    messages.value[index]?.role === 'assistant'
+    messages.value[index] === pendingAnswer
   ) {
     if (!messages.value[index].content) {
       messages.value.splice(index, 1);
@@ -354,43 +338,21 @@ watch(
 );
 
 
-/**
- * 组件挂载时注册事件监听器
- * 
- * 注册的三个事件：
- * 1. chat_chunk: 接收流式分片
- * 2. chat_done: 接收完整回复
- * 3. chat_stream_error: 接收错误信息
- * 
- * 每个监听器都会返回一个取消订阅函数，
- * 存储在 eventUnsubscribers 数组中供后续清理。
- */
-onMounted(() => {
-  eventUnsubscribers.push(Events.On('chat_chunk', onStreamChunk));
-  eventUnsubscribers.push(Events.On('chat_done', onStreamDone));
-  eventUnsubscribers.push(Events.On('chat_stream_error', onStreamError));
-});
+function startStreamEvents(requestID) {
+  acceptChunk = createStreamChunkBuffer();
+  eventUnsubscribers.push(
+    Events.On(`chat_chunk:${requestID}`, onStreamChunk),
+    Events.On(`chat_done:${requestID}`, onStreamDone),
+    Events.On(`chat_stream_error:${requestID}`, onStreamError),
+  );
+}
 
-/**
- * 组件卸载前清理事件监听器
- * 
- * 重要性：
- * - 防止内存泄漏（未清理的事件监听器会阻止 GC）
- * - 避免重复回调（组件重新挂载时会注册新的监听器）
- * - 确保组件生命周期的一致性
- * 
- * 清理策略：
- * - 遍历所有取消订阅函数并执行
- * - 从数组中移除已执行的函数
- */
-onBeforeUnmount(() => {
-  while (eventUnsubscribers.length) {
-    const off = eventUnsubscribers.pop();
-    if (typeof off === 'function') {
-      off();
-    }
-  }
-});
+function stopStreamEvents() {
+  acceptChunk = undefined;
+  for (const unsubscribe of eventUnsubscribers.splice(0)) unsubscribe();
+}
+
+onBeforeUnmount(stopStreamEvents);
 
 
 return {

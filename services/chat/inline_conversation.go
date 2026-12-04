@@ -177,8 +177,12 @@ func (c *ChatService) StreamInlineQuestion(ctx context.Context, bookPath, id, qu
 	if requestID == "" {
 		return InlineConversation{}, errors.New("缺少原地问请求标识")
 	}
+	var sequence int
 	return c.sendInlineQuestion(ctx, bookPath, id, question, images, func(chunk string) error {
-		application.Get().Event.Emit("inline_chat_chunk:"+requestID, chunk)
+		if chunk != "" {
+			application.Get().Event.Emit("inline_chat_chunk:"+requestID, streamChunk{Sequence: sequence, Text: chunk})
+			sequence++
+		}
 		return nil
 	})
 }

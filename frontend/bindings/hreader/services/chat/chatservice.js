@@ -369,6 +369,20 @@ export function StreamInlineQuestion(bookPath, id, question, images, requestID) 
 }
 
 /**
+ * StreamSessionQuestion sends sequenced chunks and terminal events on request-specific channels.
+ * @param {string} scopeType
+ * @param {string} bookPath
+ * @param {string} sessionID
+ * @param {string} message
+ * @param {string[]} imagePaths
+ * @param {string} requestID
+ * @returns {$CancellablePromise<void>}
+ */
+export function StreamSessionQuestion(scopeType, bookPath, sessionID, message, imagePaths, requestID) {
+    return $Call.ByID(39604381, scopeType, bookPath, sessionID, message, imagePaths, requestID);
+}
+
+/**
  * UpdateSessionTitle 更新会话标题
  * 
  * 参数：

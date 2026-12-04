@@ -124,30 +124,41 @@ func (c *ChatService) SendMessageInSession(scopeType, bookPath, sessionID, messa
 //   - 即使返回 nil，实际的消息发送可能在后台失败（通过 chat_stream_error 事件通知）
 //   - 保存用户消息时会记录附件（imagePaths）
 func (c *ChatService) SendMessageStreamInSession(scopeType, bookPath, sessionID, message string, imagePaths []string) error {
+	return c.StreamSessionQuestion(scopeType, bookPath, sessionID, message, imagePaths, "")
+}
+
+// StreamSessionQuestion sends sequenced chunks and terminal events on request-specific channels.
+func (c *ChatService) StreamSessionQuestion(scopeType, bookPath, sessionID, message string, imagePaths []string, requestID string) error {
 	text := strings.TrimSpace(message)
 	if text == "" {
 		return fmt.Errorf("message cannot be empty")
 	}
 
+	emit := func(name string, payload any) {
+		if requestID != "" {
+			name += ":" + requestID
+		}
+		_ = application.Get().Event.Emit(name, payload)
+	}
 	go func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 
 		scope, err := c.resolveScope(scopeType, bookPath)
 		if err != nil {
-			_ = application.Get().Event.Emit("chat_stream_error", err.Error())
+			emit("chat_stream_error", err.Error())
 			return
 		}
 
 		stored, err := c.loadStoredSession(scope, sessionID)
 		if err != nil {
-			_ = application.Get().Event.Emit("chat_stream_error", err.Error())
+			emit("chat_stream_error", err.Error())
 			return
 		}
 
 		conv, err := c.newSessionConversation(stored.LLMStateJSON)
 		if err != nil {
-			_ = application.Get().Event.Emit("chat_stream_error", err.Error())
+			emit("chat_stream_error", err.Error())
 			return
 		}
 
@@ -161,23 +172,29 @@ func (c *ChatService) SendMessageStreamInSession(scopeType, bookPath, sessionID,
 
 		// 流式回调：每收到一个文本块就发送给前端
 		var full string
+		var sequence int
 		cb := func(chunk string) error {
 			if chunk == "" {
 				return nil
 			}
 			full += chunk
-			_ = application.Get().Event.Emit("chat_chunk", chunk)
+			if requestID == "" {
+				emit("chat_chunk", chunk)
+			} else {
+				emit("chat_chunk", streamChunk{Sequence: sequence, Text: chunk})
+				sequence++
+			}
 			return nil
 		}
 
 		if err := conv.SendStream(ctx, cb); err != nil {
-			_ = application.Get().Event.Emit("chat_stream_error", streamErrorMessage(ctx, err))
+			emit("chat_stream_error", streamErrorMessage(ctx, err))
 			return
 		}
 
 		state, err := conv.ExportJSON()
 		if err != nil {
-			_ = application.Get().Event.Emit("chat_stream_error", err.Error())
+			emit("chat_stream_error", err.Error())
 			return
 		}
 
@@ -207,11 +224,11 @@ func (c *ChatService) SendMessageStreamInSession(scopeType, bookPath, sessionID,
 		}
 
 		if err := c.persistSession(scope, stored); err != nil {
-			_ = application.Get().Event.Emit("chat_stream_error", err.Error())
+			emit("chat_stream_error", err.Error())
 			return
 		}
 
-		_ = application.Get().Event.Emit("chat_done", full)
+		emit("chat_done", full)
 	}()
 
 	return nil

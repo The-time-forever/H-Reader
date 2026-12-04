@@ -1,5 +1,6 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { Events } from '@wailsio/runtime';
+import { createStreamChunkBuffer, newStreamRequestID } from '../../ChatPanel/composables/streamChunks.js';
 import { useChatInput } from '../../ChatPanel/composables/useChatInput';
 import { ChatService } from '../../../../bindings/hreader/services/chat';
 
@@ -124,13 +125,15 @@ export function useInlineAsk(bookPath) {
           markers.value = [...markers.value, { id: view.id, pageNum, x, y }];
         }
       }
-      const requestID = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+      const requestID = newStreamRequestID();
+      const acceptChunk = createStreamChunkBuffer();
       view.pending = {
         question: { role: 'user', content: question, attachments: images },
         answer: { role: 'assistant', content: '', streaming: true },
       };
       unsubscribe = Events.On(`inline_chat_chunk:${requestID}`, event => {
-        view.pending.answer.content += event.data;
+        const text = acceptChunk(event.data);
+        if (text) view.pending.answer.content += text;
       });
       const updated = await ChatService.StreamInlineQuestion(view.path, view.id, question, images, requestID);
       view.messages = updated.messages;
