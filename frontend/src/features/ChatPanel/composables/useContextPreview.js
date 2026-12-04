@@ -1,0 +1,57 @@
+import { ref, watch } from 'vue';
+
+function draftTokens(draft) {
+  const text = draft.text.trim() || (draft.imageCount > 0 ? '请解释图片' : '');
+  let units = 0;
+  for (const char of text) units += char.codePointAt(0) < 128 ? 1 : 3;
+  return Math.ceil(units / 2);
+}
+
+function sameContext(left, right) {
+  return left && right && Object.keys(right).every(key => key === 'text' || left[key] === right[key]);
+}
+
+// Ignore stale replies when the draft, document or session changes.
+export function useContextPreview(input, requestPreview) {
+  const preview = ref(null);
+  let confirmed = null;
+  watch(input, (draft, _, onCleanup) => {
+    // Anchor edits, tool changes and navigation need a fresh complete estimate.
+    // Text edits can update the last confirmed estimate without dropping tools.
+    if (confirmed && sameContext(confirmed.draft, draft) && !draft.sending) {
+      preview.value = {
+        ...confirmed.result,
+        inputTokens: confirmed.result.inputTokens + draftTokens(draft) - draftTokens(confirmed.draft),
+      };
+    } else {
+      confirmed = null;
+      preview.value = null;
+    }
+    if (!draft || draft.sending || !draft.sessionId) return;
+    let current = true;
+    const timer = setTimeout(async () => {
+      try {
+        const initial = draft.anchor
+          ? await draft.reader.readInitialPdfPage(draft.anchor, draft.bookPath)
+          : { sources: [] };
+        if (!current) return;
+        const pdf = draft.documentId && (draft.tools || draft.anchor) ? {
+          bookPath: draft.bookPath, documentId: draft.documentId,
+          pageCount: Number(draft.reader.totalPages) || 0,
+          tools: draft.tools, vision: draft.tools && draft.vision,
+          anchor: draft.anchor, initial: initial.sources,
+        } : null;
+        const result = await requestPreview(draft.scopeType, draft.bookPath, draft.sessionId,
+          draft.text, draft.imageCount, pdf);
+        if (current) {
+          confirmed = { draft: { ...draft }, result };
+          preview.value = result;
+        }
+      } catch {
+        // Sending reports actionable errors; a failed preview must not reuse stale data.
+      }
+    }, 200);
+    onCleanup(() => { current = false; clearTimeout(timer); });
+  }, { immediate: true });
+  return preview;
+}

@@ -17,5 +17,14 @@ export {
     ChatSessionSummary,
     InlineAnchor,
     InlineConversation,
-    InlineConversationMarker
+    InlineConversationMarker,
+    ModelRequestUsage,
+    PDFAnchor,
+    PDFLocation,
+    PDFPageStructure,
+    PDFQuestion,
+    PDFRegion,
+    PDFSource,
+    PDFToolResult,
+    SessionContext
 } from "./models.js";

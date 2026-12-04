@@ -109,6 +109,7 @@
  */
 import { computed, ref, shallowRef, watch } from 'vue';
 import { useLibrary } from './composables';
+import { BookService } from '../../../bindings/hreader/services/book';
 import { BookGrid } from './components';
 import OnboardingGuide from './OnboardingGuide.vue';
 
@@ -116,7 +117,7 @@ import OnboardingGuide from './OnboardingGuide.vue';
 const {
   books, loading, scanDir, chooseDir, loadLibrary, hasZotero, zoteroMode, zoteroLibrary,
   zoteroLoading, zoteroError, setZoteroMode, refreshZotero,
-} = useLibrary();
+} = useLibrary(BookService);
 
 const previewCache = shallowRef(new Map());
 watch([books, zoteroLibrary], () => {

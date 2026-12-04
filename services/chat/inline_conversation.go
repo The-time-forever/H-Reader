@@ -177,17 +177,35 @@ func (c *ChatService) StreamInlineQuestion(ctx context.Context, bookPath, id, qu
 	if requestID == "" {
 		return InlineConversation{}, errors.New("缺少原地问请求标识")
 	}
+	return c.sendInlineQuestion(ctx, bookPath, id, question, images, inlineChunkEmitter(requestID))
+}
+
+func (c *ChatService) StreamInlinePdfQuestion(ctx context.Context, request PDFQuestion) (InlineConversation, error) {
+	if request.RequestID == "" || request.DocumentID == "" {
+		return InlineConversation{}, errors.New("缺少原地问请求或 PDF 标识")
+	}
+	if request.Anchor != nil && request.Anchor.DocumentID != request.DocumentID {
+		return InlineConversation{}, errors.New("原地问选区属于另一份 PDF")
+	}
+	return c.sendInlineQuestionWithPDF(ctx, request.BookPath, request.SessionID, request.Message, request.Images, inlineChunkEmitter(request.RequestID), &request)
+}
+
+func inlineChunkEmitter(requestID string) llmkit.StreamCallback {
 	var sequence int
-	return c.sendInlineQuestion(ctx, bookPath, id, question, images, func(chunk string) error {
+	return func(chunk string) error {
 		if chunk != "" {
 			application.Get().Event.Emit("inline_chat_chunk:"+requestID, streamChunk{Sequence: sequence, Text: chunk})
 			sequence++
 		}
 		return nil
-	})
+	}
 }
 
 func (c *ChatService) sendInlineQuestion(ctx context.Context, bookPath, id, question string, images []string, onChunk llmkit.StreamCallback) (InlineConversation, error) {
+	return c.sendInlineQuestionWithPDF(ctx, bookPath, id, question, images, onChunk, nil)
+}
+
+func (c *ChatService) sendInlineQuestionWithPDF(ctx context.Context, bookPath, id, question string, images []string, onChunk llmkit.StreamCallback, pdf *PDFQuestion) (InlineConversation, error) {
 	question = strings.TrimSpace(question)
 	if question == "" && len(images) > 0 {
 		question = "请解释图片"
@@ -240,6 +258,7 @@ func (c *ChatService) sendInlineQuestion(ctx context.Context, bookPath, id, ques
 	conv.AddText(question)
 
 	var answer string
+	var sources []PDFSource
 	if onChunk == nil {
 		ctx, cancel := context.WithTimeout(ctx, chatTimeout)
 		defer cancel()
@@ -251,10 +270,15 @@ func (c *ChatService) sendInlineQuestion(ctx context.Context, bookPath, id, ques
 		ctx, cancel := llmkit.WithStreamTimeouts(ctx, streamFirstTimeout, streamIdleTimeout, streamTotalTimeout)
 		defer cancel()
 		var reply strings.Builder
-		err = conv.SendStream(ctx, func(chunk string) error {
+		callback := func(chunk string) error {
 			reply.WriteString(chunk)
 			return onChunk(chunk)
-		})
+		}
+		if pdf != nil {
+			sources, err = c.sendPDFQuestion(ctx, conv, *pdf, callback, nil)
+		} else {
+			err = conv.SendStream(ctx, callback)
+		}
 		if err != nil {
 			return InlineConversation{}, errors.New(streamErrorMessage(ctx, err))
 		}
@@ -273,7 +297,7 @@ func (c *ChatService) sendInlineQuestion(ctx context.Context, bookPath, id, ques
 	now := time.Now().Format(time.RFC3339)
 	stored.Messages = append(stored.Messages,
 		ChatMessageRecord{Role: "user", Content: question, Attachments: images, CreatedAt: now},
-		ChatMessageRecord{Role: "assistant", Content: answer, CreatedAt: now},
+		ChatMessageRecord{Role: "assistant", Content: answer, PDFSources: sources, CreatedAt: now},
 	)
 	if err := writeJSONAtomic(path, stored); err != nil {
 		return InlineConversation{}, fmt.Errorf("保存原地问回答失败：%w", err)

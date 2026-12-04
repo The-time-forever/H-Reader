@@ -139,6 +139,7 @@ func (c *ChatService) LoadSession(scopeType, bookPath, sessionID string) (ChatSe
 	}
 
 	detail := ChatSessionDetail{
+		Context:  c.sessionContext(stored),
 		Summary:  summaryFromStoredSession(stored),
 		Messages: stored.Messages,
 		LLMState: stored.LLMStateJSON,
@@ -340,6 +341,6 @@ func (c *ChatService) newSessionConversation(llmStateJSON string) (*llmkit.Trace
 // Use a conservative default for user-selected models whose context limits
 // are not available to the chat service.
 func configureConversationBudget(conv *llmkit.TracedConversation) {
-	conv.SetMaxTokens(4096)
-	conv.SetContextBudget(16_384, 4)
+	conv.SetMaxTokens(sidebarOutputReserve)
+	conv.SetContextBudget(defaultSidebarBudget, 4)
 }

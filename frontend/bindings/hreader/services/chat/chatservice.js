@@ -8,7 +8,19 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as llmkit$0 from "../../llmkit/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
+
+/**
+ * @param {string} requestID
+ * @returns {$CancellablePromise<void>}
+ */
+export function CancelPdfQuestion(requestID) {
+    return $Call.ByID(3120096541, requestID);
+}
 
 /**
  * @param {string} bookPath
@@ -174,6 +186,23 @@ export function LoadInlineConversation(bookPath, id) {
 export function LoadSession(scopeType, bookPath, sessionID) {
     return $Call.ByID(3040301557, scopeType, bookPath, sessionID).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType6($result);
+    }));
+}
+
+/**
+ * PreviewSessionQuestion estimates a draft using the same history, PDF evidence
+ * and tool definitions as the send path. It never requests a model response.
+ * @param {string} scopeType
+ * @param {string} bookPath
+ * @param {string} sessionID
+ * @param {string} message
+ * @param {number} imageCount
+ * @param {$models.PDFQuestion | null} pdf
+ * @returns {$CancellablePromise<llmkit$0.ContextPreview>}
+ */
+export function PreviewSessionQuestion(scopeType, bookPath, sessionID, message, imageCount, pdf) {
+    return $Call.ByID(3625152075, scopeType, bookPath, sessionID, message, imageCount, pdf).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType7($result);
     }));
 }
 
@@ -364,6 +393,29 @@ export function SendMessageStreamInSession(scopeType, bookPath, sessionID, messa
 }
 
 /**
+ * @param {string} scopeType
+ * @param {string} bookPath
+ * @param {string} sessionID
+ * @param {number} budget
+ * @returns {$CancellablePromise<$models.SessionContext>}
+ */
+export function SetSessionContextBudget(scopeType, bookPath, sessionID, budget) {
+    return $Call.ByID(965985315, scopeType, bookPath, sessionID, budget).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType8($result);
+    }));
+}
+
+/**
+ * @param {$models.PDFQuestion} request
+ * @returns {$CancellablePromise<$models.InlineConversation>}
+ */
+export function StreamInlinePdfQuestion(request) {
+    return $Call.ByID(440397716, request).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType0($result);
+    }));
+}
+
+/**
  * @param {string} bookPath
  * @param {string} id
  * @param {string} question
@@ -378,6 +430,14 @@ export function StreamInlineQuestion(bookPath, id, question, images, requestID) 
 }
 
 /**
+ * @param {$models.PDFQuestion} request
+ * @returns {$CancellablePromise<void>}
+ */
+export function StreamPdfSessionQuestion(request) {
+    return $Call.ByID(3504543965, request);
+}
+
+/**
  * StreamSessionQuestion sends sequenced chunks and terminal events on request-specific channels.
  * @param {string} scopeType
  * @param {string} bookPath
@@ -389,6 +449,14 @@ export function StreamInlineQuestion(bookPath, id, question, images, requestID) 
  */
 export function StreamSessionQuestion(scopeType, bookPath, sessionID, message, imagePaths, requestID) {
     return $Call.ByID(39604381, scopeType, bookPath, sessionID, message, imagePaths, requestID);
+}
+
+/**
+ * @param {$models.PDFToolResult} result
+ * @returns {$CancellablePromise<void>}
+ */
+export function SubmitPdfToolResult(result) {
+    return $Call.ByID(2957738468, result);
 }
 
 /**
@@ -425,3 +493,5 @@ const $$createType3 = $models.InlineConversationMarker.createFrom;
 const $$createType4 = $Create.Array($$createType3);
 const $$createType5 = $Create.Array($$createType1);
 const $$createType6 = $models.ChatSessionDetail.createFrom;
+const $$createType7 = llmkit$0.ContextPreview.createFrom;
+const $$createType8 = $models.SessionContext.createFrom;

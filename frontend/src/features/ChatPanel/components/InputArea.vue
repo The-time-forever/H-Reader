@@ -10,6 +10,7 @@
     - 显示错误消息
   -->
   <div class="chat-composer">
+    <slot name="options" />
     <!-- 附件预览区：显示已选择的图片缩略图 -->
     <div v-if="attachments.length" class="attachment-strip">
       <div v-for="item in attachments" :key="item.id" class="attachment-thumb">
@@ -33,7 +34,8 @@
       :value="draft"
       class="chat-input"
       rows="3"
-      placeholder="输入文本，或直接粘贴截图（Ctrl+V）&#13;&#10;快捷发送（Ctrl+Enter）&#13;&#10;快捷截图（Ctrl+Q）"
+      placeholder="输入问题，也可以粘贴截图…"
+      aria-label="聊天消息"
       @input="(e) => { $emit('update:draft', e.target.value); clearErrorOnInput(); }"
       @keydown.meta.enter.prevent="sendMessage"
       @keydown.ctrl.enter.prevent="sendMessage"
@@ -54,7 +56,10 @@
         @change="handleFileInput"
       />
       <!-- 触发文件选择器 -->
-      <button class="chat-header-btn" type="button" @click="handlePickImages">添加图片</button>
+      <button class="attachment-button" type="button" @click="handlePickImages" aria-label="添加图片" title="添加图片">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/></svg>
+      </button>
+      <span class="composer-shortcut">⌘ / Ctrl + Enter 发送</span>
       <!-- 发送按钮：发送中时禁用 -->
       <button class="chat-header-btn primary" type="button" @click="sendMessage" :disabled="sending">
         {{ sending ? '发送中…' : '发送' }}
@@ -214,7 +219,7 @@ const handleQualityChange = (id, value) => {
  * 触发 send-message 事件，由父组件处理实际发送逻辑
  */
 const sendMessage = () => {
-  emit('send-message');
+  if (!props.sending) emit('send-message');
 };
 
 const textareaRef = ref(null);
@@ -235,8 +240,16 @@ defineExpose({ focusAtEnd });
 <style scoped>
 .chat-composer {
   flex-shrink: 0;
-  border-top: 1px solid rgba(0, 0, 0, 0.06);
-  padding-top: 10px;
+  border: 1px solid #d8e0e8;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(29 42 65 / 4%);
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.chat-composer:focus-within {
+  border-color: #8baed0;
+  box-shadow: 0 0 0 3px rgb(0 122 204 / 7%);
 }
 
 .chat-header-btn {
@@ -260,7 +273,7 @@ defineExpose({ focusAtEnd });
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
   gap: 8px;
-  margin-bottom: 10px;
+  margin: 10px 12px 0;
 }
 
 .attachment-thumb {
@@ -308,38 +321,56 @@ defineExpose({ focusAtEnd });
 .chat-input {
   width: 100%;
   box-sizing: border-box;
+  display: block;
   resize: vertical;
-  min-height: 76px;
-  max-height: 140px;
+  min-height: 88px;
+  max-height: 200px;
   border-radius: 12px;
-  border: 1px solid var(--border-color);
-  padding: 9px 10px;
+  border: 0;
+  padding: 12px;
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 1.6;
   color: var(--text-primary);
   background: rgba(255, 255, 255, 0.96);
   outline: none;
 }
 
 .chat-input:focus {
-  border-color: var(--accent-color);
-  box-shadow: 0 0 0 3px rgba(0, 122, 204, 0.12);
+  outline: none;
 }
 
 .composer-actions {
-  margin-top: 8px;
+  padding: 0 10px 10px;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
 }
 
+.attachment-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  color: #617184;
+  background: transparent;
+  cursor: pointer;
+}
+.attachment-button:hover { background: #eef3f8; }
+.composer-shortcut { margin-right: auto; color: #8893a0; font-size: 11px; }
+.chat-input::placeholder { color: #9aa4af; }
+.chat-header-btn.primary:disabled { opacity: .55; cursor: default; }
+
 .file-input {
   display: none;
 }
 
 .chat-error {
-  margin: 10px 0 0;
+  margin: 0 10px 10px;
   padding: 8px 12px;
   font-size: 13px;
   line-height: 1.5;

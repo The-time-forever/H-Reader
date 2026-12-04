@@ -27,6 +27,7 @@ import {
 } from './composables';
 
 // 导入页面渲染组件
+import { usePdfEvidence } from './composables/usePdfEvidence';
 import PdfPageShell from './components/PdfPageShell.vue';
 import AnnotationPin from './components/AnnotationPin.vue';
 import SelectionActionMenu from './components/SelectionActionMenu.vue';
@@ -87,6 +88,8 @@ const {
   GoToNextPage,      // 下一页
   GoToPrevPage,      // 上一页
   ResetLastScrollTop,// 重置滚动位置记录
+  getReadingPosition,
+  restoreReadingPosition,
 } = useScrollPage({ readerContainer, totalPages, pdfCanvas, pageContainerRefs, emit });
 
 // 截图管理 - 提供页面截图功能
@@ -122,7 +125,7 @@ const {
   send: sendInlineQuestion,
   load: loadInlineConversation,
   remove: removeInlineConversation,
-} = useInlineAsk(bookPathRef);
+} = useInlineAsk(bookPathRef, () => pdfEvidence);
 
 async function saveInlineAnswerAsNote(text) {
   const conversation = inlineAsk.value;
@@ -281,6 +284,11 @@ const {
   dismissSelectionMenu,
   cleanup: cleanupFormulaNav,
 } = useFormulaNavigation({ readerContainer, pageContainerRefs });
+const pdfEvidence = usePdfEvidence({
+  pdfDoc, bookPath: bookPathRef, pageCanvasRefs, GoToPage, getReadingPosition, restoreReadingPosition,
+});
+const { highlight: pdfSourceHighlight, origin: pdfSourceOrigin } = pdfEvidence;
+
 const { linkRectsByPage, preview: pdfLinkPreview, hideLinkPreview,
   onLinkPointerMove, onLinkPointerDown, followPdfLink, onLinkFocus, activateLink } = usePdfLinks({
   pdfDoc, textDivsByPage, pageContainerRefs, jumpTarget, jumpToTarget, setFormulaTargets,
@@ -336,7 +344,9 @@ const selectionActions = computed(() => {
   const useSelection = async (content, options) => {
     selectionActionPending.value = true;
     try {
-      await props.insertSelectionIntoChat(content, options);
+      const pdfAnchor = await pdfEvidence.captureLocation(text) ||
+        await pdfEvidence.captureLocation(text, selectionTopLeft.value);
+      await props.insertSelectionIntoChat(pdfAnchor || !options?.sendImmediately ? content : `${content}：\n${text}`, { ...options, pdfAnchor });
       showFormulaPopup.value = false;
     } finally {
       selectionActionPending.value = false;
@@ -356,7 +366,7 @@ const selectionActions = computed(() => {
       secondary: true,
       label: '提问',
       inputPlaceholder: '输入你的问题',
-      run: (question) => sendSelection(`${question}：\n${text}`),
+      run: (question) => sendSelection(question),
     },
     {
       id: 'explain',
@@ -529,15 +539,17 @@ watch(() => props.bookPath, (newBookPath) => {
 });
 
 // 组件挂载时加载 PDF
-function closeFormulaReturn(event) {
-  if (event.key === 'Escape' && !event.isComposing && hasJumped.value && !noteMenu.value) {
+function handleReaderEscape(event) {
+  if (event.key !== 'Escape' || event.isComposing) return;
+  pdfEvidence.clearSourceHighlight();
+  if (hasJumped.value && !noteMenu.value) {
     dismissSelectionMenu();
   }
 }
 
 onMounted(() => {
   document.addEventListener('pointerdown', closeNoteMenu, true);
-  document.addEventListener('keydown', closeFormulaReturn);
+  document.addEventListener('keydown', handleReaderEscape);
   if (props.pdfSource) {
     void DictionaryService.Prepare().catch(error => console.warn('离线词库加载失败', error));
     loadPdf(props.pdfSource);
@@ -548,7 +560,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   // 清理公式导航监听
   document.removeEventListener('pointerdown', closeNoteMenu, true);
-  document.removeEventListener('keydown', closeFormulaReturn);
+  document.removeEventListener('keydown', handleReaderEscape);
   cleanupFormulaNav();
   
   // 清理 PDF.js 创建的隐藏 canvas 元素
@@ -623,6 +635,16 @@ const handleReaderContextMenu = (event) => {
   if (!anchor) return;
   event.preventDefault();
   const actions = pageActions(anchor, '', () => { noteMenu.value = null; });
+  const point = { x: event.clientX, y: event.clientY };
+  actions.unshift({
+    id: 'pdf-sidebar-ask',
+    label: '在侧栏提问',
+    run: async () => {
+      const pdfAnchor = await pdfEvidence.captureLocation('', point);
+      noteMenu.value = null;
+      if (pdfAnchor) await props.insertSelectionIntoChat('', { pdfAnchor });
+    },
+  });
   const highlight = paintedPages.value.has(anchor.pageNum) &&
     highlightsByPage.value.get(anchor.pageNum)?.slice().reverse().find(rect =>
       anchor.x >= rect.x && anchor.x <= rect.x + rect.width &&
@@ -665,6 +687,11 @@ const getPageAnnotations = (pageNum) => {
 
 // 暴露给父组件的方法和属性
 defineExpose({
+  getPdfDocumentId: pdfEvidence.documentId,
+  readInitialPdfEvidence: pdfEvidence.initialEvidence,
+  readInitialPdfPage: pdfEvidence.initialPageEvidence,
+  executePdfTool: pdfEvidence.executeTool,
+  showPdfSource: pdfEvidence.showSource,
   flushNote,
   pdfDoc,           // PDF 文档对象
   totalPages,       // 总页数
@@ -719,6 +746,7 @@ defineExpose({
         :annotations="getPageAnnotations(pageNum)"
         :notes="notesByPage.get(pageNum)"
         :highlights="highlightsByPage.get(pageNum)"
+        :source-highlights="pdfSourceHighlight?.page === pageNum ? pdfSourceHighlight.rects : undefined"
         :pdf-link-rects="linkRectsByPage.get(pageNum)"
         :inline-markers="inlineMarkersByPage.get(pageNum)"
         :editing-note="editing"
@@ -741,7 +769,8 @@ defineExpose({
         @open-note-conversation="openNoteConversation"
       />
     </div>
-    
+
+
     <SelectionActionMenu
       v-if="showFormulaPopup && !hasJumped && !noteMenu && selectionActions.length"
       :heading="selectedFormula ? `公式 (${selectedFormula.number}) · 第 ${selectedFormula.pageNum} 页` : ''"
@@ -770,6 +799,7 @@ defineExpose({
       @retry="loadInlineConversation(inlineAsk)"
       @update:question="inlineAsk.question = $event"
       @save-note="saveInlineAnswerAsNote"
+      @show-source="pdfEvidence.showSource"
     />
     <Teleport to="body">
       <div v-if="pdfLinkPreview" class="pdf-link-preview" role="tooltip"
@@ -782,8 +812,17 @@ defineExpose({
     </Teleport>
     <Teleport v-if="readerContainer" :to="readerContainer.parentElement">
       <Transition name="formula-return">
+        <div v-if="pdfSourceOrigin" class="pdf-source-navigation" role="group" aria-label="PDF 引用定位">
+          <button type="button" @click="pdfEvidence.returnFromSource">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m9 6-5 5 5 5M4 11h10a5 5 0 0 1 5 5" />
+            </svg>
+            返回原位
+          </button>
+        </div>
         <button
-          v-if="hasJumped"
+          v-else-if="hasJumped"
           class="formula-return-button"
           type="button"
           @click="returnToPreviousPosition"
@@ -801,6 +840,8 @@ defineExpose({
 
 
 <style>
+
+
 .pdf-screenshot-selection {
   box-sizing: border-box;
   border: 2px dashed #007acc;
@@ -811,6 +852,44 @@ defineExpose({
 .pdf-screenshot-outline {
   position: fixed;
   z-index: 9999;
+}
+
+.pdf-source-navigation {
+  position: absolute;
+  z-index: 110;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  padding: 3px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 999px;
+  background: #222a35;
+  box-shadow: 0 3px 12px rgb(0 0 0 / 22%);
+  white-space: nowrap;
+}
+
+.pdf-source-navigation button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.pdf-source-navigation button:hover {
+  background: #38475b;
+}
+
+.pdf-source-navigation button:focus-visible {
+  outline: 2px solid #b5e7cb;
+  outline-offset: -2px;
 }
 
 .formula-return-button {

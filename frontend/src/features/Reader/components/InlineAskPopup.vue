@@ -7,7 +7,7 @@ const props = defineProps({
   conversation: { type: Object, required: true },
   pageCanvas: { type: Object, default: null },
 });
-const emit = defineEmits(['close', 'send', 'update:question', 'retry', 'save-note']);
+const emit = defineEmits(['close', 'send', 'update:question', 'retry', 'save-note', 'show-source']);
 const { renderMarkdown } = useTools();
 
 const dialog = ref(null);
@@ -171,6 +171,10 @@ function handleKeydown(event) {
             <template v-if="message.role === 'assistant'">
               <div v-if="message.content" class="inline-markdown" @click="copyCodeBlock" v-html="message.html"></div>
               <span v-else role="status">等待回答…</span>
+              <div v-if="message.pdfSources?.length" class="inline-pdf-sources">
+                <button v-for="source in message.pdfSources" :key="source.id" type="button"
+                  @click="emit('show-source', source); emit('close')">第 {{ source.page }} 页 · {{ source.id }}</button>
+              </div>
             </template>
             <template v-else>
               <div v-if="message.attachments?.length" class="inline-attachments">
@@ -224,6 +228,10 @@ function handleKeydown(event) {
           </div>
         </div>
         <div v-if="conversation.pasteFeedback" role="status">{{ conversation.pasteFeedback }}</div>
+        <div class="inline-pdf-options">
+          <label><input v-model="conversation.pdfTools" type="checkbox" :disabled="conversation.sending"> 允许 AI 查阅 PDF</label>
+          <label v-if="conversation.pdfTools"><input v-model="conversation.pdfVision" type="checkbox" :disabled="conversation.sending"> 允许读取截图</label>
+        </div>
         <form @submit.prevent="emit('send')">
           <textarea
             ref="input"
@@ -278,6 +286,26 @@ function handleKeydown(event) {
 }
 
 header,
+.inline-pdf-options,
+.inline-pdf-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+}
+
+.inline-pdf-sources button {
+  color: #206a47;
+  background: transparent;
+  border: 0;
+  padding: 2px 0;
+  cursor: pointer;
+}
+
+.inline-pdf-sources button:hover {
+  text-decoration: underline;
+}
+
 form {
   display: flex;
   align-items: center;

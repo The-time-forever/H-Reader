@@ -62,6 +62,9 @@ func (c *ChatService) SendMessageInSession(scopeType, bookPath, sessionID, messa
 		return "", err
 	}
 
+	conv.SetSystemPrompt("")
+	conv.SetContextBudget(effectiveSidebarBudget(c.sidebar, stored.ContextBudget), 4)
+
 	for _, imgPath := range imagePaths {
 		conv.AddImage(imgPath)
 	}
@@ -70,7 +73,8 @@ func (c *ChatService) SendMessageInSession(scopeType, bookPath, sessionID, messa
 	ctx, cancel := context.WithTimeout(context.Background(), chatTimeout)
 	defer cancel()
 
-	reply, err := conv.Chat(ctx)
+	var usage []ModelRequestUsage
+	reply, err := conv.Chat(observeSidebarRequests(ctx, nil, &usage))
 	if err != nil {
 		return "", err
 	}
@@ -86,7 +90,7 @@ func (c *ChatService) SendMessageInSession(scopeType, bookPath, sessionID, messa
 	stored.UpdatedAt = now
 	stored.Messages = append(stored.Messages,
 		ChatMessageRecord{Role: "user", Content: text, CreatedAt: now},
-		ChatMessageRecord{Role: "assistant", Content: reply, CreatedAt: now},
+		ChatMessageRecord{Role: "assistant", Content: reply, ModelUsage: usage, CreatedAt: now},
 	)
 	stored.MessageCount = len(stored.Messages)
 	stored.LastMessagePreview = clippedPreview(reply)
@@ -129,6 +133,10 @@ func (c *ChatService) SendMessageStreamInSession(scopeType, bookPath, sessionID,
 
 // StreamSessionQuestion sends sequenced chunks and terminal events on request-specific channels.
 func (c *ChatService) StreamSessionQuestion(scopeType, bookPath, sessionID, message string, imagePaths []string, requestID string) error {
+	return c.streamSessionQuestion(scopeType, bookPath, sessionID, message, imagePaths, requestID, nil, context.Background(), func() {})
+}
+
+func (c *ChatService) streamSessionQuestion(scopeType, bookPath, sessionID, message string, imagePaths []string, requestID string, pdf *PDFQuestion, parent context.Context, done func()) error {
 	text := strings.TrimSpace(message)
 	if text == "" {
 		return fmt.Errorf("message cannot be empty")
@@ -141,6 +149,7 @@ func (c *ChatService) StreamSessionQuestion(scopeType, bookPath, sessionID, mess
 		_ = application.Get().Event.Emit(name, payload)
 	}
 	go func() {
+		defer done()
 		c.mu.Lock()
 		defer c.mu.Unlock()
 
@@ -162,17 +171,27 @@ func (c *ChatService) StreamSessionQuestion(scopeType, bookPath, sessionID, mess
 			return
 		}
 
+		if pdf == nil {
+			conv.SetSystemPrompt("")
+		}
+		conv.SetContextBudget(effectiveSidebarBudget(c.sidebar, stored.ContextBudget), 4)
+
 		for _, imgPath := range imagePaths {
 			conv.AddImage(imgPath)
 		}
 
 		conv.AddText(text)
-		ctx, cancel := llmkit.WithStreamTimeouts(context.Background(), streamFirstTimeout, streamIdleTimeout, streamTotalTimeout)
+		ctx, cancel := llmkit.WithStreamTimeouts(parent, streamFirstTimeout, streamIdleTimeout, streamTotalTimeout)
 		defer cancel()
 
 		// 流式回调：每收到一个文本块就发送给前端
 		var full string
 		var sequence int
+		emitChunk := func(chunk streamChunk) {
+			chunk.Sequence = sequence
+			sequence++
+			emit("chat_chunk", chunk)
+		}
 		cb := func(chunk string) error {
 			if chunk == "" {
 				return nil
@@ -181,13 +200,38 @@ func (c *ChatService) StreamSessionQuestion(scopeType, bookPath, sessionID, mess
 			if requestID == "" {
 				emit("chat_chunk", chunk)
 			} else {
-				emit("chat_chunk", streamChunk{Sequence: sequence, Text: chunk})
-				sequence++
+				emitChunk(streamChunk{Text: chunk})
 			}
 			return nil
 		}
 
-		if err := conv.SendStream(ctx, cb); err != nil {
+		var usage []ModelRequestUsage
+		ctx = observeSidebarRequests(ctx, func(estimated int) {
+			emit("chat_context", estimated)
+		}, &usage)
+		var sources []PDFSource
+		var anchor *PDFAnchor
+		if pdf != nil {
+			anchor = pdf.Anchor
+			sources, err = c.sendPDFQuestion(ctx, conv, *pdf, cb, func(progress llmkit.ToolStreamProgress) {
+				if progress.DiscardText {
+					full = ""
+				}
+				emitChunk(streamChunk{Status: pdfToolStatus(progress), Reset: progress.DiscardText})
+			}, stored.Messages)
+		} else {
+			if requestID != "" {
+				ctx = llmkit.WithStreamRetry(ctx, func() {
+					full = ""
+					emitChunk(streamChunk{Status: "正在重试", Reset: true})
+				})
+			}
+			err = conv.SendStream(ctx, cb)
+		}
+		if err != nil || ctx.Err() != nil {
+			if err == nil {
+				err = ctx.Err()
+			}
 			emit("chat_stream_error", streamErrorMessage(ctx, err))
 			return
 		}
@@ -204,8 +248,8 @@ func (c *ChatService) StreamSessionQuestion(scopeType, bookPath, sessionID, mess
 		stored.UpdatedAt = now
 		// 保存用户消息时记录附件（图片）
 		stored.Messages = append(stored.Messages,
-			ChatMessageRecord{Role: "user", Content: text, Attachments: imagePaths, CreatedAt: now},
-			ChatMessageRecord{Role: "assistant", Content: full, CreatedAt: now},
+			ChatMessageRecord{Role: "user", Content: text, Attachments: imagePaths, PDFAnchor: anchor, CreatedAt: now},
+			ChatMessageRecord{Role: "assistant", Content: full, PDFSources: sources, ModelUsage: usage, CreatedAt: now},
 		)
 		stored.MessageCount = len(stored.Messages)
 		stored.LastMessagePreview = clippedPreview(full)

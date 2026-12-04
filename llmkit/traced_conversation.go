@@ -51,8 +51,8 @@ func (p *CountPolicy) OnUpdate() {
 
 // traceSnapshot trace 状态快照，用于回溯时恢复
 type traceSnapshot struct {
-	MessageIndex int    `json:"message_index"` // 对应 History 的索引位置（第几条消息后更新的 trace）
-	TraceState   string `json:"trace_state"`   // 当时的 trace 状态
+	TurnCount  int    `json:"turn_count"`  // Number of completed turns represented by the snapshot.
+	TraceState string `json:"trace_state"` // 当时的 trace 状态
 }
 
 // TracedConversation 是对 Conversation 的装饰器。
@@ -70,7 +70,7 @@ type TracedConversation struct {
 
 type tracedConversationJSONSnapshot struct {
 	conversationJSONSnapshot
-	Covered      int             `json:"summary_covered_messages,omitempty"`
+	Covered      int             `json:"summary_covered_turns,omitempty"`
 	Trace        string          `json:"trace,omitempty"`
 	TraceHistory []traceSnapshot `json:"trace_history,omitempty"` // trace 历史快照
 }
@@ -88,7 +88,7 @@ func NewTracedConversation(base *Conversation, policy TraceUpdatePolicy) *Traced
 	}
 
 	// 初始化 system prompt
-	base.SetSystemPrompt(RenderSystemPrompt(tc.trace))
+	base.setSystemSummary(RenderSystemPrompt(tc.trace))
 	return tc
 }
 
@@ -125,7 +125,7 @@ func recentMessagesText(
 }
 
 // maybeUpdateTrace 决定是否触发内部摘要请求；若触发则将摘要写入 base 的 system prompt。
-// 设计原则：不修改 base.History（除非后续策略显式要求），并且对调用者完全透明。
+// 设计原则：不修改 base.turns（除非后续策略显式要求），并且对调用者完全透明。
 func (t *TracedConversation) maybeUpdateTrace(ctx context.Context) error {
 	traceDebug("maybeUpdateTrace: enter")
 
@@ -141,7 +141,8 @@ func (t *TracedConversation) maybeUpdateTrace(ctx context.Context) error {
 
 	traceDebug("policy decided: UPDATE trace")
 
-	recent := recentMessagesText(t.Conversation.History, 6)
+	recentHistory := t.expandHistory(max(0, len(t.turns)-3), len(t.turns))
+	recent := recentMessagesText(recentHistory, len(recentHistory))
 
 	traceDebug(
 		"old trace len=%d preview=\n%s",
@@ -203,12 +204,12 @@ func (t *TracedConversation) maybeUpdateTrace(ctx context.Context) error {
 
 	// 更新 trace state
 	t.trace = newState
-	t.Conversation.SetSystemPrompt(RenderSystemPrompt(newState))
+	t.Conversation.setSystemSummary(RenderSystemPrompt(newState))
 
 	traceDebug("system prompt updated")
 
 	// 记录 trace 快照
-	t.addTraceSnapshot(len(t.Conversation.History), newState)
+	t.addTraceSnapshot(len(t.turns), newState)
 
 	t.policy.OnUpdate()
 	traceDebug("maybeUpdateTrace: done")
@@ -270,7 +271,7 @@ func (t *TracedConversation) Chat(ctx context.Context) (string, error) {
 func (t *TracedConversation) Send(ctx context.Context) (string, error) {
 	if t.budget > 0 {
 		var reply string
-		err := t.sendBudgeted(ctx, func(conv *Conversation) error {
+		err := t.sendBudgeted(ctx, 0, func(conv *Conversation) error {
 			var err error
 			reply, err = conv.Send(ctx)
 			return err
@@ -283,17 +284,32 @@ func (t *TracedConversation) Send(ctx context.Context) (string, error) {
 
 func (t *TracedConversation) SendStream(ctx context.Context, callback StreamCallback) error {
 	if t.budget > 0 {
-		return t.sendBudgeted(ctx, func(conv *Conversation) error { return conv.SendStream(ctx, callback) })
+		return t.sendBudgeted(ctx, 0, func(conv *Conversation) error { return conv.SendStream(ctx, callback) })
 	}
 	_ = t.maybeUpdateTrace(ctx)
 	return t.Conversation.SendStream(ctx, callback)
 }
 
+// SendToolStream applies the same history policy used by ordinary traced requests.
+func (t *TracedConversation) SendToolStream(ctx context.Context, options ToolStreamOptions, callback StreamCallback) error {
+	if t.budget <= 0 {
+		return t.Conversation.SendToolStream(ctx, options, callback)
+	}
+	options = t.withHistoryTool(options)
+	extra, err := toolInputOverhead(options, true)
+	if err != nil {
+		return err
+	}
+	return t.sendBudgeted(ctx, extra, func(conv *Conversation) error {
+		return conv.sendToolStream(ctx, options, t.budget, callback)
+	})
+}
+
 // addTraceSnapshot 添加 trace 快照，并控制历史记录大小
-func (t *TracedConversation) addTraceSnapshot(messageIndex int, traceState string) {
+func (t *TracedConversation) addTraceSnapshot(turnCount int, traceState string) {
 	t.traceHistory = append(t.traceHistory, traceSnapshot{
-		MessageIndex: messageIndex,
-		TraceState:   traceState,
+		TurnCount:  turnCount,
+		TraceState: traceState,
 	})
 
 	// 超过限制时删除最旧的快照
@@ -332,16 +348,22 @@ func (t *TracedConversation) ImportJSON(data string) error {
 		return err
 	}
 
-	t.Conversation.applyConversationSnapshot(snapshot.conversationJSONSnapshot)
+	if err := t.Conversation.applyConversationSnapshot(snapshot.conversationJSONSnapshot); err != nil {
+		return err
+	}
 	t.covered = snapshot.Covered
-	if t.covered < 0 || t.covered > len(t.History) {
+	if t.covered < 0 || t.covered > len(t.turns) {
 		t.covered = 0
 	}
 	t.trace = snapshot.Trace
 	if t.trace == "" {
 		t.trace = EmptyTraceState
 	}
-	t.Conversation.SetSystemPrompt(RenderSystemPrompt(t.trace))
+	// Older snapshots stored the generated summary in system_prompt.
+	if t.SystemPrompt != nil && t.SystemPrompt.Content == RenderSystemPrompt(t.trace) {
+		t.SetSystemPrompt("")
+	}
+	t.Conversation.setSystemSummary(RenderSystemPrompt(t.trace))
 
 	// 恢复 trace 历史
 	if snapshot.TraceHistory != nil {
@@ -357,28 +379,28 @@ func (t *TracedConversation) ImportJSON(data string) error {
 // 参数 n: 要删除的消息对数量（每条 user 消息对应一条 assistant 回复）
 // 返回：实际删除的消息对数量
 func (t *TracedConversation) RollbackMessages(n int) int {
-	if n <= 0 || len(t.Conversation.History) == 0 {
+	if n <= 0 || len(t.turns) == 0 {
 		return 0
 	}
 
-	// 调用底层 Conversation 的 RollbackMessages 回滚 History
+	// 调用底层 Conversation 的 RollbackMessages 回滚完整轮次
 	deletedPairs := t.Conversation.RollbackMessages(n)
 	if deletedPairs == 0 {
 		return 0
 	}
 
-	// 恢复 trace 状态：找到最后一个 MessageIndex <= 当前 History 长度的快照
-	currentLength := len(t.Conversation.History)
+	// 恢复 trace 状态：找到最后一个 TurnCount <= 当前轮次数的快照
+	currentLength := len(t.turns)
 	if t.budget > 0 {
 		if currentLength >= t.covered {
 			return deletedPairs
 		}
-		for len(t.traceHistory) > 0 && t.traceHistory[len(t.traceHistory)-1].MessageIndex > currentLength {
+		for len(t.traceHistory) > 0 && t.traceHistory[len(t.traceHistory)-1].TurnCount > currentLength {
 			t.traceHistory = t.traceHistory[:len(t.traceHistory)-1]
 		}
 		t.covered = 0
 		if len(t.traceHistory) > 0 {
-			t.covered = t.traceHistory[len(t.traceHistory)-1].MessageIndex
+			t.covered = t.traceHistory[len(t.traceHistory)-1].TurnCount
 		}
 	}
 	t.restoreTraceAt(currentLength)
@@ -386,20 +408,20 @@ func (t *TracedConversation) RollbackMessages(n int) int {
 	return deletedPairs
 }
 
-// restoreTraceAt 恢复到指定消息索引位置的 trace 状态
-func (t *TracedConversation) restoreTraceAt(messageIndex int) {
+// restoreTraceAt 恢复到指定轮次的 trace 状态
+func (t *TracedConversation) restoreTraceAt(turnCount int) {
 	// 从后往前找最后一个符合条件的快照
 	for i := len(t.traceHistory) - 1; i >= 0; i-- {
-		if t.traceHistory[i].MessageIndex <= messageIndex {
+		if t.traceHistory[i].TurnCount <= turnCount {
 			t.trace = t.traceHistory[i].TraceState
-			t.Conversation.SetSystemPrompt(RenderSystemPrompt(t.trace))
-			traceDebug("restored trace at index %d", messageIndex)
+			t.Conversation.setSystemSummary(RenderSystemPrompt(t.trace))
+			traceDebug("restored trace at index %d", turnCount)
 			return
 		}
 	}
 
 	// 如果没有找到快照，使用默认的空 trace
 	t.trace = EmptyTraceState
-	t.Conversation.SetSystemPrompt(RenderSystemPrompt(t.trace))
-	traceDebug("restored to empty trace at index %d", messageIndex)
+	t.Conversation.setSystemSummary(RenderSystemPrompt(t.trace))
+	traceDebug("restored to empty trace at index %d", turnCount)
 }

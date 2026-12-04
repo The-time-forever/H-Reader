@@ -27,6 +27,7 @@ const props = defineProps({
     default: () => [], // 当前页的大头针列表
   },
   highlights: { type: Array, default: () => [] },
+  sourceHighlights: { type: Array, default: () => [] },
   pdfLinkRects: { type: Array, default: () => [] },
   notes: { type: Array, default: () => [] },
   inlineMarkers: { type: Array, default: () => [] },
@@ -116,6 +117,17 @@ const handlePinRemove = (annotationId) => {
         }"
       />
     </div>
+    <div v-if="painted && sourceHighlights.length" class="pdf-source-layer" aria-hidden="true">
+      <div
+        v-for="rect in sourceHighlights"
+        :key="rect.key"
+        class="pdf-source-rect"
+        :style="{
+          left: `${rect.x * 100}%`, top: `${rect.y * 100}%`,
+          width: `${rect.width * 100}%`, height: `${rect.height * 100}%`,
+        }"
+      />
+    </div>
     <div v-if="painted && pdfLinkRects.length" class="pdf-link-layer">
       <component v-for="rect in pdfLinkRects" :key="rect.key" :is="rect.focusable ? 'button' : 'span'"
         class="pdf-link-rect"
@@ -125,7 +137,7 @@ const handlePinRemove = (annotationId) => {
         @focus="emit('pdf-link-focus', $event, rect.link)"
         @blur="emit('pdf-link-blur')"
         @click.stop="rect.focusable && emit('pdf-link-activate', rect.link)"
-        :class="[rect.kind, { 'jump-target': rect.selected }]"
+        :class="[rect.kind, { 'jump-target': rect.selected, 'hit-only': rect.hitOnly }]"
         :style="{
           left: rect.x * 100 + '%', top: rect.y * 100 + '%',
           width: rect.width * 100 + '%', height: rect.height * 100 + '%',
@@ -236,6 +248,21 @@ const handlePinRemove = (annotationId) => {
   background: #ffdb28;
 }
 
+.pdf-source-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.pdf-source-rect {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid #3c9362;
+  border-radius: 2px;
+  background: rgb(127 220 166 / 35%);
+}
+
 .pdf-link-layer {
   position: absolute;
   inset: 0;
@@ -251,6 +278,11 @@ const handlePinRemove = (annotationId) => {
   border: 0;
   border-bottom: 1px solid var(--pdf-link-line);
   background: var(--pdf-link-fill);
+}
+
+.pdf-link-rect.hit-only {
+  border: 0;
+  background: transparent;
 }
 
 .pdf-link-rect:focus-visible {

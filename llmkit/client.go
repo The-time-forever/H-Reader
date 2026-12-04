@@ -60,6 +60,12 @@ func NewClient(cfg Config) (*Client, error) {
 		config.BaseURL = cfg.BaseURL
 	}
 
+	if strings.EqualFold(string(cfg.Provider), string(ProviderDeepSeek)) {
+		config.HTTPClient = deepSeekHTTPClient{next: config.HTTPClient}
+	}
+
+	config.HTTPClient = cacheUsageHTTPClient{next: config.HTTPClient}
+
 	return &Client{
 		client: openai.NewClientWithConfig(config),
 		model:  cfg.Model,
@@ -70,7 +76,6 @@ func NewClient(cfg Config) (*Client, error) {
 func (c *Client) NewConversation() *Conversation {
 	return &Conversation{
 		client:         c,
-		History:        make([]openai.ChatCompletionMessage, 0),
 		CurrentMsg:     NewMessageBuilder(), // 初始化一个空的构建器
 		MaxHistory:     0,
 		RequestOptions: DefaultOptions(),

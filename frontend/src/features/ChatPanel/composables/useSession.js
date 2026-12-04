@@ -30,6 +30,7 @@ export function useSession(props, scopeTitle, scopeBookPath, errorMessage, scrol
   
   /** 当前活跃的会话 ID：空字符串表示在会话列表页 */
   const activeSessionId = ref('');
+  const sessionContext = ref(null);
   
   /** 当前会话的消息列表：按时间顺序排列 */
   const messages = ref([]);
@@ -126,6 +127,7 @@ const loadSession = async (sessionId, options = {}) => {
     const detail = await ChatService.LoadSession(props.scopeType, scopeBookPath.value, sessionId);
     activeSessionId.value = detail.summary.session_id;
     messages.value = detail.messages || [];
+    sessionContext.value = { sessionId: detail.summary.session_id, ...detail.context };
     if (!options.keepSelection) {
       upsertSessionSummary(detail.summary);
     }
@@ -171,8 +173,8 @@ const createSession = async () => {
 const createSessionAndEnter = async () => {
   const summary = await createSession();
   if (!summary) return;
-  activeSessionId.value = summary.session_id;
   messages.value = [];
+  await loadSession(summary.session_id);
   clearInput();
   await scrollToBottom();
 };
@@ -251,6 +253,7 @@ const updateSessionTitle = async (sessionId, newTitle) => {
 return {
   sessions,
   activeSessionId,
+  sessionContext,
   messages,
   loadingSessions,
   loadingMessages,

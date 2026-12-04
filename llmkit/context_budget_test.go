@@ -14,6 +14,7 @@ import (
 
 func TestBudgetCompactionAndRollback(t *testing.T) {
 	var summaries int
+	var summarySource string
 	var fail bool
 	var last []openai.ChatCompletionMessage
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -25,6 +26,7 @@ func TestBudgetCompactionAndRollback(t *testing.T) {
 		reply := "answer " + strings.Repeat("a", 380)
 		if strings.HasPrefix(req.Messages[0].Content, "Summarize") {
 			summaries++
+			summarySource = req.Messages[1].Content
 			reply = "summary of old turns"
 		} else {
 			last = req.Messages
@@ -46,6 +48,7 @@ func TestBudgetCompactionAndRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	conv := client.NewTracedConversation(nil)
+	conv.SetSystemPrompt("Current PDF is available through tools.")
 	conv.SetMaxTokens(400)
 	conv.SetContextBudget(3600, 4)
 	for i := 0; i < 5; i++ {
@@ -57,21 +60,34 @@ func TestBudgetCompactionAndRollback(t *testing.T) {
 	if summaries != 0 {
 		t.Fatalf("short conversation made %d summary requests", summaries)
 	}
+	conv.turns[0].ToolMessages = []openai.ChatCompletionMessage{
+		{Role: openai.ChatMessageRoleAssistant, ToolCalls: []openai.ToolCall{{
+			ID: "call_earliest", Type: openai.ToolTypeFunction,
+			Function: openai.FunctionCall{Name: "read_pdf_pages", Arguments: "{}"},
+		}}},
+		{Role: openai.ChatMessageRoleTool, ToolCallID: "call_earliest", Content: "tool evidence on page 6"},
+	}
 	conv.AddText(strings.Repeat("n", 2300))
 	fail = true
-	if _, err := conv.Send(context.Background()); err == nil || conv.covered != 0 || len(conv.History) != 10 {
-		t.Fatalf("failed send changed state: covered=%d history=%d err=%v", conv.covered, len(conv.History), err)
+	if _, err := conv.Send(context.Background()); err == nil || conv.covered != 0 || len(conv.turns) != 5 {
+		t.Fatalf("failed send changed state: covered=%d history=%d err=%v", conv.covered, len(conv.turns), err)
 	}
 	fail = false
 	if _, err := conv.Send(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if summaries != 2 || conv.covered != 2 || len(last) != 10 {
+	if summaries != 2 || conv.covered != 1 || len(last) != 10 {
 		t.Fatalf("unexpected compaction: calls=%d covered=%d request=%d", summaries, conv.covered, len(last))
 	}
+	if !strings.Contains(last[0].Content, "Current PDF is available through tools.") || !strings.Contains(last[0].Content, "summary of old turns") {
+		t.Fatal("compaction lost fixed instructions or summary")
+	}
+	if !strings.Contains(summarySource, "tool evidence on page 6") {
+		t.Fatal("summary did not receive the old turn's tool result")
+	}
 	for i := 1; i < 5; i++ {
-		if last[2*i-1].Content != conv.History[2*i].Content ||
-			last[2*i].Content != conv.History[2*i+1].Content {
+		if last[2*i-1].Content != conv.turns[i].User.Content ||
+			last[2*i].Content != conv.turns[i].Assistant.Content {
 			t.Fatalf("turn %d was not retained verbatim", i)
 		}
 	}
@@ -84,15 +100,24 @@ func TestBudgetCompactionAndRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	restored.SetContextBudget(3600, 4)
-	if restored.covered != 2 || restored.GetTrace() != conv.GetTrace() {
+	if !strings.Contains(restored.historyWithSystem()[0].Content, "Current PDF is available through tools.") {
+		t.Fatal("reload lost fixed instructions")
+	}
+	if restored.covered != 1 || restored.GetTrace() != conv.GetTrace() {
 		t.Fatal("restored summary did not match")
+	}
+	if len(restored.turns[0].ToolMessages) != 2 {
+		t.Fatal("tool exchange did not survive snapshot restore")
 	}
 	if restored.RollbackMessages(6) != 6 || restored.covered != 0 || restored.GetTrace() != EmptyTraceState {
 		t.Fatal("rollback did not invalidate the summary")
 	}
+	if !strings.Contains(restored.historyWithSystem()[0].Content, "Current PDF is available through tools.") {
+		t.Fatal("rollback lost fixed instructions")
+	}
 	changed, err := conv.CompactHistory(context.Background())
-	if err != nil || !changed || conv.covered != 4 || len(conv.History) != 12 {
-		t.Fatalf("manual compaction: changed=%v covered=%d history=%d err=%v", changed, conv.covered, len(conv.History), err)
+	if err != nil || !changed || conv.covered != 2 || len(conv.turns) != 6 {
+		t.Fatalf("manual compaction: changed=%v covered=%d history=%d err=%v", changed, conv.covered, len(conv.turns), err)
 	}
 	if changed, err := conv.CompactHistory(context.Background()); changed || err != nil {
 		t.Fatalf("compaction with only four eligible recent turns: %v %v", changed, err)
@@ -116,8 +141,7 @@ func TestBudgetCompactionAndRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	restoredWindow := client.NewWindowConversation()
-	legacyWindow := strings.Replace(saved, "{", `{"trace":"legacy empty trace",`, 1)
-	if err := restoredWindow.ImportJSON(legacyWindow); err != nil {
+	if err := restoredWindow.ImportJSON(saved); err != nil {
 		t.Fatal(err)
 	}
 	if restoredWindow.windowSize != 0 {
@@ -130,5 +154,77 @@ func TestBudgetCompactionAndRollback(t *testing.T) {
 	}
 	if len(last) != 6 || last[3].Content != "question with no history" || summaries != summaryCalls {
 		t.Fatalf("resized window did not recover recent history: %d messages, %d summaries", len(last), summaries)
+	}
+}
+
+func TestContextPreviewMatchesCompactionPlanWithoutChangingHistory(t *testing.T) {
+	conv := (&Client{}).NewTracedConversation(nil)
+	conv.SetContextBudget(4000, 4)
+	conv.SetMaxTokens(400)
+	for i := 0; i < 6; i++ {
+		conv.commitTurn(conversationTurn{
+			User:      openai.ChatCompletionMessage{Role: "user", Content: strings.Repeat("q", 600)},
+			Assistant: openai.ChatCompletionMessage{Role: "assistant", Content: strings.Repeat("a", 600)},
+		})
+	}
+	conv.AddText("continue")
+	preview, err := conv.PreviewInput(nil)
+	if err != nil || !preview.WillCompact || preview.InputTooLarge {
+		t.Fatalf("expected compaction: %+v %v", preview, err)
+	}
+	if len(conv.turns) != 6 || conv.covered != 0 || conv.trace != EmptyTraceState {
+		t.Fatal("preview modified the conversation")
+	}
+	conv.SetContextBudget(16000, 4)
+	preview, err = conv.PreviewInput(nil)
+	if err != nil || preview.WillCompact || preview.InputTooLarge {
+		t.Fatalf("larger budget: %+v %v", preview, err)
+	}
+	conv.ClearCurrentInput()
+	conv.AddText(strings.Repeat("x", 50000))
+	preview, err = conv.PreviewInput(nil)
+	if err != nil || preview.WillCompact || !preview.InputTooLarge {
+		t.Fatalf("oversized input: %+v %v", preview, err)
+	}
+}
+
+func TestContextPreviewExcludesToolReservationButUsesItForCompaction(t *testing.T) {
+	conv := (&Client{}).NewTracedConversation(nil)
+	conv.SetMaxTokens(400)
+	conv.SetContextBudget(16000, 1)
+	conv.SetSystemPrompt("The current PDF is open and available to tools.")
+	for i := 0; i < 3; i++ {
+		conv.commitTurn(conversationTurn{
+			User:      openai.ChatCompletionMessage{Role: "user", Content: strings.Repeat("q", 800)},
+			Assistant: openai.ChatCompletionMessage{Role: "assistant", Content: strings.Repeat("a", 800)},
+		})
+	}
+	conv.AddText("continue")
+	options := ToolStreamOptions{RecallHistory: true, MaxCalls: 12, Evidence: "Cite PDF sources."}
+	actual, err := conv.EstimatedToolInputTokens(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := conv.PreviewInput(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := conv.PreviewInput(&options)
+	if err != nil || preview.InputTokens != plain.InputTokens+actual {
+		t.Fatalf("preview must include definitions and evidence only: %+v, plain %+v, tools %d, error %v", preview, plain, actual, err)
+	}
+	// Actual input fits, but reserving the first result requires compaction.
+	conv.SetContextBudget(preview.InputTokens+512+400, 1)
+	preview, err = conv.PreviewInput(&options)
+	if err != nil || !preview.WillCompact || preview.InputTooLarge {
+		t.Fatalf("reservation must still trigger compaction: %+v %v", preview, err)
+	}
+	if len(conv.turns) != 3 || conv.covered != 0 {
+		t.Fatal("preview changed saved history")
+	}
+	options.MaxCalls = 0
+	withoutReservation, err := conv.PreviewInput(&options)
+	if err != nil || withoutReservation.WillCompact || withoutReservation.InputTokens != preview.InputTokens {
+		t.Fatalf("disabled calls must not reserve capacity or change displayed input: %+v %v", withoutReservation, err)
 	}
 }

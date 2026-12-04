@@ -24,12 +24,17 @@
         :class="message.role"
       >
         <!-- AI 助手消息：使用 Markdown 渲染（带防抖） -->
-        <div
-          v-if="message.role === 'assistant'"
-          class="chat-message-content markdown-body"
-          @click="copyCodeBlock"
-          v-html="getRenderedHtml(index)"
-        ></div>
+        <template v-if="message.role === 'assistant'">
+          <div v-if="displayedStatus?.index === index" class="chat-answer-status" role="status">
+            {{ displayedStatus.text }}
+          </div>
+          <div
+            v-if="message.content"
+            class="chat-message-content markdown-body"
+            @click="copyCodeBlock"
+            v-html="getRenderedHtml(index)"
+          ></div>
+        </template>
         <!-- 用户消息：显示文本和图片附件 -->
         <div v-else class="chat-message-user">
           <!-- 图片附件列表 -->
@@ -45,6 +50,19 @@
           </div>
           <!-- 文本内容 -->
           <div v-if="message.content" class="chat-message-content">{{ message.content }}</div>
+        </div>
+        <div v-if="message.pdfSources?.length" class="pdf-message-sources">
+          <button
+            v-for="source in message.pdfSources"
+            :key="source.id"
+            class="pdf-source-link"
+            type="button"
+            :disabled="source.documentId !== readerRef?.getPdfDocumentId?.()"
+            @click="readerRef?.showPdfSource(source)"
+          >
+            <span>{{ pdfSourceLabel(source) }}</span>
+            <span class="pdf-source-id">{{ source.id }}</span>
+          </button>
         </div>
         
         <div class="message-actions">
@@ -116,6 +134,8 @@
  */
 
 import { ref, watch, onBeforeUnmount } from 'vue';
+import { pdfSourceLabel } from '../composables/pdfSourceLabel.js';
+import { useStreamStatus } from '../composables/useStreamStatus.js';
 import { confirmDelete, confirmEdit } from '../../../composables/useToast';
 import { previewImage } from '../../../composables/useImagePreview';
 import { copyCodeBlock, copyText } from '../composables/chatCopy';
@@ -170,6 +190,12 @@ const props = defineProps({
     default: null
   }
 });
+
+const displayedStatus = useStreamStatus(() => ({
+  sessionId: props.sessionId,
+  index: props.streamingMessageIndex,
+  text: props.messages[props.streamingMessageIndex]?.status || '',
+}));
 
 // ========================================
 // Emits 定义
@@ -461,6 +487,55 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.chat-answer-status {
+  margin-bottom: 4px;
+  color: #536278;
+  font-size: 13px;
+}
+
+.pdf-message-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 8px;
+}
+
+.pdf-source-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: #206a47;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pdf-source-link:hover:not(:disabled) span:first-child,
+.pdf-source-link:focus-visible span:first-child {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.pdf-source-link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.pdf-source-link:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.pdf-source-id {
+  opacity: .75;
+  font-size: 11px;
+}
+
+
 .chat-messages {
   flex: 1;
   min-height: 0;

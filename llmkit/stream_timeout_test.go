@@ -73,13 +73,13 @@ func TestStreamTimeoutsDetectFirstFrameIdleAndTotal(t *testing.T) {
 			err = conv.SendStream(ctx, func(chunk string) error { reply += chunk; return nil })
 			cause := context.Cause(ctx)
 			if tc.cause == "" {
-				if err != nil || cause != nil || reply != "hello" || len(conv.History) != 2 {
+				if err != nil || cause != nil || reply != "hello" || len(conv.turns) != 1 {
 					t.Fatalf("healthy stream failed: %v, %v, %q", err, cause, reply)
 				}
 				return
 			}
-			if err == nil || !errors.Is(cause, context.DeadlineExceeded) || !strings.Contains(cause.Error(), tc.cause) || len(conv.History) != 0 {
-				t.Fatalf("unexpected timeout: err=%v cause=%v history=%d", err, cause, len(conv.History))
+			if err == nil || !errors.Is(cause, context.DeadlineExceeded) || !strings.Contains(cause.Error(), tc.cause) || len(conv.turns) != 0 {
+				t.Fatalf("unexpected timeout: err=%v cause=%v history=%d", err, cause, len(conv.turns))
 			}
 		})
 	}

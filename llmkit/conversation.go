@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,22 +46,30 @@ func (r *RequestOptions) WithTopP(p float32) *RequestOptions {
 
 // --- 会话管理器 (Conversation) ---
 
-// Conversation 现在兼具“会话历史管理”和“当前消息构建”的功能
+// conversationTurn keeps all model-visible messages for one completed turn.
+type conversationTurn struct {
+	Evidence     string                         `json:"evidence,omitempty"`
+	User         openai.ChatCompletionMessage   `json:"user"`
+	ToolMessages []openai.ChatCompletionMessage `json:"tool_messages,omitempty"`
+	Assistant    openai.ChatCompletionMessage   `json:"assistant"`
+}
+
 type Conversation struct {
 	client         *Client
-	History        []openai.ChatCompletionMessage
-	CurrentMsg     *MessageBuilder               // 当前正在构建的消息缓冲区
-	MaxHistory     int                           // 滑动窗口大小
-	SystemPrompt   *openai.ChatCompletionMessage // 可选的 system prompt，始终位于请求最前
-	RequestOptions *RequestOptions               // 当前会话默认请求参数，由 Conversation 持有
+	turns          []conversationTurn
+	CurrentMsg     *MessageBuilder
+	MaxHistory     int // Maximum completed turns retained, zero means unlimited.
+	SystemPrompt   *openai.ChatCompletionMessage
+	systemSummary  string
+	RequestOptions *RequestOptions
 }
 
 type conversationJSONSnapshot struct {
-	History        []openai.ChatCompletionMessage `json:"history"`
-	CurrentParts   []openai.ChatMessagePart       `json:"current_parts,omitempty"`
-	MaxHistory     int                            `json:"max_history"`
-	SystemPrompt   *openai.ChatCompletionMessage  `json:"system_prompt,omitempty"`
-	RequestOptions *RequestOptions                `json:"request_options,omitempty"`
+	Turns          []conversationTurn            `json:"turns"`
+	CurrentParts   []openai.ChatMessagePart      `json:"current_parts,omitempty"`
+	MaxHistory     int                           `json:"max_history"`
+	SystemPrompt   *openai.ChatCompletionMessage `json:"system_prompt,omitempty"`
+	RequestOptions *RequestOptions               `json:"request_options,omitempty"`
 }
 
 func cloneRequestOptions(opts *RequestOptions) *RequestOptions {
@@ -80,7 +87,7 @@ func (conv *Conversation) conversationSnapshot() conversationJSONSnapshot {
 	}
 
 	return conversationJSONSnapshot{
-		History:        append([]openai.ChatCompletionMessage(nil), conv.History...),
+		Turns:          append(make([]conversationTurn, 0, len(conv.turns)), conv.turns...),
 		CurrentParts:   parts,
 		MaxHistory:     conv.MaxHistory,
 		SystemPrompt:   conv.SystemPrompt,
@@ -88,9 +95,13 @@ func (conv *Conversation) conversationSnapshot() conversationJSONSnapshot {
 	}
 }
 
-func (conv *Conversation) applyConversationSnapshot(snapshot conversationJSONSnapshot) {
-	conv.History = append([]openai.ChatCompletionMessage(nil), snapshot.History...)
+func (conv *Conversation) applyConversationSnapshot(snapshot conversationJSONSnapshot) error {
+	if snapshot.Turns == nil {
+		return errors.New("unsupported conversation state: missing turns")
+	}
+	conv.turns = snapshot.Turns
 	conv.MaxHistory = snapshot.MaxHistory
+	conv.systemSummary = ""
 
 	if snapshot.SystemPrompt != nil {
 		prompt := *snapshot.SystemPrompt
@@ -106,9 +117,7 @@ func (conv *Conversation) applyConversationSnapshot(snapshot conversationJSONSna
 	}
 
 	conv.CurrentMsg = &MessageBuilder{parts: append([]openai.ChatMessagePart(nil), snapshot.CurrentParts...)}
-	if conv.CurrentMsg == nil {
-		conv.CurrentMsg = NewMessageBuilder()
-	}
+	return nil
 }
 
 // ExportJSON 将当前会话状态导出为 JSON 字符串，便于重启后恢复上下文。
@@ -126,8 +135,7 @@ func (conv *Conversation) ImportJSON(data string) error {
 	if err := json.Unmarshal([]byte(data), &snapshot); err != nil {
 		return err
 	}
-	conv.applyConversationSnapshot(snapshot)
-	return nil
+	return conv.applyConversationSnapshot(snapshot)
 }
 
 // --- 便捷的链式添加方法 (直接操作内部缓冲区) ---
@@ -171,7 +179,7 @@ func (conv *Conversation) AddImageBase64(data string, mimeType ...string) *Conve
 	return conv
 }
 
-// SetMaxHistory 设置滑动窗口
+// SetMaxHistory limits storage to the most recent n completed turns.
 func (conv *Conversation) SetMaxHistory(n int) *Conversation {
 	conv.MaxHistory = n
 	conv.trimHistory()
@@ -210,8 +218,8 @@ func (conv *Conversation) SetTopP(p float32) *Conversation {
 	return conv
 }
 
-// SetSystemPrompt 设置或替换 system prompt。system message 始终位于发送给模型的消息最前端，
-// 不计入历史裁剪逻辑，也不会被当做 user/assistant 历史处理。
+// SetSystemPrompt replaces fixed application instructions while preserving the generated summary.
+// Both are sent in the first system message and excluded from history trimming.
 func (conv *Conversation) SetSystemPrompt(text string) {
 	if text == "" {
 		conv.SystemPrompt = nil
@@ -223,6 +231,25 @@ func (conv *Conversation) SetSystemPrompt(text string) {
 	}
 }
 
+// setSystemSummary updates generated context without replacing application instructions.
+func (conv *Conversation) setSystemSummary(summary string) {
+	conv.systemSummary = summary
+}
+
+func (conv *Conversation) systemMessage() *openai.ChatCompletionMessage {
+	text := conv.systemSummary
+	if conv.SystemPrompt != nil {
+		text = conv.SystemPrompt.Content
+		if conv.systemSummary != "" {
+			text += "\n\n" + conv.systemSummary
+		}
+	}
+	if text == "" {
+		return nil
+	}
+	return &openai.ChatCompletionMessage{Role: openai.ChatMessageRoleSystem, Content: text}
+}
+
 // ClearCurrentInput 手动清空当前输入缓冲区（通常不需要手动调用，Send 会自动处理）
 func (conv *Conversation) ClearCurrentInput() {
 	conv.CurrentMsg = NewMessageBuilder()
@@ -230,9 +257,15 @@ func (conv *Conversation) ClearCurrentInput() {
 
 // trimHistory 内部裁剪逻辑
 func (conv *Conversation) trimHistory() {
-	if conv.MaxHistory > 0 && len(conv.History) > conv.MaxHistory {
-		conv.History = conv.History[len(conv.History)-conv.MaxHistory:]
+	if conv.MaxHistory > 0 && len(conv.turns) > conv.MaxHistory {
+		conv.turns = conv.turns[len(conv.turns)-conv.MaxHistory:]
 	}
+}
+
+func (conv *Conversation) commitTurn(turn conversationTurn) {
+	conv.turns = append(conv.turns, turn)
+	conv.trimHistory()
+	conv.CurrentMsg = NewMessageBuilder()
 }
 
 func (conv *Conversation) ensureRequestOptions() {
@@ -249,63 +282,52 @@ func (conv *Conversation) currentRequestOptions() *RequestOptions {
 
 // historyWithSystem 返回用于发送给 LLM 的消息切片：若存在 SystemPrompt，则始终放在最前。
 func (conv *Conversation) historyWithSystem() []openai.ChatCompletionMessage {
-	if conv.SystemPrompt == nil {
-		// 返回 History 的拷贝以避免外部修改
-		msgs := make([]openai.ChatCompletionMessage, len(conv.History))
-		copy(msgs, conv.History)
-		return msgs
+	msgs := make([]openai.ChatCompletionMessage, 0, 1+2*len(conv.turns))
+	if system := conv.systemMessage(); system != nil {
+		msgs = append(msgs, *system)
 	}
-	msgs := make([]openai.ChatCompletionMessage, 0, 1+len(conv.History))
-	msgs = append(msgs, *conv.SystemPrompt)
-	msgs = append(msgs, conv.History...)
-	return msgs
+	return append(msgs, conv.expandHistory(0, len(conv.turns))...)
 }
 
 // --- 发送方法 (自动读取缓冲区并清空) ---
 
-// Send 发送当前缓冲区的内容，并自动清空缓冲区
+// Send sends the current input and commits the full turn on success.
 func (conv *Conversation) Send(ctx context.Context) (string, error) {
-	// 1. 从缓冲区构建消息
 	if len(conv.CurrentMsg.parts) == 0 {
 		return "", fmt.Errorf("current message is empty, please AddText or AddImage first")
 	}
 
 	userMsg := conv.CurrentMsg.Build()
 
-	// 2. 立即重置缓冲区，准备下一次输入 (复用或新建均可，这里选择新建以彻底隔离状态)
-	conv.CurrentMsg = NewMessageBuilder()
-
-	// 3. 加入历史
-	conv.History = append(conv.History, userMsg)
-	conv.trimHistory()
-
-	// 4. 配置与请求
 	options := conv.currentRequestOptions()
 
 	req := openai.ChatCompletionRequest{
 		Model:       conv.client.model,
-		Messages:    conv.historyWithSystem(),
+		Messages:    append(conv.historyWithSystem(), userMsg),
 		Temperature: options.Temperature,
 		MaxTokens:   options.MaxTokens,
 		TopP:        options.TopP,
 	}
 
+	observer := requestObserver(ctx)
+	if observer.OnInput != nil {
+		observer.OnInput(estimateRequestInput(req))
+	}
 	resp, err := conv.client.client.CreateChatCompletion(ctx, req)
 	if err != nil {
-		// 出错回滚：把刚才加进去的用户消息删掉，因为没得到回复，逻辑上不算完成一轮
-		conv.History = conv.History[:len(conv.History)-1]
 		return "", fmt.Errorf("chat error: %w", err)
 	}
 
+	if observer.OnUsage != nil {
+		observer.OnUsage(&resp.Usage)
+	}
 	if len(resp.Choices) == 0 {
-		conv.History = conv.History[:len(conv.History)-1]
 		return "", fmt.Errorf("no response")
 	}
 
-	// 5. 助手回复加入历史
 	assistantMsg := resp.Choices[0].Message
 	assistantMsg.Role = openai.ChatMessageRoleAssistant
-	conv.History = append(conv.History, assistantMsg)
+	conv.commitTurn(conversationTurn{User: userMsg, Assistant: assistantMsg})
 
 	return assistantMsg.Content, nil
 }
@@ -313,67 +335,49 @@ func (conv *Conversation) Send(ctx context.Context) (string, error) {
 // StreamCallback 流式输出回调函数类型
 type StreamCallback func(chunk string) error
 
-// SendStream 流式发送，同样自动清空缓冲区
+// SendStream sends the current input and commits the full turn on success.
 func (conv *Conversation) SendStream(ctx context.Context, callback StreamCallback) error {
 	if len(conv.CurrentMsg.parts) == 0 {
 		return fmt.Errorf("current message is empty")
 	}
 
 	userMsg := conv.CurrentMsg.Build()
-	conv.CurrentMsg = NewMessageBuilder() // 发送即清空
-
-	conv.History = append(conv.History, userMsg)
-	conv.trimHistory()
-
 	options := conv.currentRequestOptions()
 
 	req := openai.ChatCompletionRequest{
 		Model:       conv.client.model,
-		Messages:    conv.historyWithSystem(),
+		Messages:    append(conv.historyWithSystem(), userMsg),
 		Temperature: options.Temperature,
 		MaxTokens:   options.MaxTokens,
 		TopP:        options.TopP,
 		Stream:      true,
 	}
 
-	stream, err := conv.client.client.CreateChatCompletionStream(ctx, req)
-	if err != nil {
-		conv.History = conv.History[:len(conv.History)-1]
-		return fmt.Errorf("stream error: %w", err)
-	}
-	defer stream.Close()
-
-	activity, _ := ctx.Value(streamActivityKey{}).(func())
-	var fullResponse string
-	for {
-		resp, err := stream.Recv()
+	reset, _ := ctx.Value(streamRetryKey{}).(func())
+	for attempt := 0; ; attempt++ {
+		emitted := false
+		reply, err := conv.receiveToolRound(ctx, req, func(chunk string) error {
+			emitted = true
+			return callback(chunk)
+		})
 		if err != nil {
-			if errors.Is(err, io.EOF) && ctx.Err() == nil {
-				break
-			}
-			conv.History = conv.History[:len(conv.History)-1]
 			return err
 		}
-		if activity != nil {
-			activity()
+		malformed := malformedToolOutput(reply.Content) || len(reply.ToolCalls) > 0
+		if !malformed && (attempt == 0 || strings.TrimSpace(reply.Content) != "") {
+			conv.commitTurn(conversationTurn{User: userMsg, Assistant: reply})
+			return nil
 		}
-		if len(resp.Choices) > 0 {
-			content := resp.Choices[0].Delta.Content
-			if content != "" {
-				fullResponse += content
-				if err := callback(content); err != nil {
-					return err
-				}
-			}
+		if attempt > 0 || (emitted && reset == nil) {
+			return errMalformedToolOutput
 		}
+		if reset != nil {
+			reset()
+		}
+		req.Messages = append(req.Messages, openai.ChatCompletionMessage{
+			Role: openai.ChatMessageRoleUser, Content: finalAnswerInstruction,
+		})
 	}
-
-	conv.History = append(conv.History, openai.ChatCompletionMessage{
-		Role:    openai.ChatMessageRoleAssistant,
-		Content: fullResponse,
-	})
-
-	return nil
 }
 
 // Chat 是 Send 的别名，便于使用更语义化的方法名（兼容外部示例中使用 Chat 的习惯）
@@ -381,37 +385,23 @@ func (conv *Conversation) Chat(ctx context.Context) (string, error) {
 	return conv.Send(ctx)
 }
 
-// RollbackMessages 回滚最新的 n 条消息对（user + assistant）
-// 参数 n: 要删除的消息对数量（每条 user 消息对应一条 assistant 回复）
-// 返回：实际删除的消息对数量
+// RollbackMessages removes up to n complete turns.
 func (conv *Conversation) RollbackMessages(n int) int {
-	if n <= 0 || len(conv.History) == 0 {
-		return 0
-	}
-
-	// 计算要删除的消息数量（每条消息对占 2 个位置：user + assistant）
-	messagesToRemove := n * 2
-	if messagesToRemove > len(conv.History) {
-		messagesToRemove = len(conv.History)
-	}
-
-	newLength := len(conv.History) - messagesToRemove
-
-	// 回滚 History
-	conv.History = conv.History[:newLength]
-
-	return messagesToRemove / 2 // 返回删除的消息对数量
+	removed := min(max(n, 0), len(conv.turns))
+	start := len(conv.turns) - removed
+	clear(conv.turns[start:])
+	conv.turns = conv.turns[:start]
+	return removed
 }
 
-// sendWithHistory uses a suffix for the request and commits the new turn only
-// after the request succeeds, keeping the full history available for rollback.
+// sendWithHistory sends a suffix and commits the new turn to the full history on success.
 func (conv *Conversation) sendWithHistory(request Conversation, start int, send func(*Conversation) error) error {
 	request.MaxHistory = 0
-	request.History = append([]openai.ChatCompletionMessage(nil), conv.History[start:]...)
+	request.turns = append([]conversationTurn(nil), conv.turns[start:]...)
 	if err := send(&request); err != nil {
 		return err
 	}
-	request.History = append(conv.History, request.History[len(request.History)-2:]...)
+	request.turns = append(conv.turns, request.turns[len(request.turns)-1])
 	*conv = request
 	return nil
 }

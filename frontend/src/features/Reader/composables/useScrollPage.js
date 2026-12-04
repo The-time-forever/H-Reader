@@ -121,14 +121,24 @@ export function useScrollPage({
      * 滚动到指定页面
      * @param {number} pageNum - 目标页码
      */
-    const GoToPage = (pageNum) => {
+    const GoToPage = (pageNum, regionTop) => {
         if (pageNum < 1 || pageNum > totalPages.value) return;
         
         // 用 Vue refs 而不是 querySelector 获取页面容器
         const pageContainer = pageContainerRefs[pageNum];
         if (pageContainer && readerContainer.value) {
             // 翻页接口直接滚动到目标容器；页码显示交给 setCurrentPage 和滚动回调保持一致
-            pageContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            const reader = readerContainer.value;
+            if (Number.isFinite(regionTop)) {
+                const bounds = pageContainer.getBoundingClientRect();
+                const pageTop = reader.scrollTop + bounds.top - reader.getBoundingClientRect().top;
+                reader.scrollTo({
+                    top: pageTop + Math.max(0, bounds.height * regionTop - reader.clientHeight / 3),
+                    behavior: 'instant',
+                });
+            } else {
+                pageContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
             setCurrentPage(pageNum);
         }
     };
@@ -151,6 +161,20 @@ export function useScrollPage({
         }
     };
 
+    function getReadingPosition() {
+        const reader = readerContainer.value;
+        if (!reader) return null;
+        return { top: reader.scrollTop, left: reader.scrollLeft, page: currentPage.value };
+    }
+
+    function restoreReadingPosition(position) {
+        const reader = readerContainer.value;
+        if (!reader) return;
+        reader.scrollTo({ top: position.top, left: position.left, behavior: 'instant' });
+        lastScrollTop = reader.scrollTop;
+        setCurrentPage(position.page);
+    }
+
     onMounted(() => {
         readerContainer.value?.addEventListener('scroll', handleScroll, { passive: true });
     });
@@ -167,5 +191,7 @@ export function useScrollPage({
         GoToNextPage,
         GoToPrevPage,
         ResetLastScrollTop,
+        getReadingPosition,
+        restoreReadingPosition,
     };
 }

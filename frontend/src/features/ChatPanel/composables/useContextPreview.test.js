@@ -1,0 +1,148 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { effectScope, nextTick, shallowRef } from 'vue';
+import { useContextPreview } from './useContextPreview.js';
+
+const flush = async () => { await Promise.resolve(); await Promise.resolve(); await nextTick(); };
+
+test('preview uses the actual half-page selection and rejects stale responses', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const requests = [];
+  const resolvers = [];
+  const initial = { sources: [{ page: 3, part: 'right', text: 'selected half' }] };
+  const input = shallowRef({ sessionId: 'first', scopeType: 'book', bookPath: '/test.pdf', text: 'old draft',
+    imageCount: 1, documentId: 'document', tools: true, vision: false, anchor: { regions: [] },
+    reader: { totalPages: 10, readInitialPdfPage: async () => initial } });
+  const scope = effectScope();
+  const preview = scope.run(() => useContextPreview(() => input.value, (...args) => {
+    requests.push(args);
+    return new Promise(resolve => resolvers.push(resolve));
+  }));
+  t.mock.timers.tick(200);
+  await flush();
+  assert.equal(requests[0][5].initial, initial.sources);
+  assert.equal(requests[0][5].pageCount, 10);
+  input.value = { ...input.value, sessionId: 'second', text: 'new draft' };
+  await nextTick();
+  resolvers[0]({ inputTokens: 50000, willCompact: true });
+  await flush();
+  assert.equal(preview.value, null);
+  t.mock.timers.tick(200);
+  await flush();
+  resolvers[1]({ inputTokens: 100, willCompact: false });
+  await flush();
+  assert.equal(preview.value.inputTokens, 100);
+  input.value = { ...input.value, sending: true };
+  await nextTick();
+  assert.equal(preview.value, null);
+  scope.stop();
+});
+
+test('preview of ordinary chat sends no PDF and stops on disposal', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let calls = 0;
+  const scope = effectScope();
+  const input = shallowRef({ sessionId: 'one', scopeType: 'library', bookPath: '', text: 'question', imageCount: 0 });
+  scope.run(() => useContextPreview(() => input.value, async (...args) => {
+    calls++;
+    assert.equal(args[5], null);
+    return { inputTokens: 100, willCompact: false };
+  }));
+  t.mock.timers.tick(200);
+  await flush();
+  assert.equal(calls, 1);
+  input.value = { ...input.value, text: 'changed' };
+  await nextTick();
+  scope.stop();
+  t.mock.timers.tick(200);
+  await flush();
+  assert.equal(calls, 1);
+});
+
+test('typing retains the complete estimate during debounce and pending requests', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const input = shallowRef({ sessionId: 'one', scopeType: 'book', bookPath: '/test.pdf',
+    text: 'hello', imageCount: 0, documentId: 'pdf', tools: true, vision: false,
+    reader: { totalPages: 2, readInitialPdfPage: async () => ({ sources: [] }) } });
+  const resolvers = [];
+  const scope = effectScope();
+  const preview = scope.run(() => useContextPreview(() => input.value, () =>
+    new Promise(resolve => resolvers.push(resolve))));
+  t.mock.timers.tick(200);
+  await flush();
+  resolvers[0]({ inputTokens: 1500, willCompact: false });
+  await flush();
+  input.value = { ...input.value, text: 'hello中文' };
+  await nextTick();
+  assert.equal(preview.value.inputTokens, 1503);
+  t.mock.timers.tick(200);
+  await flush();
+  assert.equal(preview.value.inputTokens, 1503);
+  input.value = { ...input.value, text: 'hello中文ab' };
+  await nextTick();
+  assert.equal(preview.value.inputTokens, 1504);
+  resolvers[1]({ inputTokens: 99999, willCompact: true });
+  await flush();
+  assert.equal(preview.value.inputTokens, 1504);
+  t.mock.timers.tick(200);
+  await flush();
+  resolvers[2]({ inputTokens: 1504, willCompact: false });
+  await flush();
+  input.value = { ...input.value, text: 'hello' };
+  await nextTick();
+  assert.equal(preview.value.inputTokens, 1500);
+  scope.stop();
+});
+
+test('complete estimates are invalidated when PDF context or session changes', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const input = shallowRef({ sessionId: 'one', scopeType: 'book', bookPath: '/test.pdf',
+    text: 'hello', imageCount: 0, documentId: 'pdf', tools: true, vision: false,
+    reader: { totalPages: 2, readInitialPdfPage: async () => ({ sources: [] }) } });
+  const scope = effectScope();
+  const preview = scope.run(() => useContextPreview(() => input.value,
+    async () => ({ inputTokens: 1500, willCompact: true })));
+  for (const update of [{ tools: false }, { tools: true }, { vision: true },
+    { documentId: 'other' }, { sessionId: 'two' }, { imageCount: 1 }, { anchor: {} }]) {
+    t.mock.timers.tick(200);
+    await flush();
+    assert.equal(preview.value.inputTokens, 1500);
+    input.value = { ...input.value, ...update };
+    await nextTick();
+    assert.equal(preview.value, null);
+  }
+  scope.stop();
+});
+
+test('typing from an empty draft increases the estimate and clearing restores it', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const input = shallowRef({ sessionId: 'one', scopeType: 'library', text: '', imageCount: 0 });
+  const scope = effectScope();
+  const preview = scope.run(() => useContextPreview(() => input.value,
+    async () => ({ inputTokens: 1554, willCompact: false })));
+  t.mock.timers.tick(200);
+  await flush();
+  for (const [text, expected] of [['你', 1556], ['你好', 1557], ['你好啊', 1559], ['', 1554], ['  ', 1554]]) {
+    input.value = { ...input.value, text };
+    await nextTick();
+    assert.equal(preview.value.inputTokens, expected);
+  }
+  scope.stop();
+});
+
+test('image-only drafts still account for the default image question', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const input = shallowRef({ sessionId: 'one', scopeType: 'library', text: '', imageCount: 1 });
+  const scope = effectScope();
+  const preview = scope.run(() => useContextPreview(() => input.value,
+    async () => ({ inputTokens: 3000, willCompact: false })));
+  t.mock.timers.tick(200);
+  await flush();
+  input.value = { ...input.value, text: '请解释图片' };
+  await nextTick();
+  assert.equal(preview.value.inputTokens, 3000);
+  input.value = { ...input.value, text: '' };
+  await nextTick();
+  assert.equal(preview.value.inputTokens, 3000);
+  scope.stop();
+});

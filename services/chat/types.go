@@ -51,10 +51,13 @@ type ChatSessionSummary struct {
 //   - 向前端返回完整对话历史供 UI 渲染
 //   - 独立于 LLM 状态存储（应用层维护的消息列表）
 type ChatMessageRecord struct {
-	Role        string   `json:"role"`                  // "user" 或 "assistant"
-	Content     string   `json:"content"`               // 消息内容（文本）
-	Attachments []string `json:"attachments,omitempty"` // 附件列表（图片路径或 base64）
-	CreatedAt   string   `json:"created_at"`            // RFC3339 时间戳
+	ModelUsage  []ModelRequestUsage `json:"modelUsage,omitempty"`
+	PDFAnchor   *PDFAnchor          `json:"pdfAnchor,omitempty"`
+	PDFSources  []PDFSource         `json:"pdfSources,omitempty"`
+	Role        string              `json:"role"`                  // "user" 或 "assistant"
+	Content     string              `json:"content"`               // 消息内容（文本）
+	Attachments []string            `json:"attachments,omitempty"` // 附件列表（图片路径或 base64）
+	CreatedAt   string              `json:"created_at"`            // RFC3339 时间戳
 }
 
 // ChatSessionDetail 完整会话详情（前端查看会话时返回）
@@ -64,6 +67,7 @@ type ChatMessageRecord struct {
 //   - Messages: UI 显示的消息列表
 //   - LLMState: TracedConversation.ExportJSON() 序列化后的状态
 type ChatSessionDetail struct {
+	Context  SessionContext      `json:"context"`
 	Summary  ChatSessionSummary  `json:"summary"`        // 会话元数据
 	Messages []ChatMessageRecord `json:"messages"`       // UI 显示的消息列表
 	LLMState string              `json:"llm_state_json"` // TracedConversation 状态
@@ -90,6 +94,7 @@ type chatScopeMeta struct {
 //   - LLM 状态（用于恢复对话上下文）
 //   - UI 消息列表（用于前端渲染）
 type storedChatSession struct {
+	ContextBudget      int                 `json:"context_budget,omitempty"`
 	SchemaVersion      int                 `json:"schema_version"` // 兼容性版本号
 	SessionID          string              `json:"session_id"`
 	ScopeType          string              `json:"scope_type"`
@@ -118,4 +123,6 @@ type chatScopeIndex struct {
 type streamChunk struct {
 	Sequence int    `json:"sequence"`
 	Text     string `json:"text"`
+	Status   string `json:"status,omitempty"`
+	Reset    bool   `json:"reset,omitempty"`
 }

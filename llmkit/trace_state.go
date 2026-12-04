@@ -35,7 +35,6 @@ func RenderSystemPrompt(traceState string) string {
 - 仅将其作为“隐含背景”来决定如何回答用户
 - 用户只应看到自然、连贯的正常回答
 
-[TRACE_STATE]
 ` + traceState
 }
 

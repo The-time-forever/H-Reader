@@ -76,12 +76,22 @@
       />
     
       <!-- 消息输入区域：包含附件预览、输入框和操作按钮 -->
+      <ChatContextStatus
+        v-if="currentContext"
+        :settings="currentContext"
+        :estimated="contextEstimate"
+        :may-compact="mayCompactContext"
+        :input-too-large="inputTooLarge"
+        :usage="lastModelUsage"
+        :busy="sending || changingContextBudget"
+        @change-budget="updateContextBudget"
+      />
       <InputArea
         ref="inputAreaRef"
         :draft="draft"
         @update:draft="draft = $event"
         :attachments="attachments"
-        :sending="sending"
+        :sending="sending || changingContextBudget"
         :error-message="errorMessage"
         :clear-error-on-input="clearErrorOnInput"
         :handle-paste="handlePaste"
@@ -89,7 +99,17 @@
         :handle-file-input="handleFileInput"
         :update-attachment-quality="updateAttachmentQuality"
         @send-message="sendMessage"
-      />
+      >
+        <template #options>
+          <div v-if="scopeType === 'book' && readerRef" class="pdf-chat-options">
+            <button v-if="pdfDraftAnchor" type="button" @click="pdfDraftAnchor = null">
+              PDF 第 {{ pdfDraftAnchor.regions[0].page }} 页 · 移除
+            </button>
+            <label><input v-model="pdfToolsEnabled" type="checkbox"> 允许 AI 查阅 PDF</label>
+            <label v-if="pdfToolsEnabled"><input v-model="pdfVisionEnabled" type="checkbox"> 允许读取截图</label>
+          </div>
+        </template>
+      </InputArea>
     </div>
   </div>
 </template>
@@ -114,6 +134,8 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { ChatService } from '../../../bindings/hreader/services/chat';
 import { useChatInput, useChatStream, useSession, useTools, useScrollBottom, useMessageActions } from './composables';
 import { SessionList, MessageDisplay, InputArea } from './components';
+import ChatContextStatus from './components/ChatContextStatus.vue';
+import { useContextPreview } from './composables/useContextPreview.js';
 
 // ========================================
 // Props 定义
@@ -274,6 +296,7 @@ const {
 const { 
   sessions, 
   activeSessionId, 
+  sessionContext,
   messages, 
   loadingSessions, 
   loadingMessages, 
@@ -313,15 +336,71 @@ const handleEditMessage = (content) => {
 };
 
 /** 流式响应管理：处理后端推送的实时消息更新 */
+const pdfDraftAnchor = ref(null);
+const pdfToolsEnabled = ref(true);
+const pdfVisionEnabled = ref(false);
+watch([scopeKey, activeSessionId], () => { pdfDraftAnchor.value = null; }, { flush: 'sync' });
+
 const { 
   streamSessionId,
   streamAssistantIndex,
+  streamInputEstimate,
   resetStreamingState,
   sendMessage,
   onStreamChunk,
   onStreamDone,
   onStreamError,
-} = useChatStream(activeSessionId, sending, messages, errorMessage, loadSessionKeepingScroll, refreshSessions, scrollToBottom, createSession, props, draft, attachments);
+} = useChatStream(activeSessionId, sending, messages, errorMessage, loadSessionKeepingScroll, refreshSessions, scrollToBottom, createSession, props, draft, attachments, pdfDraftAnchor, pdfToolsEnabled, pdfVisionEnabled);
+
+
+const changingContextBudget = ref(false);
+const currentContext = computed(() => (
+  sessionContext.value?.sessionId === activeSessionId.value ? sessionContext.value : null
+));
+const lastModelUsage = computed(() => {
+  const pending = streamSessionId.value === activeSessionId.value ? streamAssistantIndex.value : -1;
+  return messages.value.findLast((message, index) => (
+    index !== pending && message.role === 'assistant'
+  ))?.modelUsage || [];
+});
+
+const contextPreview = useContextPreview(() => ({
+  scopeType: props.scopeType, bookPath: scopeBookPath.value,
+  sessionId: activeSessionId.value, text: draft.value,
+  imageCount: attachments.value.length, anchor: pdfDraftAnchor.value,
+  reader: props.readerRef, documentId: props.readerRef?.getPdfDocumentId?.(),
+  tools: props.scopeType === 'book' && !!props.readerRef && pdfToolsEnabled.value,
+  vision: pdfVisionEnabled.value, sending: sending.value,
+  context: currentContext.value, messageCount: messages.value.length,
+}), (...args) => ChatService.PreviewSessionQuestion(...args));
+
+const contextEstimate = computed(() => {
+  if (streamSessionId.value === activeSessionId.value && streamInputEstimate.value != null) {
+    return streamInputEstimate.value;
+  }
+  return contextPreview.value?.inputTokens ?? null;
+});
+const mayCompactContext = computed(() => !sending.value && !!(draft.value.trim() || attachments.value.length) && !!contextPreview.value?.willCompact);
+const inputTooLarge = computed(() => !sending.value && !!contextPreview.value?.inputTooLarge);
+
+async function updateContextBudget(budget) {
+  const sessionId = activeSessionId.value;
+  const scope = scopeKey.value;
+  if (!sessionId || sending.value || changingContextBudget.value) return;
+  changingContextBudget.value = true;
+  try {
+    const context = await ChatService.SetSessionContextBudget(props.scopeType, scopeBookPath.value, sessionId, budget);
+    if (scope === scopeKey.value && sessionId === activeSessionId.value) {
+      sessionContext.value = { sessionId, ...context };
+    }
+  } catch (error) {
+    if (scope === scopeKey.value && sessionId === activeSessionId.value) {
+      errorMessage.value = error?.message || String(error);
+    }
+  } finally {
+    changingContextBudget.value = false;
+  }
+}
 
 
 
@@ -376,18 +455,19 @@ watch(
 // 公开 API
 // ========================================
 
-const applyPdfSelection = async (content, { sendImmediately = false, trailingNewline = true, onSaved } = {}) => {
+const applyPdfSelection = async (content, { sendImmediately = false, trailingNewline = true, onSaved, pdfAnchor } = {}) => {
   if (sendImmediately) {
     if (sending.value) throw new Error('正在生成回复，请稍后重试。');
-    return sendMessage({ content, includeAttachments: false, onSaved });
+    return sendMessage({ content, includeAttachments: false, onSaved, pdfAnchor });
   }
 
   if (!activeSessionId.value) {
     await createSessionAndEnter();
     if (!activeSessionId.value) throw new Error(errorMessage.value || '创建会话失败，请重试。');
   }
+  if (pdfAnchor) pdfDraftAnchor.value = pdfAnchor;
   const separator = draft.value && !draft.value.endsWith('\n') ? '\n' : '';
-  draft.value += separator + content + (trailingNewline ? '\n' : '');
+  if (!pdfAnchor) draft.value += separator + content + (trailingNewline ? '\n' : '');
   await nextTick();
   inputAreaRef.value?.focusAtEnd();
 };
@@ -429,6 +509,19 @@ defineExpose({
 </script>
 
 <style scoped>
+.pdf-chat-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 10px 12px 0;
+  color: var(--text-secondary);
+  align-items: center;
+  font-size: 12px;
+}
+
+.pdf-chat-options label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.pdf-chat-options input { margin: 0; accent-color: var(--accent-color); }
+
 .chat-panel {
   height: 100%;
   min-height: 0;
@@ -521,6 +614,6 @@ defineExpose({
   display: flex;
   flex-direction: column;
   padding: 16px 18px 18px;
-  gap: 14px;
+  gap: 10px;
 }
 </style>

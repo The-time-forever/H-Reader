@@ -16,13 +16,23 @@ func (t *TracedConversation) SetContextBudget(limit, protectedRounds int) {
 	t.protected = max(1, protectedRounds)
 	if t.budget > 0 {
 		t.MaxHistory = 0
-		if t.covered == 0 {
-			t.traceHistory = nil // Legacy checkpoints use sliding-window offsets.
-			if len(t.History) > 0 && t.History[0].Role == openai.ChatMessageRoleAssistant {
-				t.History = t.History[1:]
-			}
-		}
 	}
+}
+
+// EstimatedHistoryTokens is the model input estimate before adding the next draft.
+func (t *TracedConversation) EstimatedHistoryTokens() int {
+	return t.systemPromptSize(t.trace) + t.estimateHistory(t.covered, len(t.turns))
+}
+
+func (t *TracedConversation) systemPromptSize(summary string) int {
+	conv := *t.Conversation
+	conv.setSystemSummary(RenderSystemPrompt(summary))
+	return estimateMessage(*conv.systemMessage())
+}
+
+// EstimatedToolInputTokens includes the evidence and tool definitions.
+func (t *TracedConversation) EstimatedToolInputTokens(options ToolStreamOptions) (int, error) {
+	return toolInputOverhead(t.withHistoryTool(options), false)
 }
 
 // estimateMessage uses a conservative text heuristic and a fixed image allowance.
@@ -50,59 +60,98 @@ func estimateText(text string) int {
 	return (size + 1) / 2
 }
 
-func (t *TracedConversation) sendBudgeted(ctx context.Context, send func(*Conversation) error) error {
+// ContextPreview reports estimated request contents without unused reservations.
+// Compaction eligibility still includes the same reservations as sending.
+type ContextPreview struct {
+	InputTokens   int  `json:"inputTokens"`
+	WillCompact   bool `json:"willCompact"`
+	InputTooLarge bool `json:"inputTooLarge"`
+}
+
+type contextPlan struct {
+	ContextPreview
+	end  int
+	size int
+}
+
+// PreviewInput performs no model requests and does not modify history.
+func (t *TracedConversation) PreviewInput(options *ToolStreamOptions) (ContextPreview, error) {
+	extra, reservation := 0, 0
+	if options != nil {
+		var err error
+		extra, reservation, err = toolInputCosts(t.withHistoryTool(*options))
+		if err != nil {
+			return ContextPreview{}, err
+		}
+	}
+	plan, err := t.planContext(extra + reservation)
+	plan.InputTokens = max(0, plan.InputTokens-reservation)
+	plan.InputTooLarge = err != nil
+	return plan.ContextPreview, nil
+}
+
+func (t *TracedConversation) planContext(extra int) (contextPlan, error) {
+	plan := contextPlan{}
 	if t.CurrentMsg == nil || len(t.CurrentMsg.parts) == 0 {
-		return fmt.Errorf("current message is empty")
+		return plan, fmt.Errorf("current message is empty")
 	}
-	conv := *t.Conversation
 	trace, end := t.trace, t.covered
-	inputLimit := t.budget - conv.currentRequestOptions().MaxTokens
-	fixed := estimateMessage(t.CurrentMsg.Build()) + 8
+	inputLimit := t.budget - t.currentRequestOptions().MaxTokens
+	fixed := estimateMessage(t.CurrentMsg.Build()) + 8 + extra
 	promptSize := func(summary string) int {
-		return 8 + estimateText(RenderSystemPrompt(summary))
+		return t.systemPromptSize(summary)
 	}
+	plan.InputTokens = fixed + promptSize(trace) + t.estimateHistory(end, len(t.turns))
 	if fixed+promptSize(trace) > inputLimit && fixed+promptSize(EmptyTraceState) > inputLimit {
-		return fmt.Errorf("current input exceeds the context budget; shorten the message")
+		return plan, fmt.Errorf("current input exceeds the context budget; shorten the message")
 	}
 	size := fixed + promptSize(trace)
-	for _, message := range t.History[end:] {
-		size += estimateMessage(message)
-	}
+	size += t.estimateHistory(end, len(t.turns))
+	plan.InputTokens = size
 	if size > inputLimit {
 		start := end
 		// Leave headroom for several subsequent turns and for summary growth.
 		target := inputLimit * 3 / 4
 		for _, keep := range []int{t.protected, 1, 0} {
-			for end < len(t.History)-2*keep && size > target {
-				if t.History[end].Role != openai.ChatMessageRoleUser ||
-					end+1 >= len(t.History) || t.History[end+1].Role != openai.ChatMessageRoleAssistant {
-					break
-				}
-				size -= estimateMessage(t.History[end]) + estimateMessage(t.History[end+1])
-				end += 2
+			for end < len(t.turns)-keep && size > target {
+				size -= t.estimateHistory(end, end+1)
+				end++
 			}
 			if size <= inputLimit {
 				break
 			}
 		}
 		if end == start {
-			return fmt.Errorf("conversation exceeds the context budget; shorten the message")
+			return plan, fmt.Errorf("conversation exceeds the context budget; shorten the message")
 		}
-		var err error
-		trace, err = t.summarizeHistory(ctx, trace, t.History[start:end])
+
+	}
+	plan.end, plan.size = end, size
+	plan.WillCompact = end > t.covered
+	return plan, nil
+}
+
+func (t *TracedConversation) sendBudgeted(ctx context.Context, extra int, send func(*Conversation) error) error {
+	plan, err := t.planContext(extra)
+	if err != nil {
+		return err
+	}
+	trace := t.trace
+	if plan.WillCompact {
+		trace, err = t.summarizeHistory(ctx, trace, t.expandHistory(t.covered, plan.end))
 		if err != nil {
 			return err
 		}
-		if size-promptSize(t.trace)+promptSize(trace) > inputLimit {
+		if plan.size-t.systemPromptSize(t.trace)+t.systemPromptSize(trace) > t.budget-t.currentRequestOptions().MaxTokens {
 			return fmt.Errorf("compacted conversation exceeds the context budget; shorten the message")
 		}
 	}
-
-	conv.SetSystemPrompt(RenderSystemPrompt(trace))
-	if err := t.Conversation.sendWithHistory(conv, end, send); err != nil {
+	conv := *t.Conversation
+	conv.setSystemSummary(RenderSystemPrompt(trace))
+	if err := t.Conversation.sendWithHistory(conv, plan.end, send); err != nil {
 		return err
 	}
-	t.saveCompaction(end, trace)
+	t.saveCompaction(plan.end, trace)
 	return nil
 }
 
@@ -115,9 +164,12 @@ func (t *TracedConversation) summarizeHistory(ctx context.Context, old string, m
 			{Role: openai.ChatMessageRoleUser, Content: "Previous notes:\n" + old + "\nEarlier turns:\n" + recentMessagesText(messages, len(messages))},
 		},
 	}
-	response, err := t.client.client.CreateChatCompletion(ctx, request)
+	response, err := t.client.client.CreateChatCompletion(context.WithValue(ctx, summaryRequestKey{}, true), request)
 	if err != nil {
 		return "", fmt.Errorf("compact conversation: %w", err)
+	}
+	if observer := requestObserver(ctx); observer.OnUsage != nil {
+		observer.OnUsage(&response.Usage)
 	}
 	if len(response.Choices) == 0 || strings.TrimSpace(response.Choices[0].Message.Content) == "" {
 		return "", fmt.Errorf("compact conversation: empty summary")
@@ -131,18 +183,11 @@ func (t *TracedConversation) CompactHistory(ctx context.Context) (bool, error) {
 	if t.budget <= 0 {
 		return false, errors.New("manual compaction requires budget-based compaction mode")
 	}
-	end := t.covered
-	for remaining := (len(t.History) - end) / 2; remaining > t.protected; remaining-- {
-		if t.History[end].Role != openai.ChatMessageRoleUser ||
-			t.History[end+1].Role != openai.ChatMessageRoleAssistant {
-			break
-		}
-		end += 2
-	}
+	end := max(t.covered, len(t.turns)-t.protected)
 	if end == t.covered {
 		return false, nil
 	}
-	trace, err := t.summarizeHistory(ctx, t.trace, t.History[t.covered:end])
+	trace, err := t.summarizeHistory(ctx, t.trace, t.expandHistory(t.covered, end))
 	if err != nil {
 		return false, err
 	}
@@ -153,7 +198,7 @@ func (t *TracedConversation) CompactHistory(ctx context.Context) (bool, error) {
 func (t *TracedConversation) saveCompaction(end int, trace string) {
 	if end != t.covered {
 		t.covered, t.trace = end, trace
-		t.SetSystemPrompt(RenderSystemPrompt(trace))
+		t.setSystemSummary(RenderSystemPrompt(trace))
 		t.addTraceSnapshot(end, trace)
 	}
 }

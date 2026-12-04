@@ -1,5 +1,4 @@
 import { ref, onMounted } from 'vue';
-import { BookService } from '../../../../bindings/hreader/services/book';
 
 /**
  * useLibrary - 图书库管理 Composable
@@ -9,7 +8,7 @@ import { BookService } from '../../../../bindings/hreader/services/book';
  * - 选择扫描目录
  * - 加载和刷新图书列表
  */
-export function useLibrary() {
+export function useLibrary(bookService) {
     const books = ref([]);        // 图书列表
     const loading = ref(false);   // 加载状态
     const scanDir = ref("");      // 当前扫描目录
@@ -27,7 +26,7 @@ export function useLibrary() {
         zoteroLoading.value = true;
         zoteroError.value = '';
         try {
-            const result = await BookService.ReadZoteroLibrary(scanDir.value);
+            const result = await bookService.ReadZoteroLibrary(scanDir.value);
             if (request === zoteroRequest) zoteroLibrary.value = result;
         } catch (error) {
             if (request === zoteroRequest) {
@@ -49,7 +48,7 @@ export function useLibrary() {
      */
     const initLibrary = async () => {
         try {
-            scanDir.value = await BookService.GetScanDir();
+            scanDir.value = await bookService.GetScanDir();
             console.log("扫描目录:", scanDir.value);
             await loadLibrary();
         } catch (err) {
@@ -63,7 +62,7 @@ export function useLibrary() {
      */
     const chooseDir = async () => {
         try {
-            const selectedDir = await BookService.ChooseDir();
+            const selectedDir = await bookService.ChooseDir();
             if (selectedDir) {
                 scanDir.value = selectedDir;
                 console.log("选择的文件夹:", scanDir.value);
@@ -90,14 +89,16 @@ export function useLibrary() {
         zoteroLoading.value = false;
         loading.value = true;
         const root = dir || scanDir.value;
+        scanDir.value = root;
         try {
             const [result, detected] = await Promise.all([
-                BookService.ScanBooks(root),
-                root ? BookService.HasZoteroLibrary(root).catch(() => false) : false,
+                bookService.ScanBooks(root),
+                root ? bookService.HasZoteroLibrary(root).catch(() => false) : false,
             ]);
             if (request !== scanRequest) return;
             books.value = result || [];
             hasZotero.value = detected;
+            await setZoteroMode(detected);
         } catch (err) {
             if (request !== scanRequest) return;
             console.error("扫描失败", err);

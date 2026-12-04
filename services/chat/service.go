@@ -15,6 +15,8 @@ type ChatService struct {
 	inline         apiRoute
 	conversation   *llmkit.TracedConversation // Legacy non-persistent chat.
 	notes          *book.NoteService
+	pdfRequests    sync.Map
+	pdfCalls       sync.Map
 	inlineRequests sync.Map // Absolute session path -> active request.
 }
 

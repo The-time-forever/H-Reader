@@ -1,10 +1,11 @@
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { Events } from '@wailsio/runtime';
 import { createStreamChunkBuffer, newStreamRequestID } from '../../ChatPanel/composables/streamChunks.js';
 import { useChatInput } from '../../ChatPanel/composables/useChatInput';
+import { listenForPdfTools } from './pdfToolEvents.js';
 import { ChatService } from '../../../../bindings/hreader/services/chat';
 
-export function useInlineAsk(bookPath) {
+export function useInlineAsk(bookPath, getPdfEvidence) {
   const active = ref(null);
   const markers = ref([]);
   const loadError = ref('');
@@ -12,8 +13,16 @@ export function useInlineAsk(bookPath) {
   const deletedIds = new Set();
   let bookVersion = 0;
   let nextViewKey = 0;
+  const pendingTools = new Set();
+
+  function cancelPendingTools() {
+    for (const cancel of pendingTools) cancel();
+  }
+
+  onBeforeUnmount(cancelPendingTools);
 
   watch(bookPath, async (path) => {
+    cancelPendingTools();
     const version = ++bookVersion;
     active.value = null;
     markers.value = [];
@@ -62,7 +71,7 @@ export function useInlineAsk(bookPath) {
 
     return reactive({
       key: ++nextViewKey, id, anchor, messages: [], question: '', error: '',
-      path: bookPath.value, version: bookVersion,
+      path: bookPath.value, version: bookVersion, pdfTools: false, pdfVision: false,
       loading: false, loaded: !id, sending,
       attachments, addAttachmentFromDataUrl, pasteImage, removeAttachment, pasteFeedback, processingPaste, pending: null,
     });
@@ -114,6 +123,7 @@ export function useInlineAsk(bookPath) {
     view.error = '';
     view.pasteFeedback = '';
     let unsubscribe;
+    let cleanupTools;
 
     try {
       if (!view.id) {
@@ -135,13 +145,44 @@ export function useInlineAsk(bookPath) {
         const text = acceptChunk(event.data);
         if (text) view.pending.answer.content += text;
       });
-      const updated = await ChatService.StreamInlineQuestion(view.path, view.id, question, images, requestID);
+      if (view.version !== bookVersion) return;
+      let updated;
+      if (view.pdfTools) {
+        const evidence = getPdfEvidence();
+        const anchor = await evidence.inlineAnchor(view.anchor, view.path);
+        if (view.version !== bookVersion) return;
+        const controller = new AbortController();
+        const stopListening = listenForPdfTools({
+          requestID, documentId: anchor.documentId, bookPath: view.path,
+          execute: evidence.executeTool, signal: controller.signal,
+        });
+        const request = ChatService.StreamInlinePdfQuestion({
+          requestId: requestID, documentId: anchor.documentId, bookPath: view.path,
+          sessionId: view.id, message: question, images, anchor, initial: [],
+          tools: true, vision: view.pdfVision,
+        });
+        cleanupTools = () => {
+          controller.abort();
+          stopListening();
+          pendingTools.delete(cancel);
+        };
+        const cancel = () => {
+          cleanupTools();
+          request.cancel();
+        };
+        pendingTools.add(cancel);
+        updated = await request;
+      } else {
+        updated = await ChatService.StreamInlineQuestion(view.path, view.id, question, images, requestID);
+      }
+      if (view.version !== bookVersion) return;
       view.messages = updated.messages;
       view.question = '';
       view.attachments = [];
     } catch (error) {
       view.error = `原地问失败：${error?.message || error}`;
     } finally {
+      cleanupTools?.();
       unsubscribe?.();
       view.pending = null;
       view.sending = false;

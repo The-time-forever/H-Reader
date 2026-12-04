@@ -31,10 +31,11 @@
 
 import { ref, watch, onBeforeUnmount } from 'vue';
 import { Events } from '@wailsio/runtime';
-import { createStreamChunkBuffer, newStreamRequestID } from './streamChunks.js';
+import { createStreamEventBuffer, newStreamRequestID } from './streamChunks.js';
 import { ChatService } from '../../../../bindings/hreader/services/chat';
+import { listenForPdfTools } from '../../Reader/composables/pdfToolEvents.js';
 
-export function useChatStream(activeSessionId, sending, messages, errorMessage, loadSession, refreshSessions, scrollToBottom, createSession, props, draft, attachments) {
+export function useChatStream(activeSessionId, sending, messages, errorMessage, loadSession, refreshSessions, scrollToBottom, createSession, props, draft, attachments, pdfDraftAnchor, pdfToolsEnabled, pdfVisionEnabled) {
   // ========================================
   // 响应式状态
   // ========================================
@@ -44,8 +45,10 @@ export function useChatStream(activeSessionId, sending, messages, errorMessage, 
   
   /** 当前流式响应的 assistant 消息索引：用于追加内容 */
   const streamAssistantIndex = ref(-1);
+  const streamInputEstimate = ref(null);
   let savedMessageActions;
   let pendingAnswer;
+  let activePdfRequest;
 
   /** 事件取消订阅函数列表：用于组件卸载时清理 */
   const eventUnsubscribers = [];
@@ -85,6 +88,7 @@ const resetStreamingState = () => {
   stopStreamEvents();
   pendingAnswer = undefined;
   streamSessionId.value = '';
+  streamInputEstimate.value = null;
   streamAssistantIndex.value = -1;
   savedMessageActions = undefined;
   sending.value = false;
@@ -112,13 +116,17 @@ const resetStreamingState = () => {
  * - API 调用可能立即失败（如 API key 未配置）
  * - 也可能在后台异步失败（通过网络事件监听器捕获）
  */
-const sendMessage = async ({ content, includeAttachments = true, onSaved } = {}) => {
+const sendMessage = async ({ content, includeAttachments = true, onSaved, pdfAnchor } = {}) => {
   if (sending.value) return;
 
   // 步骤 1: 验证输入
   let text = (content ?? draft.value).trim();
   const scopeType = props.scopeType;
   const bookPath = scopeType === 'book' ? props.bookPath : '';
+  const anchor = pdfAnchor ?? (content === undefined ? pdfDraftAnchor.value : null);
+  const reader = props.readerRef;
+  const documentId = bookPath ? reader?.getPdfDocumentId?.() : null;
+  const useTools = Boolean(documentId && pdfToolsEnabled.value);
   const outgoingAttachments = includeAttachments ? attachments.value : [];
   
   // 如果只有图片没有文字，自动添加默认提示
@@ -148,6 +156,12 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved } = {})
       throw new Error('发送前书籍已切换，请重试。');
     }
 
+    if (anchor && anchor.documentId !== documentId) throw new Error('PDF 选区已失效，请重新选择。');
+    const initial = anchor ? await reader.readInitialPdfPage(anchor, bookPath) : { sources: [] };
+    if (bookPath && (props.bookPath !== bookPath || props.readerRef !== reader)) {
+      throw new Error('发送前书籍已切换，请重试。');
+    }
+
     // 步骤 4: 乐观更新 - 创建占位消息
     const localNow = new Date().toISOString();
     
@@ -163,7 +177,7 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved } = {})
     });
     
     // 创建 assistant 占位消息
-    messages.value.push({ role: 'assistant', content: '', created_at: localNow });
+    messages.value.push({ role: 'assistant', content: '', status: '思考中', created_at: localNow });
     
     // 步骤 5: 设置流式追踪状态
     streamSessionId.value = sessionId;
@@ -174,7 +188,10 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved } = {})
     if (actions.length) savedMessageActions = { scopeType, bookPath, actions };
 
     // 步骤 6: 清理输入
-    if (content === undefined) draft.value = '';
+    if (content === undefined) {
+      draft.value = '';
+      pdfDraftAnchor.value = null;
+    }
     if (includeAttachments) attachments.value = [];
     
     // 步骤 7: 滚动到底部
@@ -182,16 +199,26 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved } = {})
 
     // 步骤 8: 调用后端流式 API - 发送压缩后的图片
     // 接口仅启动后台任务，发送状态由流式完成或错误事件清除。
+    if (bookPath && (props.bookPath !== bookPath || props.readerRef !== reader)) {
+      throw new Error('发送前书籍已切换，请重试。');
+    }
     const requestID = newStreamRequestID();
     startStreamEvents(requestID);
-    await ChatService.StreamSessionQuestion(
-      scopeType,
-      bookPath,
-      sessionId,
-      text,
-      pendingImages,
-      requestID
-    );
+    if (anchor || useTools) {
+      const controller = new AbortController();
+      activePdfRequest = { requestID, controller };
+      eventUnsubscribers.push(listenForPdfTools({
+        requestID, documentId, bookPath, execute: reader.executePdfTool, signal: controller.signal,
+      }));
+      await ChatService.StreamPdfSessionQuestion({
+        bookPath, sessionId, requestId: requestID, documentId, message: text,
+        images: pendingImages, anchor: anchor || null, initial: initial.sources,
+        pageCount: Number(reader.totalPages) || 0,
+        tools: useTools, vision: useTools && pdfVisionEnabled.value,
+      });
+    } else {
+      await ChatService.StreamSessionQuestion(scopeType, bookPath, sessionId, text, pendingImages, requestID);
+    }
   } catch (err) {
     // 错误处理：回滚占位消息
     console.error('sendMessage catch error:', err);
@@ -225,10 +252,16 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved } = {})
  */
 const onStreamChunk = async (event) => {
   if (!pendingAnswer || !acceptChunk) return;
-  const chunk = acceptChunk(event?.data);
-  if (!chunk) return;
-
-  pendingAnswer.content += chunk;
+  const events = acceptChunk(event?.data);
+  if (!events.length) return;
+  for (const chunk of events) {
+    if (chunk.reset) pendingAnswer.content = '';
+    if (chunk.status) pendingAnswer.status = chunk.status;
+    if (chunk.text) {
+      pendingAnswer.content += chunk.text;
+      pendingAnswer.status = '';
+    }
+  }
   if (activeSessionId.value === streamSessionId.value) await scrollToBottom();
 };
 
@@ -249,7 +282,10 @@ const onStreamDone = async (event) => {
   stopStreamEvents();
 
   const full = event?.data;
-  if (pendingAnswer && typeof full === 'string') pendingAnswer.content = full;
+  if (pendingAnswer && typeof full === 'string') {
+    pendingAnswer.content = full;
+    pendingAnswer.status = '';
+  }
 
   const doneSessionId = streamSessionId.value;
   const saved = savedMessageActions;
@@ -307,8 +343,10 @@ const onStreamError = async (event) => {
     index < messages.value.length &&
     messages.value[index] === pendingAnswer
   ) {
-    if (!messages.value[index].content) {
+    if (activePdfRequest || !messages.value[index].content || msg.includes('无法处理的工具指令')) {
       messages.value.splice(index, 1);
+    } else {
+      messages.value[index].status = '';
     }
   }
 
@@ -339,18 +377,30 @@ watch(
 
 
 function startStreamEvents(requestID) {
-  acceptChunk = createStreamChunkBuffer();
+  acceptChunk = createStreamEventBuffer();
   eventUnsubscribers.push(
     Events.On(`chat_chunk:${requestID}`, onStreamChunk),
+    Events.On(`chat_context:${requestID}`, ({ data }) => {
+      if (Number.isFinite(data)) streamInputEstimate.value = data;
+    }),
     Events.On(`chat_done:${requestID}`, onStreamDone),
     Events.On(`chat_stream_error:${requestID}`, onStreamError),
   );
 }
 
 function stopStreamEvents() {
+  if (activePdfRequest) {
+    activePdfRequest.controller.abort();
+    void ChatService.CancelPdfQuestion(activePdfRequest.requestID).catch(console.error);
+    activePdfRequest = undefined;
+  }
   acceptChunk = undefined;
   for (const unsubscribe of eventUnsubscribers.splice(0)) unsubscribe();
 }
+
+watch(() => [props.bookPath, props.scopeType, props.readerRef], () => {
+  if (activePdfRequest) resetStreamingState();
+}, { flush: 'sync' });
 
 onBeforeUnmount(stopStreamEvents);
 
@@ -358,6 +408,7 @@ onBeforeUnmount(stopStreamEvents);
 return {
   streamSessionId,
   streamAssistantIndex,
+  streamInputEstimate,
   resetStreamingState,
   sendMessage,
   onStreamChunk,

@@ -243,6 +243,27 @@ export class ChatMessageRecord {
      * @param {Partial<ChatMessageRecord>} [$$source = {}] - The source object to create the ChatMessageRecord.
      */
     constructor($$source = {}) {
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {ModelRequestUsage[] | undefined}
+             */
+            this["modelUsage"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {PDFAnchor | null | undefined}
+             */
+            this["pdfAnchor"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {PDFSource[] | undefined}
+             */
+            this["pdfSources"] = undefined;
+        }
         if (!("role" in $$source)) {
             /**
              * "user" 或 "assistant"
@@ -285,10 +306,22 @@ export class ChatMessageRecord {
      * @returns {ChatMessageRecord}
      */
     static createFrom($$source = {}) {
-        const $$createField2_0 = $$createType0;
+        const $$createField0_0 = $$createType6;
+        const $$createField1_0 = $$createType8;
+        const $$createField2_0 = $$createType10;
+        const $$createField5_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("modelUsage" in $$parsedSource) {
+            $$parsedSource["modelUsage"] = $$createField0_0($$parsedSource["modelUsage"]);
+        }
+        if ("pdfAnchor" in $$parsedSource) {
+            $$parsedSource["pdfAnchor"] = $$createField1_0($$parsedSource["pdfAnchor"]);
+        }
+        if ("pdfSources" in $$parsedSource) {
+            $$parsedSource["pdfSources"] = $$createField2_0($$parsedSource["pdfSources"]);
+        }
         if ("attachments" in $$parsedSource) {
-            $$parsedSource["attachments"] = $$createField2_0($$parsedSource["attachments"]);
+            $$parsedSource["attachments"] = $$createField5_0($$parsedSource["attachments"]);
         }
         return new ChatMessageRecord(/** @type {Partial<ChatMessageRecord>} */($$parsedSource));
     }
@@ -308,6 +341,13 @@ export class ChatSessionDetail {
      * @param {Partial<ChatSessionDetail>} [$$source = {}] - The source object to create the ChatSessionDetail.
      */
     constructor($$source = {}) {
+        if (!("context" in $$source)) {
+            /**
+             * @member
+             * @type {SessionContext}
+             */
+            this["context"] = (new SessionContext());
+        }
         if (!("summary" in $$source)) {
             /**
              * 会话元数据
@@ -342,14 +382,18 @@ export class ChatSessionDetail {
      * @returns {ChatSessionDetail}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType5;
-        const $$createField1_0 = $$createType7;
+        const $$createField0_0 = $$createType11;
+        const $$createField1_0 = $$createType12;
+        const $$createField2_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("context" in $$parsedSource) {
+            $$parsedSource["context"] = $$createField0_0($$parsedSource["context"]);
+        }
         if ("summary" in $$parsedSource) {
-            $$parsedSource["summary"] = $$createField0_0($$parsedSource["summary"]);
+            $$parsedSource["summary"] = $$createField1_0($$parsedSource["summary"]);
         }
         if ("messages" in $$parsedSource) {
-            $$parsedSource["messages"] = $$createField1_0($$parsedSource["messages"]);
+            $$parsedSource["messages"] = $$createField2_0($$parsedSource["messages"]);
         }
         return new ChatSessionDetail(/** @type {Partial<ChatSessionDetail>} */($$parsedSource));
     }
@@ -541,8 +585,8 @@ export class InlineConversation {
      * @returns {InlineConversation}
      */
     static createFrom($$source = {}) {
-        const $$createField1_0 = $$createType8;
-        const $$createField2_0 = $$createType7;
+        const $$createField1_0 = $$createType15;
+        const $$createField2_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("anchor" in $$parsedSource) {
             $$parsedSource["anchor"] = $$createField1_0($$parsedSource["anchor"]);
@@ -603,13 +647,777 @@ export class InlineConversationMarker {
     }
 }
 
+export class ModelRequestUsage {
+    /**
+     * Creates a new ModelRequestUsage instance.
+     * @param {Partial<ModelRequestUsage>} [$$source = {}] - The source object to create the ModelRequestUsage.
+     */
+    constructor($$source = {}) {
+        if (!("inputTokens" in $$source)) {
+            /**
+             * @member
+             * @type {number | null}
+             */
+            this["inputTokens"] = null;
+        }
+        if (!("cachedTokens" in $$source)) {
+            /**
+             * @member
+             * @type {number | null}
+             */
+            this["cachedTokens"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ModelRequestUsage instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {ModelRequestUsage}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ModelRequestUsage(/** @type {Partial<ModelRequestUsage>} */($$parsedSource));
+    }
+}
+
+export class PDFAnchor {
+    /**
+     * Creates a new PDFAnchor instance.
+     * @param {Partial<PDFAnchor>} [$$source = {}] - The source object to create the PDFAnchor.
+     */
+    constructor($$source = {}) {
+        if (!("documentId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["documentId"] = "";
+        }
+        if (!("regions" in $$source)) {
+            /**
+             * @member
+             * @type {PDFRegion[]}
+             */
+            this["regions"] = [];
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["quote"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PDFAnchor instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {PDFAnchor}
+     */
+    static createFrom($$source = {}) {
+        const $$createField1_0 = $$createType17;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("regions" in $$parsedSource) {
+            $$parsedSource["regions"] = $$createField1_0($$parsedSource["regions"]);
+        }
+        return new PDFAnchor(/** @type {Partial<PDFAnchor>} */($$parsedSource));
+    }
+}
+
+export class PDFLocation {
+    /**
+     * Creates a new PDFLocation instance.
+     * @param {Partial<PDFLocation>} [$$source = {}] - The source object to create the PDFLocation.
+     */
+    constructor($$source = {}) {
+        if (!("ref" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["ref"] = "";
+        }
+        if (!("documentId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["documentId"] = "";
+        }
+        if (!("page" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["page"] = 0;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number[][] | undefined}
+             */
+            this["rects"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | null | undefined}
+             */
+            this["offset"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PDFLocation instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {PDFLocation}
+     */
+    static createFrom($$source = {}) {
+        const $$createField3_0 = $$createType18;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("rects" in $$parsedSource) {
+            $$parsedSource["rects"] = $$createField3_0($$parsedSource["rects"]);
+        }
+        return new PDFLocation(/** @type {Partial<PDFLocation>} */($$parsedSource));
+    }
+}
+
+export class PDFPageStructure {
+    /**
+     * Creates a new PDFPageStructure instance.
+     * @param {Partial<PDFPageStructure>} [$$source = {}] - The source object to create the PDFPageStructure.
+     */
+    constructor($$source = {}) {
+        if (!("page" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["page"] = 0;
+        }
+        if (!("version" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["version"] = "";
+        }
+        if (!("bounds" in $$source)) {
+            /**
+             * @member
+             * @type {number[]}
+             */
+            this["bounds"] = Array.from({ length: 4 }, () => 0);
+        }
+        if (!("blocks" in $$source)) {
+            /**
+             * @member
+             * @type {PDFSource[]}
+             */
+            this["blocks"] = [];
+        }
+        if (!("start" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["start"] = 0;
+        }
+        if (!("totalBlocks" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["totalBlocks"] = 0;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | null | undefined}
+             */
+            this["nextCursor"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["notice"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PDFPageStructure instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {PDFPageStructure}
+     */
+    static createFrom($$source = {}) {
+        const $$createField3_0 = $$createType10;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("blocks" in $$parsedSource) {
+            $$parsedSource["blocks"] = $$createField3_0($$parsedSource["blocks"]);
+        }
+        return new PDFPageStructure(/** @type {Partial<PDFPageStructure>} */($$parsedSource));
+    }
+}
+
+export class PDFQuestion {
+    /**
+     * Creates a new PDFQuestion instance.
+     * @param {Partial<PDFQuestion>} [$$source = {}] - The source object to create the PDFQuestion.
+     */
+    constructor($$source = {}) {
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | undefined}
+             */
+            this["pageCount"] = undefined;
+        }
+        if (!("bookPath" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["bookPath"] = "";
+        }
+        if (!("sessionId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["sessionId"] = "";
+        }
+        if (!("requestId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["requestId"] = "";
+        }
+        if (!("documentId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["documentId"] = "";
+        }
+        if (!("message" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["message"] = "";
+        }
+        if (!("images" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["images"] = [];
+        }
+        if (!("anchor" in $$source)) {
+            /**
+             * @member
+             * @type {PDFAnchor | null}
+             */
+            this["anchor"] = null;
+        }
+        if (!("initial" in $$source)) {
+            /**
+             * @member
+             * @type {PDFSource[]}
+             */
+            this["initial"] = [];
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {PDFPageStructure[] | undefined}
+             */
+            this["structures"] = undefined;
+        }
+        if (!("tools" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["tools"] = false;
+        }
+        if (!("vision" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["vision"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PDFQuestion instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {PDFQuestion}
+     */
+    static createFrom($$source = {}) {
+        const $$createField6_0 = $$createType0;
+        const $$createField7_0 = $$createType8;
+        const $$createField8_0 = $$createType10;
+        const $$createField9_0 = $$createType20;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("images" in $$parsedSource) {
+            $$parsedSource["images"] = $$createField6_0($$parsedSource["images"]);
+        }
+        if ("anchor" in $$parsedSource) {
+            $$parsedSource["anchor"] = $$createField7_0($$parsedSource["anchor"]);
+        }
+        if ("initial" in $$parsedSource) {
+            $$parsedSource["initial"] = $$createField8_0($$parsedSource["initial"]);
+        }
+        if ("structures" in $$parsedSource) {
+            $$parsedSource["structures"] = $$createField9_0($$parsedSource["structures"]);
+        }
+        return new PDFQuestion(/** @type {Partial<PDFQuestion>} */($$parsedSource));
+    }
+}
+
+export class PDFRegion {
+    /**
+     * Creates a new PDFRegion instance.
+     * @param {Partial<PDFRegion>} [$$source = {}] - The source object to create the PDFRegion.
+     */
+    constructor($$source = {}) {
+        if (!("page" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["page"] = 0;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number[][] | undefined}
+             */
+            this["rects"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | null | undefined}
+             */
+            this["offset"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PDFRegion instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {PDFRegion}
+     */
+    static createFrom($$source = {}) {
+        const $$createField1_0 = $$createType18;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("rects" in $$parsedSource) {
+            $$parsedSource["rects"] = $$createField1_0($$parsedSource["rects"]);
+        }
+        return new PDFRegion(/** @type {Partial<PDFRegion>} */($$parsedSource));
+    }
+}
+
+export class PDFSource {
+    /**
+     * Creates a new PDFSource instance.
+     * @param {Partial<PDFSource>} [$$source = {}] - The source object to create the PDFSource.
+     */
+    constructor($$source = {}) {
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["sourceType"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["id"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["documentId"] = undefined;
+        }
+        if (!("page" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["page"] = 0;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number[][] | undefined}
+             */
+            this["rects"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | null | undefined}
+             */
+            this["offset"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["text"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["part"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["layout"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | null | undefined}
+             */
+            this["nextOffset"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["blockId"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["label"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["region"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["kind"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number[] | null | undefined}
+             */
+            this["bounds"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["beforeBlockId"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["afterBlockId"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["ref"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {PDFLocation | null | undefined}
+             */
+            this["before"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {PDFLocation | null | undefined}
+             */
+            this["after"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["truncated"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["uncertain"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["notice"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PDFSource instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {PDFSource}
+     */
+    static createFrom($$source = {}) {
+        const $$createField4_0 = $$createType18;
+        const $$createField18_0 = $$createType22;
+        const $$createField19_0 = $$createType22;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("rects" in $$parsedSource) {
+            $$parsedSource["rects"] = $$createField4_0($$parsedSource["rects"]);
+        }
+        if ("before" in $$parsedSource) {
+            $$parsedSource["before"] = $$createField18_0($$parsedSource["before"]);
+        }
+        if ("after" in $$parsedSource) {
+            $$parsedSource["after"] = $$createField19_0($$parsedSource["after"]);
+        }
+        return new PDFSource(/** @type {Partial<PDFSource>} */($$parsedSource));
+    }
+}
+
+export class PDFToolResult {
+    /**
+     * Creates a new PDFToolResult instance.
+     * @param {Partial<PDFToolResult>} [$$source = {}] - The source object to create the PDFToolResult.
+     */
+    constructor($$source = {}) {
+        if (!("requestId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["requestId"] = "";
+        }
+        if (!("callId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["callId"] = "";
+        }
+        if (!("documentId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["documentId"] = "";
+        }
+        if (!("sources" in $$source)) {
+            /**
+             * @member
+             * @type {PDFSource[]}
+             */
+            this["sources"] = [];
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {PDFPageStructure[] | undefined}
+             */
+            this["structures"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["image"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["error"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PDFToolResult instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {PDFToolResult}
+     */
+    static createFrom($$source = {}) {
+        const $$createField3_0 = $$createType10;
+        const $$createField4_0 = $$createType20;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("sources" in $$parsedSource) {
+            $$parsedSource["sources"] = $$createField3_0($$parsedSource["sources"]);
+        }
+        if ("structures" in $$parsedSource) {
+            $$parsedSource["structures"] = $$createField4_0($$parsedSource["structures"]);
+        }
+        return new PDFToolResult(/** @type {Partial<PDFToolResult>} */($$parsedSource));
+    }
+}
+
+export class SessionContext {
+    /**
+     * Creates a new SessionContext instance.
+     * @param {Partial<SessionContext>} [$$source = {}] - The source object to create the SessionContext.
+     */
+    constructor($$source = {}) {
+        if (!("budget" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["budget"] = 0;
+        }
+        if (!("inputLimit" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["inputLimit"] = 0;
+        }
+        if (!("minInputLimit" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["minInputLimit"] = 0;
+        }
+        if (!("maxInputLimit" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["maxInputLimit"] = 0;
+        }
+        if (!("historyTokens" in $$source)) {
+            /**
+             * @member
+             * @type {number | null}
+             */
+            this["historyTokens"] = null;
+        }
+        if (!("pdfBaseTokens" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["pdfBaseTokens"] = 0;
+        }
+        if (!("pdfTokens" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["pdfTokens"] = 0;
+        }
+        if (!("pdfVisionTokens" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["pdfVisionTokens"] = 0;
+        }
+        if (!("budgets" in $$source)) {
+            /**
+             * @member
+             * @type {number[]}
+             */
+            this["budgets"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SessionContext instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {SessionContext}
+     */
+    static createFrom($$source = {}) {
+        const $$createField8_0 = $$createType23;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("budgets" in $$parsedSource) {
+            $$parsedSource["budgets"] = $$createField8_0($$parsedSource["budgets"]);
+        }
+        return new SessionContext(/** @type {Partial<SessionContext>} */($$parsedSource));
+    }
+}
+
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
 const $$createType1 = config$0.APISelection.createFrom;
 const $$createType2 = APIProfileView.createFrom;
 const $$createType3 = $Create.Array($$createType2);
 const $$createType4 = APISelections.createFrom;
-const $$createType5 = ChatSessionSummary.createFrom;
-const $$createType6 = ChatMessageRecord.createFrom;
-const $$createType7 = $Create.Array($$createType6);
-const $$createType8 = InlineAnchor.createFrom;
+const $$createType5 = ModelRequestUsage.createFrom;
+const $$createType6 = $Create.Array($$createType5);
+const $$createType7 = PDFAnchor.createFrom;
+const $$createType8 = $Create.Nullable($$createType7);
+const $$createType9 = PDFSource.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = SessionContext.createFrom;
+const $$createType12 = ChatSessionSummary.createFrom;
+const $$createType13 = ChatMessageRecord.createFrom;
+const $$createType14 = $Create.Array($$createType13);
+const $$createType15 = InlineAnchor.createFrom;
+const $$createType16 = PDFRegion.createFrom;
+const $$createType17 = $Create.Array($$createType16);
+const $$createType18 = $Create.Array($Create.Any);
+const $$createType19 = PDFPageStructure.createFrom;
+const $$createType20 = $Create.Array($$createType19);
+const $$createType21 = PDFLocation.createFrom;
+const $$createType22 = $Create.Nullable($$createType21);
+const $$createType23 = $Create.Array($Create.Any);
