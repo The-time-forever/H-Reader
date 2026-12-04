@@ -1,7 +1,6 @@
 import { ref, watch, getCurrentScope, onScopeDispose } from 'vue';
 import { buildPageReading, readPagePart, selectionPart, partBounds, PAGE_READ_LIMIT } from './pdfPageReading.js';
-import { buildTextLayout, contextFromBlocks, findBlocks, searchBlocks } from './pdfTextLayout.js';
-import { buildPageStructure, structureSlice, selectBlocks, blocksAtSelection, searchStructure } from './pdfPageStructure.js';
+import { buildPageStructure, searchStructure } from './pdfPageStructure.js';
 
 const normalRect = ([x1, y1, x2, y2]) => [
   Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2),
@@ -24,13 +23,11 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
   let highlightTimer;
   if (getCurrentScope()) onScopeDispose(resetSourceNavigation);
   const textCache = new Map();
-  const layoutCache = new Map();
   const structureCache = new Map();
   const readingCache = new Map();
   const documentId = () => pdfDoc.value?.fingerprints?.[0];
   watch(pdfDoc, () => {
     textCache.clear();
-    layoutCache.clear();
     structureCache.clear();
     readingCache.clear();
     resetSourceNavigation();
@@ -137,18 +134,6 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
     return textCache.get(page);
   }
 
-  async function pageLayout(doc, page) {
-    if (!layoutCache.has(page)) {
-      if (layoutCache.size >= 64) layoutCache.delete(layoutCache.keys().next().value);
-      const pending = pageText(doc, page).then(items => buildTextLayout(items, page));
-      layoutCache.set(page, pending);
-      pending.catch(() => {
-        if (layoutCache.get(page) === pending) layoutCache.delete(page);
-      });
-    }
-    return layoutCache.get(page);
-  }
-
   async function pageStructure(doc, page) {
     if (!Number.isInteger(page) || page < 1 || page > doc.numPages) throw new Error('页码超出范围');
     if (!structureCache.has(page)) {
@@ -203,50 +188,6 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
     return { sources };
   }
 
-  async function initialStructureEvidence(anchor, path) {
-    const doc = activeDocument(anchor.documentId, path);
-    const sources = [];
-    const structures = [];
-    for (const page of [...new Set(anchor.regions.map(region => region.page))].slice(0, 8)) {
-      const structure = await pageStructure(doc, page);
-      const selected = anchor.regions.filter(region => region.page === page)
-        .flatMap(region => blocksAtSelection(structure, region));
-      const ids = [...new Set(selected.map(block => block.blockId))];
-      if (ids.length) sources.push(...selectBlocks(structure, ids));
-      const start = Math.max(0, structure.blocks.findIndex(block => ids.includes(block.blockId)) - 3);
-      structures.push(structureSlice(structure, start, 8));
-    }
-    activeDocument(anchor.documentId, path);
-    return { sources, structures };
-  }
-
-  async function readContext(doc, regions, before, after, ensureActive) {
-    const firstPage = Math.min(...regions.map(region => region.page));
-    const lastPage = Math.max(...regions.map(region => region.page));
-    // Three neighboring pages on each side cover the maximum requested expansion.
-    const start = Math.max(1, firstPage - Math.max(1, before));
-    const end = Math.min(doc.numPages, lastPage + Math.max(1, after));
-    const blocks = [];
-    for (let page = start; page <= end; page++) {
-      ensureActive();
-      blocks.push(...await pageLayout(doc, page));
-    }
-    ensureActive();
-    // Match each page separately so a whitespace anchor cannot select another page.
-    const indices = regions.flatMap(region => {
-      const pageBlocks = blocks.filter(block => block.page === region.page);
-      return findBlocks(pageBlocks, region).map(index => blocks.indexOf(pageBlocks[index]));
-    });
-    const sources = contextFromBlocks(blocks, indices, before, after);
-    if (!sources.length) {
-      return [{ ...regions[0], text: '', uncertain: true, notice: '此位置没有可提取的文字。' }];
-    }
-    if (start > 1 || end < doc.numPages) {
-      sources[0].notice = '仅检查了锚点及请求扩展范围内的相邻页；范围外的页面尚未检查。';
-    }
-    return sources;
-  }
-
   async function inlineAnchor(anchor, path) {
     const id = documentId();
     const doc = activeDocument(id, path);
@@ -255,23 +196,6 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
     const viewport = page.getViewport({ scale: 1 });
     const [x, y] = viewport.convertToPdfPoint(anchor.x * viewport.width, anchor.y * viewport.height);
     return { documentId: id, regions: [{ page: anchor.pageNum, rects: [[x, y, x, y]] }] };
-  }
-
-  async function initialEvidence(anchor, path, contextReading = false) {
-    if (!anchor) return [];
-    const doc = activeDocument(anchor.documentId, path);
-    if (contextReading) {
-      return readContext(doc, anchor.regions.slice(0, 8), 1, 1,
-        () => activeDocument(anchor.documentId, path));
-    }
-    return Promise.all(anchor.regions.slice(0, 4).map(async region => {
-      const bounds = enclose(region.rects);
-      const [x1, y1, x2, y2] = bounds;
-      const items = await pageText(doc, region.page);
-      const text = items.filter(item => intersects(item.rect, [x1 - 32, y1 - 26, x2 + 32, y2 + 26]))
-        .map(item => item.text).join('').trim();
-      return { ...region, text: text.slice(0, 900) || anchor.quote };
-    }));
   }
 
   async function executeTool(request, path, signal) {
@@ -324,28 +248,6 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
         const source = readPagePart(reading, args.part ?? 'full', args.offset ?? 0);
         ensureActive();
         return { sources: [{ ...source, rects: source.rects.map(toPDF) }] };
-      }
-      case 'get_pdf_structure': {
-        const structure = await pageStructure(doc, args.page);
-        ensureActive();
-        return { sources: [], structures: [structureSlice(structure, args.cursor ?? 0)] };
-      }
-      case 'read_pdf_blocks': {
-        const structure = await pageStructure(doc, args.page);
-        const sources = selectBlocks(structure, args.blockIds, args.before ?? 0, args.after ?? 0);
-        ensureActive();
-        return { sources };
-      }
-      case 'read_pdf_context': {
-        const { location, before = 1, after = 1 } = args;
-        if (!location || !validPage(location.page) || !location.rects?.length ||
-            location.rects.some(rect => !Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isFinite))) {
-          throw new Error('阅读位置无效，请重新选择或搜索');
-        }
-        if (![before, after].every(value => Number.isInteger(value) && value >= 0 && value <= 3)) {
-          throw new Error('前后各可读取零到三段');
-        }
-        return { sources: await readContext(doc, [location], before, after, ensureActive) };
       }
       case 'read_pdf_pages': {
         const { start, end } = args;
@@ -440,7 +342,7 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
   }
 
   return {
-    documentId, captureLocation, initialEvidence, initialPageEvidence, initialStructureEvidence, executeTool, showSource, inlineAnchor,
+    documentId, captureLocation, initialPageEvidence, executeTool, showSource, inlineAnchor,
     highlight, origin, clearSourceHighlight, returnFromSource,
   };
 }

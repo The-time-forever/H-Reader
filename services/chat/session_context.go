@@ -172,7 +172,7 @@ func (c *ChatService) PreviewSessionQuestion(scopeType, bookPath, sessionID, mes
 		pdf.BookPath = bookPath
 		pdf.contextReading = true
 		conv.SetSystemPrompt(pdfSystemPrompt(*pdf))
-		evidence, _, _ := preparePDFQuestion(*pdf, stored.Messages)
+		evidence, _, _ := preparePDFQuestion(*pdf)
 		prepared := pdfStreamOptions(*pdf, evidence)
 		options = &prepared
 	}

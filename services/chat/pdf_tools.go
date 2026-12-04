@@ -33,65 +33,45 @@ type PDFAnchor struct {
 	Quote      string      `json:"quote,omitempty"`
 }
 
-type PDFPageStructure struct {
-	Page        int         `json:"page"`
-	Version     string      `json:"version"`
-	Bounds      [4]float64  `json:"bounds"`
-	Blocks      []PDFSource `json:"blocks"`
-	Start       int         `json:"start"`
-	TotalBlocks int         `json:"totalBlocks"`
-	NextCursor  *int        `json:"nextCursor,omitempty"`
-	Notice      string      `json:"notice,omitempty"`
-}
-
 type PDFSource struct {
 	SourceType string `json:"sourceType,omitempty"`
 	ID         string `json:"id,omitempty"`
 	DocumentID string `json:"documentId,omitempty"`
 	PDFRegion
-	Text          string       `json:"text,omitempty"`
-	Part          string       `json:"part,omitempty"`
-	Layout        string       `json:"layout,omitempty"`
-	NextOffset    *int         `json:"nextOffset,omitempty"`
-	BlockID       string       `json:"blockId,omitempty"`
-	Label         string       `json:"label,omitempty"`
-	Region        string       `json:"region,omitempty"`
-	Kind          string       `json:"kind,omitempty"`
-	Bounds        *[4]float64  `json:"bounds,omitempty"`
-	BeforeBlockID string       `json:"beforeBlockId,omitempty"`
-	AfterBlockID  string       `json:"afterBlockId,omitempty"`
-	Ref           string       `json:"ref,omitempty"`
-	Before        *PDFLocation `json:"before,omitempty"`
-	After         *PDFLocation `json:"after,omitempty"`
-	Truncated     bool         `json:"truncated,omitempty"`
-	Uncertain     bool         `json:"uncertain,omitempty"`
-	Notice        string       `json:"notice,omitempty"`
+	Text       string       `json:"text,omitempty"`
+	Part       string       `json:"part,omitempty"`
+	Layout     string       `json:"layout,omitempty"`
+	NextOffset *int         `json:"nextOffset,omitempty"`
+	Ref        string       `json:"ref,omitempty"`
+	Before     *PDFLocation `json:"before,omitempty"`
+	After      *PDFLocation `json:"after,omitempty"`
+	Truncated  bool         `json:"truncated,omitempty"`
+	Uncertain  bool         `json:"uncertain,omitempty"`
+	Notice     string       `json:"notice,omitempty"`
 }
 
 type PDFQuestion struct {
-	PageCount      int                `json:"pageCount,omitempty"`
-	BookPath       string             `json:"bookPath"`
-	SessionID      string             `json:"sessionId"`
-	RequestID      string             `json:"requestId"`
-	DocumentID     string             `json:"documentId"`
-	Message        string             `json:"message"`
-	Images         []string           `json:"images"`
-	Anchor         *PDFAnchor         `json:"anchor"`
-	Initial        []PDFSource        `json:"initial"`
-	Structures     []PDFPageStructure `json:"structures,omitempty"`
-	Tools          bool               `json:"tools"`
-	Vision         bool               `json:"vision"`
+	PageCount      int         `json:"pageCount,omitempty"`
+	BookPath       string      `json:"bookPath"`
+	SessionID      string      `json:"sessionId"`
+	RequestID      string      `json:"requestId"`
+	DocumentID     string      `json:"documentId"`
+	Message        string      `json:"message"`
+	Images         []string    `json:"images"`
+	Anchor         *PDFAnchor  `json:"anchor"`
+	Initial        []PDFSource `json:"initial"`
+	Tools          bool        `json:"tools"`
+	Vision         bool        `json:"vision"`
 	contextReading bool
 }
 
 type PDFToolResult struct {
-	RequestID  string             `json:"requestId"`
-	CallID     string             `json:"callId"`
-	DocumentID string             `json:"documentId"`
-	Sources    []PDFSource        `json:"sources"`
-	Structures []PDFPageStructure `json:"structures,omitempty"`
-	Image      string             `json:"image,omitempty"`
-	Error      string             `json:"error,omitempty"`
+	RequestID  string      `json:"requestId"`
+	CallID     string      `json:"callId"`
+	DocumentID string      `json:"documentId"`
+	Sources    []PDFSource `json:"sources"`
+	Image      string      `json:"image,omitempty"`
+	Error      string      `json:"error,omitempty"`
 }
 
 type pdfPendingCall struct {
@@ -114,9 +94,6 @@ func newPDFRegistry() llmkit.ToolRegistry {
 		{"read_pdf_page", "Read one PDF page or half. Defaults to full. Left/right are recommended for side-by-side columns; top/bottom for single-column pages. Results report detected layout and nextOffset when incomplete. Continue with the same page/part and that offset. Reading text is usually sufficient; request screenshots for visual content.", `"page":{"type":"integer","minimum":1},"part":{"type":"string","enum":["full","left","right","top","bottom"]},"offset":{"type":"integer","minimum":0}`, `"page"`},
 		{"read_pdf_pages", "Read up to three consecutive pages in the current PDF", `"start":{"type":"integer"},"end":{"type":"integer"}`, `"start","end"`},
 		{"read_pdf_region", "Read text in a PDF-space rectangle [x1,y1,x2,y2]", `"page":{"type":"integer"},"rect":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4}`, `"page","rect"`},
-		{"get_pdf_structure", "List blocks and their positions in a PDF page. Previews are incomplete. Use nextCursor to see remaining blocks; use read_pdf_blocks for original text. Block IDs are scoped to the current document and page.", `"page":{"type":"integer","minimum":1},"cursor":{"type":"integer","minimum":0}`, `"page"`},
-		{"read_pdf_blocks", "Read original text from supplied blockIds on a page. Optional before/after expand within the same region and kind only. Uncertain blocks do not auto-expand. Keep line breaks; do not treat previews as full text. Never invent block IDs.", `"page":{"type":"integer","minimum":1},"blockIds":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":8},"before":{"type":"integer","minimum":0,"maximum":3},"after":{"type":"integer","minimum":0,"maximum":3}`, `"page","blockIds"`},
-		{"read_pdf_context", "Read the paragraph at a supplied ref and nearby paragraphs. Use refs from the selection, search results, earlier tool results, or beforeRef/afterRef to continue reading. before and after default to 1. Text may be split into resumable fragments. Never invent refs.", `"ref":{"type":"string"},"before":{"type":"integer","minimum":0,"maximum":3},"after":{"type":"integer","minimum":0,"maximum":3}`, `"ref"`},
 		{"render_pdf_region", "View an image of a PDF-space rectangle [x1,y1,x2,y2], or the whole page if rect is omitted", `"page":{"type":"integer"},"rect":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4}`, `"page"`},
 	}
 	for _, definition := range definitions {
@@ -276,12 +253,6 @@ func pdfToolStatus(progress llmkit.ToolStreamProgress) string {
 			}
 		case "read_pdf_page":
 			return fmt.Sprintf("正在读取第 %d 页%s", args.Page, pdfPartLabel(args.Part))
-		case "get_pdf_structure":
-			return fmt.Sprintf("正在查看第 %d 页结构", args.Page)
-		case "read_pdf_blocks":
-			return fmt.Sprintf("正在读取第 %d 页文字块", args.Page)
-		case "read_pdf_context":
-			return "正在读取段落上下文"
 		case "render_pdf_region":
 			if args.Page > 0 {
 				return fmt.Sprintf("正在截取第 %d 页%s", args.Page, pdfPartLabel(args.Part))
@@ -320,9 +291,9 @@ func appendPDFSources(request PDFQuestion, locations *pdfLocations, sources *[]P
 	return evidence.String()
 }
 
-func preparePDFQuestion(request PDFQuestion, previous ...[]ChatMessageRecord) (string, []PDFSource, *pdfLocations) {
+func preparePDFQuestion(request PDFQuestion) (string, []PDFSource, *pdfLocations) {
 	var sources []PDFSource
-	locations := newPDFLocations(request.DocumentID, previous...)
+	locations := newPDFLocations(request.DocumentID)
 	initialLimit := 3000
 	if request.contextReading {
 		initialLimit = 6000
@@ -346,22 +317,15 @@ func preparePDFQuestion(request PDFQuestion, previous ...[]ChatMessageRecord) (s
 	return evidence, sources, locations
 }
 
-func (c *ChatService) sendPDFQuestion(ctx context.Context, conv pdfToolConversation, request PDFQuestion, callback llmkit.StreamCallback, progress func(llmkit.ToolStreamProgress), previous ...[]ChatMessageRecord) ([]PDFSource, error) {
+func (c *ChatService) sendPDFQuestion(ctx context.Context, conv pdfToolConversation, request PDFQuestion, callback llmkit.StreamCallback, progress func(llmkit.ToolStreamProgress)) ([]PDFSource, error) {
 	if request.contextReading {
 		conv.SetSystemPrompt(pdfSystemPrompt(request))
 	}
-	evidence, sources, locations := preparePDFQuestion(request, previous...)
+	evidence, sources, locations := preparePDFQuestion(request)
 	nextCall := 0
 	ctx = context.WithValue(ctx, pdfToolTurnKey{}, pdfToolTurn{execute: func(ctx context.Context, name string, args json.RawMessage) (llmkit.ToolResult, error) {
 		if len(args) > 2048 {
 			return llmkit.ToolResult{}, fmt.Errorf("PDF tool arguments are too large")
-		}
-		if name == "read_pdf_context" {
-			var err error
-			args, err = locations.contextArguments(args)
-			if err != nil {
-				return llmkit.ToolResult{}, err
-			}
 		}
 		nextCall++
 		callID := strconv.Itoa(nextCall)

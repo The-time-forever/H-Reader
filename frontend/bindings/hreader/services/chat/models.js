@@ -788,87 +788,6 @@ export class PDFLocation {
     }
 }
 
-export class PDFPageStructure {
-    /**
-     * Creates a new PDFPageStructure instance.
-     * @param {Partial<PDFPageStructure>} [$$source = {}] - The source object to create the PDFPageStructure.
-     */
-    constructor($$source = {}) {
-        if (!("page" in $$source)) {
-            /**
-             * @member
-             * @type {number}
-             */
-            this["page"] = 0;
-        }
-        if (!("version" in $$source)) {
-            /**
-             * @member
-             * @type {string}
-             */
-            this["version"] = "";
-        }
-        if (!("bounds" in $$source)) {
-            /**
-             * @member
-             * @type {number[]}
-             */
-            this["bounds"] = Array.from({ length: 4 }, () => 0);
-        }
-        if (!("blocks" in $$source)) {
-            /**
-             * @member
-             * @type {PDFSource[]}
-             */
-            this["blocks"] = [];
-        }
-        if (!("start" in $$source)) {
-            /**
-             * @member
-             * @type {number}
-             */
-            this["start"] = 0;
-        }
-        if (!("totalBlocks" in $$source)) {
-            /**
-             * @member
-             * @type {number}
-             */
-            this["totalBlocks"] = 0;
-        }
-        if (/** @type {any} */(false)) {
-            /**
-             * @member
-             * @type {number | null | undefined}
-             */
-            this["nextCursor"] = undefined;
-        }
-        if (/** @type {any} */(false)) {
-            /**
-             * @member
-             * @type {string | undefined}
-             */
-            this["notice"] = undefined;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new PDFPageStructure instance from a string or object.
-     * @param {any} [$$source = {}]
-     * @returns {PDFPageStructure}
-     */
-    static createFrom($$source = {}) {
-        const $$createField3_0 = $$createType10;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("blocks" in $$parsedSource) {
-            $$parsedSource["blocks"] = $$createField3_0($$parsedSource["blocks"]);
-        }
-        return new PDFPageStructure(/** @type {Partial<PDFPageStructure>} */($$parsedSource));
-    }
-}
-
 export class PDFQuestion {
     /**
      * Creates a new PDFQuestion instance.
@@ -938,13 +857,6 @@ export class PDFQuestion {
              */
             this["initial"] = [];
         }
-        if (/** @type {any} */(false)) {
-            /**
-             * @member
-             * @type {PDFPageStructure[] | undefined}
-             */
-            this["structures"] = undefined;
-        }
         if (!("tools" in $$source)) {
             /**
              * @member
@@ -972,7 +884,6 @@ export class PDFQuestion {
         const $$createField6_0 = $$createType0;
         const $$createField7_0 = $$createType8;
         const $$createField8_0 = $$createType10;
-        const $$createField9_0 = $$createType20;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("images" in $$parsedSource) {
             $$parsedSource["images"] = $$createField6_0($$parsedSource["images"]);
@@ -982,9 +893,6 @@ export class PDFQuestion {
         }
         if ("initial" in $$parsedSource) {
             $$parsedSource["initial"] = $$createField8_0($$parsedSource["initial"]);
-        }
-        if ("structures" in $$parsedSource) {
-            $$parsedSource["structures"] = $$createField9_0($$parsedSource["structures"]);
         }
         return new PDFQuestion(/** @type {Partial<PDFQuestion>} */($$parsedSource));
     }
@@ -1117,55 +1025,6 @@ export class PDFSource {
              * @member
              * @type {string | undefined}
              */
-            this["blockId"] = undefined;
-        }
-        if (/** @type {any} */(false)) {
-            /**
-             * @member
-             * @type {string | undefined}
-             */
-            this["label"] = undefined;
-        }
-        if (/** @type {any} */(false)) {
-            /**
-             * @member
-             * @type {string | undefined}
-             */
-            this["region"] = undefined;
-        }
-        if (/** @type {any} */(false)) {
-            /**
-             * @member
-             * @type {string | undefined}
-             */
-            this["kind"] = undefined;
-        }
-        if (/** @type {any} */(false)) {
-            /**
-             * @member
-             * @type {number[] | null | undefined}
-             */
-            this["bounds"] = undefined;
-        }
-        if (/** @type {any} */(false)) {
-            /**
-             * @member
-             * @type {string | undefined}
-             */
-            this["beforeBlockId"] = undefined;
-        }
-        if (/** @type {any} */(false)) {
-            /**
-             * @member
-             * @type {string | undefined}
-             */
-            this["afterBlockId"] = undefined;
-        }
-        if (/** @type {any} */(false)) {
-            /**
-             * @member
-             * @type {string | undefined}
-             */
             this["ref"] = undefined;
         }
         if (/** @type {any} */(false)) {
@@ -1214,17 +1073,17 @@ export class PDFSource {
      */
     static createFrom($$source = {}) {
         const $$createField4_0 = $$createType18;
-        const $$createField18_0 = $$createType22;
-        const $$createField19_0 = $$createType22;
+        const $$createField11_0 = $$createType20;
+        const $$createField12_0 = $$createType20;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rects" in $$parsedSource) {
             $$parsedSource["rects"] = $$createField4_0($$parsedSource["rects"]);
         }
         if ("before" in $$parsedSource) {
-            $$parsedSource["before"] = $$createField18_0($$parsedSource["before"]);
+            $$parsedSource["before"] = $$createField11_0($$parsedSource["before"]);
         }
         if ("after" in $$parsedSource) {
-            $$parsedSource["after"] = $$createField19_0($$parsedSource["after"]);
+            $$parsedSource["after"] = $$createField12_0($$parsedSource["after"]);
         }
         return new PDFSource(/** @type {Partial<PDFSource>} */($$parsedSource));
     }
@@ -1267,13 +1126,6 @@ export class PDFToolResult {
         if (/** @type {any} */(false)) {
             /**
              * @member
-             * @type {PDFPageStructure[] | undefined}
-             */
-            this["structures"] = undefined;
-        }
-        if (/** @type {any} */(false)) {
-            /**
-             * @member
              * @type {string | undefined}
              */
             this["image"] = undefined;
@@ -1296,13 +1148,9 @@ export class PDFToolResult {
      */
     static createFrom($$source = {}) {
         const $$createField3_0 = $$createType10;
-        const $$createField4_0 = $$createType20;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("sources" in $$parsedSource) {
             $$parsedSource["sources"] = $$createField3_0($$parsedSource["sources"]);
-        }
-        if ("structures" in $$parsedSource) {
-            $$parsedSource["structures"] = $$createField4_0($$parsedSource["structures"]);
         }
         return new PDFToolResult(/** @type {Partial<PDFToolResult>} */($$parsedSource));
     }
@@ -1387,7 +1235,7 @@ export class SessionContext {
      * @returns {SessionContext}
      */
     static createFrom($$source = {}) {
-        const $$createField8_0 = $$createType23;
+        const $$createField8_0 = $$createType21;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("budgets" in $$parsedSource) {
             $$parsedSource["budgets"] = $$createField8_0($$parsedSource["budgets"]);
@@ -1416,8 +1264,6 @@ const $$createType15 = InlineAnchor.createFrom;
 const $$createType16 = PDFRegion.createFrom;
 const $$createType17 = $Create.Array($$createType16);
 const $$createType18 = $Create.Array($Create.Any);
-const $$createType19 = PDFPageStructure.createFrom;
-const $$createType20 = $Create.Array($$createType19);
-const $$createType21 = PDFLocation.createFrom;
-const $$createType22 = $Create.Nullable($$createType21);
-const $$createType23 = $Create.Array($Create.Any);
+const $$createType19 = PDFLocation.createFrom;
+const $$createType20 = $Create.Nullable($$createType19);
+const $$createType21 = $Create.Array($Create.Any);

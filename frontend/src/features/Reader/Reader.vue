@@ -688,7 +688,6 @@ const getPageAnnotations = (pageNum) => {
 // 暴露给父组件的方法和属性
 defineExpose({
   getPdfDocumentId: pdfEvidence.documentId,
-  readInitialPdfEvidence: pdfEvidence.initialEvidence,
   readInitialPdfPage: pdfEvidence.initialPageEvidence,
   executePdfTool: pdfEvidence.executeTool,
   showPdfSource: pdfEvidence.showSource,

@@ -1,4 +1,7 @@
-import { boundsOf, findBlocks } from './pdfTextLayout.js';
+export function boundsOf(rects) {
+  return rects.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]),
+    Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
+}
 
 export const STRUCTURE_VERSION = 'blocks-v1';
 const clean = text => text.replace(/\s+/gu, ' ').trim();
@@ -134,69 +137,6 @@ export function buildPageStructure(items, page, documentId, view) {
     block.paragraph = index;
   });
   return { page, version: STRUCTURE_VERSION, bounds: pageBounds, blocks };
-}
-
-export function structureSlice(structure, cursor = 0, limit = 24) {
-  if (!Number.isInteger(cursor) || cursor < 0 || cursor > structure.blocks.length) throw new Error('页面结构起点无效');
-  return {
-    page: structure.page, version: structure.version, bounds: structure.bounds, start: cursor,
-    blocks: structure.blocks.slice(cursor, cursor + limit).map(block => ({
-      page: block.page, blockId: block.blockId, label: block.label,
-      region: block.region, kind: block.kind, bounds: block.bounds,
-      rects: block.rects, uncertain: block.uncertain,
-      text: [...block.text].slice(0, 100).join(''),
-    })),
-    totalBlocks: structure.blocks.length,
-    nextCursor: cursor + limit < structure.blocks.length ? cursor + limit : undefined,
-    notice: 'Kinds and reading order are estimates. Each block retains its own position. Use a screenshot to check ambiguous layout.',
-  };
-}
-
-export function selectBlocks(structure, blockIds, before = 0, after = 0) {
-  if (!Array.isArray(blockIds) || !blockIds.length || blockIds.length > 8 || blockIds.some(id => !structure.blocks.some(block => block.blockId === id))) {
-    throw new Error('文字块不存在或已失效，请重新查看页面结构');
-  }
-  if (![before, after].every(value => Number.isInteger(value) && value >= 0 && value <= 3)) throw new Error('前后各可读取零到三块');
-  const selected = structure.blocks.filter(block => blockIds.includes(block.blockId));
-  const requested = new Set(selected);
-  for (const block of selected) {
-    if (block.uncertain) continue;
-    const siblings = structure.blocks.filter(candidate => candidate.region === block.region && candidate.kind === block.kind && !candidate.uncertain);
-    const index = siblings.indexOf(block);
-    siblings.slice(Math.max(0, index - before), index + after + 1).forEach(candidate => requested.add(candidate));
-  }
-  // Selected blocks take priority over optional neighbors when the result is full.
-  let remaining = 3000;
-  const accepted = new Set();
-  for (const block of [...selected, ...requested]) {
-    if (accepted.has(block)) continue;
-    if ([...block.text].length > remaining || accepted.size >= 8) continue;
-    accepted.add(block);
-    remaining -= [...block.text].length;
-  }
-  if (selected.some(block => !accepted.has(block))) throw new Error('选中的文字块超过单次读取上限，请分次读取');
-  return structure.blocks.filter(block => accepted.has(block)).map(block => {
-    const siblings = structure.blocks.filter(candidate => candidate.region === block.region && candidate.kind === block.kind && !candidate.uncertain);
-    const index = siblings.indexOf(block);
-    return { ...block,
-      beforeBlockId: index > 0 ? siblings[index - 1].blockId : undefined,
-      afterBlockId: index >= 0 ? siblings[index + 1]?.blockId : undefined,
-      truncated: accepted.size < requested.size,
-      notice: block.uncertain ? 'Layout uncertain; automatic neighbor expansion was disabled. Check the page screenshot.' : undefined,
-    };
-  });
-}
-
-export function blocksAtSelection(structure, region) {
-  return findBlocks(structure.blocks, region).map(index => structure.blocks[index]);
-}
-
-export function blockScreenshotRect(structure, blockIds, padding = 20) {
-  if (!Number.isFinite(padding) || padding < 0 || padding > 100) throw new Error('截图边距必须在 0 到 100 之间');
-  const blocks = selectBlocks(structure, blockIds);
-  const rect = boundsOf(blocks.map(block => block.bounds));
-  return [Math.max(structure.bounds[0], rect[0] - padding), Math.max(structure.bounds[1], rect[1] - padding),
-    Math.min(structure.bounds[2], rect[2] + padding), Math.min(structure.bounds[3], rect[3] + padding)];
 }
 
 export function searchStructure(structure, query, limit = 6) {

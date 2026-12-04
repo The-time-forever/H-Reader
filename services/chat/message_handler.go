@@ -218,7 +218,7 @@ func (c *ChatService) streamSessionQuestion(scopeType, bookPath, sessionID, mess
 					full = ""
 				}
 				emitChunk(streamChunk{Status: pdfToolStatus(progress), Reset: progress.DiscardText})
-			}, stored.Messages)
+			})
 		} else {
 			if requestID != "" {
 				ctx = llmkit.WithStreamRetry(ctx, func() {

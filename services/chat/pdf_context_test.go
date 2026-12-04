@@ -17,7 +17,7 @@ import (
 func TestPDFReferenceCanBeRecalledAndReadAfterSummaryAndReload(t *testing.T) {
 	locations := newPDFLocations("document")
 	evidence, saved := locations.addSources([]PDFSource{{
-		PDFRegion: PDFRegion{Page: 6, Rects: [][4]float64{{50, 100, 250, 112}}}, Text: "Original selected paragraph", BlockID: "B12_saved",
+		PDFRegion: PDFRegion{Page: 6, Rects: [][4]float64{{50, 100, 250, 112}}}, Text: "Original selected paragraph", Part: "left",
 	}}, 0, 3000)
 	var summarySawRef, recalledRef, readRef bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -45,7 +45,7 @@ func TestPDFReferenceCanBeRecalledAndReadAfterSummaryAndReload(t *testing.T) {
 			if input.ToolCallID == "recall" {
 				recalledRef = strings.Contains(input.Content, saved[0].Ref)
 				message = openai.ChatCompletionMessage{ToolCalls: []openai.ToolCall{{ID: "read", Type: "function", Function: openai.FunctionCall{
-					Name: "read_pdf_blocks", Arguments: `{"page":6,"blockIds":["B12_saved"]}`,
+					Name: "read_pdf_page", Arguments: `{"page":6,"part":"left"}`,
 				}}}}
 			}
 			if input.ToolCallID == "read" {
@@ -88,23 +88,22 @@ func TestPDFReferenceCanBeRecalledAndReadAfterSummaryAndReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	conv.SetContextBudget(16000, 4)
-	locations = newPDFLocations("document", []ChatMessageRecord{{PDFSources: saved}})
 	registry := make(llmkit.ToolRegistry)
-	if err := registry.Register(llmkit.Tool{Name: "read_pdf_blocks", Parameters: json.RawMessage(`{"type":"object"}`),
+	if err := registry.Register(llmkit.Tool{Name: "read_pdf_page", Parameters: json.RawMessage(`{"type":"object"}`),
 		Run: func(_ context.Context, args json.RawMessage) (llmkit.ToolResult, error) {
 			var request struct {
-				Page     int
-				BlockIDs []string `json:"blockIds"`
+				Page int
+				Part string `json:"part"`
 			}
 			err := json.Unmarshal(args, &request)
-			readRef = err == nil && request.Page == 6 && slices.Equal(request.BlockIDs, []string{saved[0].BlockID})
+			readRef = err == nil && request.Page == 6 && request.Part == saved[0].Part
 			return llmkit.ToolResult{Text: "Original selected paragraph"}, err
 		},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	conv.AddText("Restore the original selected paragraph")
-	if err := conv.SendToolStream(context.Background(), llmkit.ToolStreamOptions{Registry: registry, Allowed: []string{"read_pdf_blocks"}, RecallHistory: true, MaxCalls: 2}, func(string) error { return nil }); err != nil {
+	if err := conv.SendToolStream(context.Background(), llmkit.ToolStreamOptions{Registry: registry, Allowed: []string{"read_pdf_page"}, RecallHistory: true, MaxCalls: 2}, func(string) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if !recalledRef || !readRef {
@@ -112,17 +111,15 @@ func TestPDFReferenceCanBeRecalledAndReadAfterSummaryAndReload(t *testing.T) {
 	}
 }
 
-func TestPDFReferencesSurviveSessionSaveAndResolveContinuation(t *testing.T) {
+func TestPDFCitationLocationSurvivesSessionSave(t *testing.T) {
 	locations := newPDFLocations("document-A")
 	offset := 0
-	initial := PDFSource{PDFRegion: PDFRegion{Page: 2, Rects: [][4]float64{{50, 100, 250, 112}}, Offset: &offset}, Text: "Selected paragraph",
-		After: &PDFLocation{PDFRegion: PDFRegion{Page: 3, Rects: [][4]float64{{50, 700, 250, 712}}, Offset: &offset}}}
+	initial := PDFSource{PDFRegion: PDFRegion{Page: 2, Rects: [][4]float64{{50, 100, 250, 112}}, Offset: &offset},
+		Text: "Selected paragraph", Part: "left", Layout: "left-right"}
 	text, sources := locations.addSources([]PDFSource{initial}, 0, 3000)
-	if !strings.Contains(text, sources[0].Ref) || !strings.Contains(text, sources[0].After.Ref) || sources[0].Text != "" {
-		t.Fatalf("missing reference or duplicate saved text: %s", text)
+	if !strings.Contains(text, sources[0].Ref) || sources[0].Text != "" {
+		t.Fatal("citation lost or text duplicated")
 	}
-	// The model may have summarized away the old turn. UI source metadata still
-	// persists in the ordinary session file and rebuilds the same resolver.
 	file := t.TempDir() + "/session.json"
 	if err := writeJSONAtomic(file, []ChatMessageRecord{{Role: "assistant", PDFSources: sources}}); err != nil {
 		t.Fatal(err)
@@ -131,43 +128,14 @@ func TestPDFReferencesSurviveSessionSaveAndResolveContinuation(t *testing.T) {
 	if err := readJSONFile(file, &messages); err != nil {
 		t.Fatal(err)
 	}
-	restored := newPDFLocations("document-A", messages)
-	for _, ref := range []string{sources[0].Ref, sources[0].After.Ref} {
-		args, err := restored.contextArguments(json.RawMessage(`{"ref":"` + ref + `"}`))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var decoded struct {
-			Location      PDFLocation
-			Before, After int
-		}
-		if err := json.Unmarshal(args, &decoded); err != nil {
-			t.Fatal(err)
-		}
-		if decoded.Location.Ref != ref || decoded.Before != 1 || decoded.After != 1 {
-			t.Fatalf("bad resolved arguments: %s", args)
-		}
+	source := messages[0].PDFSources[0]
+	if source.Page != 2 || source.Part != "left" || source.Ref != sources[0].Ref || source.DocumentID != "document-A" {
+		t.Fatalf("citation location lost: %+v", source)
 	}
-	other := newPDFLocations("document-B", messages)
-	if _, err := other.contextArguments(json.RawMessage(`{"ref":"` + sources[0].Ref + `"}`)); err == nil {
-		t.Fatal("reference crossed documents")
-	}
-}
-
-func TestPDFContextRejectsInventedReferencesAndBadRanges(t *testing.T) {
-	locations := newPDFLocations("document")
-	_, sources := locations.addSources([]PDFSource{{PDFRegion: PDFRegion{Page: 1, Rects: [][4]float64{{1, 2, 3, 4}}}, Text: "text"}}, 0, 3000)
-	for _, args := range []string{
-		`{"ref":"invented"}`, `{"ref":"` + sources[0].Ref + `","before":4}`,
-		`{"ref":"` + sources[0].Ref + `","after":-1}`, `{"ref":"` + sources[0].Ref + `","before":1.5}`,
-	} {
-		if _, err := locations.contextArguments(json.RawMessage(args)); err == nil {
-			t.Fatalf("accepted %s", args)
-		}
-	}
-	args, err := locations.contextArguments(json.RawMessage(`{"ref":"` + sources[0].Ref + `","before":0,"after":3}`))
-	if err != nil || !strings.Contains(string(args), `"before":0`) {
-		t.Fatalf("explicit zero lost: %s, %v", args, err)
+	restored := newPDFLocations("document-A").remember(PDFLocation{PDFRegion: source.PDFRegion})
+	other := newPDFLocations("document-B").remember(PDFLocation{PDFRegion: source.PDFRegion})
+	if restored.Ref != source.Ref || other.Ref == source.Ref {
+		t.Fatal("citation identity is unstable or crosses documents")
 	}
 }
 
@@ -205,43 +173,14 @@ func TestSidebarUsesContextToolsWhileInlineRetainsItsTools(t *testing.T) {
 	if !slices.Contains(inline.Allowed, "read_pdf_region") || slices.Contains(inline.Allowed, "read_pdf_blocks") {
 		t.Fatal(inline.Allowed)
 	}
+	for _, name := range []string{"get_pdf_structure", "read_pdf_blocks", "read_pdf_context"} {
+		if _, exists := pdfRegistry[name]; exists {
+			t.Fatalf("retired tool remains registered: %s", name)
+		}
+	}
 	disabled := pdfStreamOptions(PDFQuestion{contextReading: true}, "selected text")
 	if len(disabled.Allowed) != 0 || disabled.Evidence != "selected text" {
 		t.Fatal("tools off discarded selection or enabled tools")
-	}
-}
-
-func TestPDFStructurePreservesBlockMetadataAndPagination(t *testing.T) {
-	locations := newPDFLocations("document-A")
-	bounds := [4]float64{50, 100, 250, 120}
-	next := 24
-	input := PDFPageStructure{Page: 3, Version: "blocks-v1", Start: 0, TotalBlocks: 40, NextCursor: &next,
-		Blocks: []PDFSource{{PDFRegion: PDFRegion{Page: 3, Rects: [][4]float64{bounds}}, BlockID: "B12_test", Label: "B12", Region: "R1", Kind: "text", Bounds: &bounds, Text: strings.Repeat("字", 200)}},
-	}
-	text := encodePDFStructures([]PDFPageStructure{input})
-	_, saved := locations.addSources(input.Blocks, 3, 3000)
-	if len(saved) != 1 || saved[0].ID != "S4" || saved[0].BlockID != "B12_test" || saved[0].Text != "" {
-		t.Fatalf("bad saved structure: %+v", saved)
-	}
-	for _, expected := range []string{`"nextCursor":24`, `"blockId":"B12_test"`, `"region":"R1"`, `"kind":"text"`, `"bounds":[50,100,250,120]`} {
-		if !strings.Contains(text, expected) {
-			t.Fatalf("missing %s in %s", expected, text)
-		}
-	}
-	if strings.Contains(text, strings.Repeat("字", 101)) {
-		t.Fatal("preview exceeds limit")
-	}
-	file := t.TempDir() + "/session.json"
-	if err := writeJSONAtomic(file, []ChatMessageRecord{{PDFSources: saved}}); err != nil {
-		t.Fatal(err)
-	}
-	var messages []ChatMessageRecord
-	if err := readJSONFile(file, &messages); err != nil {
-		t.Fatal(err)
-	}
-	restored := newPDFLocations("document-A", messages)
-	if _, ok := restored.byRef[saved[0].Ref]; !ok || messages[0].PDFSources[0].BlockID != "B12_test" {
-		t.Fatal("lost saved block")
 	}
 }
 

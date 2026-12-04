@@ -1,5 +1,4 @@
-import { buildPageStructure } from './pdfPageStructure.js';
-import { boundsOf } from './pdfTextLayout.js';
+import { buildPageStructure, boundsOf } from './pdfPageStructure.js';
 
 export const PAGE_READ_LIMIT = 6000;
 const parts = ['full', 'left', 'right', 'top', 'bottom'];

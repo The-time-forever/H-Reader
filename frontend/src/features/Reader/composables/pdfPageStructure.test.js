@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { shallowRef, ref } from 'vue';
-import { buildPageStructure, structureSlice, selectBlocks, blocksAtSelection, blockScreenshotRect, searchStructure } from './pdfPageStructure.js';
+import { buildPageStructure, searchStructure } from './pdfPageStructure.js';
 import { usePdfEvidence } from './usePdfEvidence.js';
 import { buildPageReading, readPagePart, selectionPart } from './pdfPageReading.js';
 
@@ -15,9 +15,12 @@ for (const fixture of fixtures) {
     // Coordinates come from real papers. Every text item has been replaced
     // with a synthetic label, so the fixture contains no article passages.
     const structure = buildPageStructure(fixture.items, fixture.page, 'fixture', fixture.bounds);
-    const selected = blocksAtSelection(structure, { rects: [fixture.target] });
-    assert.ok(selected.length);
-    const result = selectBlocks(structure, selected.map(block => block.blockId), 1, 1);
+    const target = fixture.items.find(item => item.text.startsWith(`column${fixture.expectedColumn}_`) &&
+      item.rect[0] <= fixture.target[2] && item.rect[2] >= fixture.target[0] &&
+      item.rect[1] <= fixture.target[3] && item.rect[3] >= fixture.target[1]);
+    assert.ok(target);
+    const result = searchStructure(structure, target.text);
+    assert.ok(result.length);
     const columns = [...result.map(block => block.text).join(' ').matchAll(/column(\d+)_/gu)].map(match => Number(match[1]));
     assert.ok(columns.length);
     assert.ok(columns.every(column => column === fixture.expectedColumn), JSON.stringify(result));
@@ -31,58 +34,11 @@ test('four columns and full-width heading retain separate regions and original l
   }
   const structure = build(items);
   for (let col = 0; col < 4; col++) {
-    const selected = blocksAtSelection(structure, { rects: [[25 + col * 145, 662, 100 + col * 145, 665]] });
-    const result = selectBlocks(structure, selected.map(block => block.blockId), 1, 1);
+    const result = searchStructure(structure, `Column ${col} line 2`);
+    assert.ok(result.length);
     assert.ok(result.every(block => !block.text.match(new RegExp(`Column [^${col}]`))));
-    assert.ok(result.some(block => block.text.includes('\n')));
+    assert.ok(structure.blocks.some(block => block.text.includes(`Column ${col}`) && block.text.includes('\n')));
   }
-});
-
-test('structure pages are bounded, resumable, deterministic and document-scoped', () => {
-  const items = Array.from({ length: 50 }, (_, i) => line(`line${i}`, 50, 750 - i * 13, 200, i % 2 ? 8 : 14));
-  const structure = build(items);
-  const first = structureSlice(structure);
-  assert.equal(first.blocks.length, 24);
-  assert.ok(first.blocks.every(block => !('lines' in block)));
-  assert.equal(first.nextCursor, 24);
-  let count = first.blocks.length;
-  let cursor = first.nextCursor;
-  while (cursor !== undefined) {
-    const next = structureSlice(structure, cursor);
-    count += next.blocks.length;
-    cursor = next.nextCursor;
-  }
-  assert.equal(count, structure.blocks.length);
-  assert.deepEqual(build(items), structure);
-  assert.notEqual(build(items, 'other').blocks[0].blockId, structure.blocks[0].blockId);
-  assert.throws(() => selectBlocks(structure, [build(items, 'other').blocks[0].blockId]), /失效/);
-  assert.throws(() => structureSlice(structure, -1), /起点/);
-});
-
-test('long lines split without loss, with bounded reads and continuation IDs', () => {
-  const text = '文'.repeat(7200);
-  const structure = build([line(text, 50, 700)]);
-  assert.equal(structure.blocks.map(block => block.text).join(''), text);
-  let id = structure.blocks[0].blockId;
-  let recovered = '';
-  while (id) {
-    const sources = selectBlocks(structure, [id], 0, 3);
-    assert.ok(sources.reduce((size, block) => size + [...block.text].length, 0) <= 3000);
-    recovered += sources.map(block => block.text).join('');
-    id = sources.at(-1).afterBlockId;
-  }
-  assert.equal(recovered, text);
-});
-
-test('uncertain layout disables neighbor expansion and screenshot stays inside page', () => {
-  const structure = build([line('Before', 50, 700), { ...line('Rotated', 50, 650), rotated: true }, line('After', 50, 600)]);
-  const target = structure.blocks.find(block => block.text === 'Rotated');
-  const result = selectBlocks(structure, [target.blockId], 3, 3);
-  assert.equal(result.length, 1);
-  assert.match(result[0].notice, /disabled/);
-  assert.equal(result[0].afterBlockId, undefined);
-  assert.deepEqual(blockScreenshotRect(structure, [target.blockId], 20), [30, 630, 270, 682]);
-  assert.throws(() => blockScreenshotRect(structure, [target.blockId], 101), /边距/);
 });
 
 function readerFor(items, viewportOverride, navigation = {}) {
@@ -106,28 +62,44 @@ function readerFor(items, viewportOverride, navigation = {}) {
   };
   const pdfDoc = shallowRef({ fingerprints: ['document'], numPages: 1, async getPage() { return proxy; } });
   const reader = usePdfEvidence({ pdfDoc, bookPath: ref('/test.pdf'), pageCanvasRefs: {}, ...navigation });
-  const run = (name, args, signal) => reader.executeTool({ name, args, contextReading: true, documentId: 'document' }, '/test.pdf', signal);
+  const run = (name, args, signal, contextReading = true) => reader.executeTool({ name, args, contextReading, documentId: 'document' }, '/test.pdf', signal);
   return { reader, run, pdfDoc, draws };
 }
 
-test('selection, search and block reads use the same IDs through normal frontend entry points', async () => {
-  const { reader, run, pdfDoc } = readerFor([line('Before', 50, 700), line('Selected target', 50, 650), line('After', 50, 600)]);
-  const initial = await reader.initialStructureEvidence({ documentId: 'document', regions: [{ page: 1, rects: [[60, 652, 100, 658]] }] }, '/test.pdf');
-  assert.deepEqual(initial.sources.map(source => source.text), ['Selected target']);
-  assert.ok(initial.structures[0].blocks.length);
+test('search and page reading reject cancelled, invalid and switched requests', async () => {
+  const { run, pdfDoc } = readerFor([line('Selected target', 50, 650)]);
   const search = await run('search_pdf', { query: 'target' });
   assert.equal(search.sources[0].part, 'top');
   assert.equal(search.sources[0].sourceType, 'search');
-  assert.equal(search.sources[0].blockId, undefined);
-  const read = await run('read_pdf_blocks', { page: 1, blockIds: [initial.sources[0].blockId], before: 1, after: 1 });
-  assert.deepEqual(read.sources.map(source => source.text), ['Before', 'Selected target', 'After']);
-  const fresh = await run('get_pdf_structure', { page: 1 });
-  assert.equal(fresh.structures[0].blocks[1].blockId, initial.sources[0].blockId);
-  await assert.rejects(run('read_pdf_blocks', { page: 1, blockIds: ['invented'] }), /失效/);
-  await assert.rejects(run('get_pdf_structure', { page: 2 }), /页码/);
-  await assert.rejects(run('get_pdf_structure', { page: 1 }, AbortSignal.abort()), /abort/i);
+  for (const name of ['get_pdf_structure', 'read_pdf_blocks', 'read_pdf_context']) {
+    await assert.rejects(run(name, { page: 1 }), /未知/);
+  }
+  await assert.rejects(run('read_pdf_page', { page: 2 }), /页码/);
+  await assert.rejects(run('search_pdf', { query: '' }), /查找/);
+  await assert.rejects(run('read_pdf_page', { page: 1 }, AbortSignal.abort()), /abort/i);
   pdfDoc.value = null;
-  await assert.rejects(run('get_pdf_structure', { page: 1 }), /切换/);
+  await assert.rejects(run('search_pdf', { query: 'target' }), /切换/);
+});
+
+test('blank page reading returns an empty source with its page range', async () => {
+  const { reader, run } = readerFor([]);
+  const result = await run('read_pdf_page', { page: 1 });
+  assert.equal(result.sources[0].text, '');
+  assert.equal(result.sources[0].part, 'full');
+  assert.equal(result.sources[0].page, 1);
+  const initial = await reader.initialPageEvidence({ documentId: 'document',
+    regions: [{ page: 1, rects: [[40, 700, 100, 712]] }] }, '/test.pdf');
+  assert.equal(initial.sources[0].text, '');
+});
+
+test('inline page, region and search tools still read the document', async () => {
+  const { run } = readerFor([line('Inline target', 50, 650)]);
+  const pages = await run('read_pdf_pages', { start: 1, end: 1 }, undefined, false);
+  assert.match(pages.sources[0].text, /Inline target/);
+  const region = await run('read_pdf_region', { page: 1, rect: [40, 640, 280, 680] }, undefined, false);
+  assert.match(region.sources[0].text, /Inline target/);
+  const search = await run('search_pdf', { query: 'target' }, undefined, false);
+  assert.match(search.sources[0].text, /Inline target/);
 });
 
 test('whole page and half screenshots render the requested range', async () => {
