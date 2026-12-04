@@ -144,3 +144,52 @@ func TestSidebarDefaultInputLimitIs32K(t *testing.T) {
 		t.Fatalf("saved input limit changed: %+v", settings)
 	}
 }
+
+func TestSelectionPreviewMatchesPreparedUserMessage(t *testing.T) {
+	dir, _ := isolatedAPIConfig(t)
+	path := filepath.Join(dir, "selection-preview.pdf")
+	if err := os.WriteFile(path, []byte("test document"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	service := &ChatService{}
+	session, err := service.CreateSession("book", path, "Selection preview")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tools := range []bool{true, false} {
+		request := multipleSelectionQuestion()
+		request.BookPath, request.Tools = path, tools
+		request.Initial = []PDFSource{{PDFRegion: PDFRegion{Page: 5}, Text: strings.Repeat("UNREQUESTED", 1000)}}
+		preview, err := service.PreviewSessionQuestion("book", path, session.SessionID, request.Message, 0, &request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conv := (&llmkit.Client{}).NewTracedConversation(nil)
+		configureConversationBudget(conv)
+		conv.SetContextBudget(effectiveSidebarBudget(service.sidebar, 0), 4)
+		conv.SetSystemPrompt(pdfSystemPrompt(request))
+		conv.AddText(pdfSelectionMessage(request))
+		evidence, _, _ := preparePDFQuestion(request)
+		options := pdfStreamOptions(request, evidence)
+		expected, err := conv.PreviewInput(&options)
+		if err != nil || preview.InputTokens != expected.InputTokens {
+			t.Fatalf("selection preview differs from send: %+v vs %+v (%v)", preview, expected, err)
+		}
+		request.Initial = nil
+		withoutPage, err := service.PreviewSessionQuestion("book", path, session.SessionID, request.Message, 0, &request)
+		if err != nil || withoutPage.InputTokens != preview.InputTokens {
+			t.Fatal("pre-read page text affected selection estimate", err)
+		}
+		request.Anchors = request.Anchors[:1]
+		one, err := service.PreviewSessionQuestion("book", path, session.SessionID, request.Message, 0, &request)
+		if err != nil || one.InputTokens >= preview.InputTokens {
+			t.Fatal("additional selection missing from estimate", err)
+		}
+		request.Anchors = nil
+		request.Anchor = nil
+		plain, err := service.PreviewSessionQuestion("book", path, session.SessionID, request.Message, 0, &request)
+		if err != nil || plain.InputTokens >= preview.InputTokens {
+			t.Fatal("selection and appended guidance are missing from estimate", err)
+		}
+	}
+}

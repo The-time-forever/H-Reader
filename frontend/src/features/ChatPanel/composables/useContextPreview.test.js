@@ -5,14 +5,15 @@ import { useContextPreview } from './useContextPreview.js';
 
 const flush = async () => { await Promise.resolve(); await Promise.resolve(); await nextTick(); };
 
-test('preview uses the actual half-page selection and rejects stale responses', async t => {
+test('preview sends only the selection metadata and rejects stale responses', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const requests = [];
   const resolvers = [];
-  const initial = { sources: [{ page: 3, part: 'right', text: 'selected half' }] };
+  let reads = 0;
+  const anchor = { documentId: 'document', quote: 'selected words', regions: [{ page: 3, part: 'right', rects: [[330, 700, 450, 712]] }] };
   const input = shallowRef({ sessionId: 'first', scopeType: 'book', bookPath: '/test.pdf', text: 'old draft',
-    imageCount: 1, documentId: 'document', tools: true, vision: false, anchor: { regions: [] },
-    reader: { totalPages: 10, readInitialPdfPage: async () => initial } });
+    imageCount: 1, documentId: 'document', tools: true, vision: false, anchors: [anchor],
+    reader: { totalPages: 10, readInitialPdfPage: async () => { reads++; throw new Error('must not pre-read'); } } });
   const scope = effectScope();
   const preview = scope.run(() => useContextPreview(() => input.value, (...args) => {
     requests.push(args);
@@ -20,7 +21,9 @@ test('preview uses the actual half-page selection and rejects stale responses', 
   }));
   t.mock.timers.tick(200);
   await flush();
-  assert.equal(requests[0][5].initial, initial.sources);
+  assert.deepEqual(requests[0][5].initial, []);
+  assert.deepEqual(requests[0][5].anchors, [anchor]);
+  assert.equal(reads, 0);
   assert.equal(requests[0][5].pageCount, 10);
   input.value = { ...input.value, sessionId: 'second', text: 'new draft' };
   await nextTick();
@@ -103,7 +106,7 @@ test('complete estimates are invalidated when PDF context or session changes', a
   const preview = scope.run(() => useContextPreview(() => input.value,
     async () => ({ inputTokens: 1500, willCompact: true })));
   for (const update of [{ tools: false }, { tools: true }, { vision: true },
-    { documentId: 'other' }, { sessionId: 'two' }, { imageCount: 1 }, { anchor: {} }]) {
+    { documentId: 'other' }, { sessionId: 'two' }, { imageCount: 1 }, { anchors: [{}] }]) {
     t.mock.timers.tick(200);
     await flush();
     assert.equal(preview.value.inputTokens, 1500);
@@ -145,4 +148,33 @@ test('image-only drafts still account for the default image question', async t =
   await nextTick();
   assert.equal(preview.value.inputTokens, 3000);
   scope.stop();
+});
+
+test('adding and removing selections updates the complete context estimate', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const first = { documentId: 'pdf', quote: 'first quote', regions: [{page:1}] };
+  const second = { documentId: 'pdf', quote: 'second quote', regions: [{page:3}] };
+  const input = shallowRef({ sessionId:'one', scopeType:'book', bookPath:'/test.pdf', text:'Compare',
+    imageCount:0, documentId:'pdf', tools:false, reader:{totalPages:3}, anchors:[first] });
+  const requests = [];
+  const scope = effectScope();
+  const preview = scope.run(() => useContextPreview(() => input.value, async (...args) => {
+    requests.push(args[5]);
+    return { inputTokens: 100 + args[5].anchors.length * 50, willCompact: false };
+  }));
+  try {
+    t.mock.timers.tick(200); await flush();
+    assert.equal(preview.value.inputTokens, 150);
+    input.value = { ...input.value, anchors:[first, second] };
+    await nextTick();
+    assert.equal(preview.value, null);
+    t.mock.timers.tick(200); await flush();
+    assert.deepEqual(requests.at(-1).anchors, [first, second]);
+    assert.equal(preview.value.inputTokens, 200);
+    input.value = { ...input.value, anchors:[second] };
+    await nextTick();
+    t.mock.timers.tick(200); await flush();
+    assert.deepEqual(requests.at(-1).anchors, [second]);
+    assert.equal(preview.value.inputTokens, 150);
+  } finally { scope.stop(); }
 });

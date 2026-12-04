@@ -16,9 +16,12 @@ import (
 )
 
 type PDFRegion struct {
-	Page   int          `json:"page"`
-	Rects  [][4]float64 `json:"rects,omitempty"`
-	Offset *int         `json:"offset,omitempty"`
+	Page            int          `json:"page"`
+	CoordinateSpace string       `json:"coordinateSpace,omitempty"`
+	Rects           [][4]float64 `json:"rects,omitempty"`
+	Offset          *int         `json:"offset,omitempty"`
+	Part            string       `json:"part,omitempty"`
+	Layout          string       `json:"layout,omitempty"`
 }
 
 type PDFLocation struct {
@@ -59,6 +62,7 @@ type PDFQuestion struct {
 	Message        string      `json:"message"`
 	Images         []string    `json:"images"`
 	Anchor         *PDFAnchor  `json:"anchor"`
+	Anchors        []PDFAnchor `json:"anchors,omitempty"`
 	Initial        []PDFSource `json:"initial"`
 	Tools          bool        `json:"tools"`
 	Vision         bool        `json:"vision"`
@@ -120,8 +124,8 @@ func (c *ChatService) StreamPdfSessionQuestion(request PDFQuestion) error {
 	if request.RequestID == "" || request.DocumentID == "" || request.BookPath == "" {
 		return fmt.Errorf("PDF question is missing its document or request ID")
 	}
-	if request.Anchor != nil && request.Anchor.DocumentID != request.DocumentID {
-		return fmt.Errorf("PDF anchor belongs to a different document")
+	if err := request.validateSelections(); err != nil {
+		return err
 	}
 	request.contextReading = true
 	ctx, cancel := context.WithCancel(context.Background())
@@ -298,13 +302,15 @@ func preparePDFQuestion(request PDFQuestion) (string, []PDFSource, *pdfLocations
 	if request.contextReading {
 		initialLimit = 6000
 	}
-	initial := appendPDFSources(request, locations, &sources, request.Initial, initialLimit)
+	initialSources := request.Initial
+	if request.contextReading && len(request.selectionAnchors()) > 0 {
+		initialSources = nil
+	}
+	initial := appendPDFSources(request, locations, &sources, initialSources, initialLimit)
 	evidence := pdfEvidenceInstruction
-	if request.Anchor != nil {
-		if !request.contextReading {
-			encoded, _ := json.Marshal(request.Anchor.Regions)
-			evidence += "\nUser's PDF location: " + string(encoded)
-		}
+	if request.Anchor != nil && !request.contextReading {
+		encoded, _ := json.Marshal(request.Anchor.Regions)
+		evidence += "\nUser's PDF location: " + string(encoded)
 		if request.Anchor.Quote != "" {
 			quote := []rune(request.Anchor.Quote)
 			evidence += "\nSelected text: " + strconv.Quote(string(quote[:min(len(quote), 2000)]))
@@ -312,7 +318,7 @@ func preparePDFQuestion(request PDFQuestion) (string, []PDFSource, *pdfLocations
 	}
 	evidence += "\n" + initial
 	if request.contextReading {
-		evidence += "\nPDF text is ordered using inferred columns. Each source reports page, part and layout. left-right means side-by-side columns; top-bottom means upper/lower halves. Use supplied text first, and read_pdf_page for missing context. A truncated source is incomplete; continue with the same page/part and nextOffset. Use screenshots for visual material or ambiguous layouts."
+		evidence += "\nSource rects marked coordinateSpace=percent use displayed-page percentages [left,top,right,bottom], with [0,0] at the top-left and [100,100] at the bottom-right. PDF text is ordered using inferred columns. Each source reports page, part and layout. left-right means side-by-side columns; top-bottom means upper/lower halves. Use supplied text first, and read_pdf_page for missing context. A truncated source is incomplete; continue with the same page/part and nextOffset. Use screenshots for visual material or ambiguous layouts."
 	}
 	return evidence, sources, locations
 }

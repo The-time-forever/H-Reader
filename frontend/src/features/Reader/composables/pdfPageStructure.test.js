@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { shallowRef, ref } from 'vue';
 import { buildPageStructure, searchStructure } from './pdfPageStructure.js';
-import { usePdfEvidence } from './usePdfEvidence.js';
+import { usePdfEvidence, pdfRectToPercent, percentRectToViewport } from './usePdfEvidence.js';
 import { buildPageReading, readPagePart, selectionPart } from './pdfPageReading.js';
 
 const line = (text, x, y, width = 200, height = 12) => ({ text, rect: [x, y, x + width, y + height] });
@@ -82,13 +82,12 @@ test('search and page reading reject cancelled, invalid and switched requests', 
 });
 
 test('blank page reading returns an empty source with its page range', async () => {
-  const { reader, run } = readerFor([]);
+  const { run } = readerFor([]);
   const result = await run('read_pdf_page', { page: 1 });
   assert.equal(result.sources[0].text, '');
   assert.equal(result.sources[0].part, 'full');
   assert.equal(result.sources[0].page, 1);
-  const initial = await reader.initialPageEvidence({ documentId: 'document',
-    regions: [{ page: 1, rects: [[40, 700, 100, 712]] }] }, '/test.pdf');
+  const initial = await run('read_pdf_page', { page: 1, part: 'full' });
   assert.equal(initial.sources[0].text, '');
 });
 
@@ -199,14 +198,14 @@ test('dense page continuation returns every Unicode character without block meta
   assert.throws(() => readPagePart(reading, 'full', -1), /续读/);
 });
 
-test('normal page tool and automatic selection use the same part and preserve PDF coordinates', async () => {
+test('page and half reading return percentage positions', async () => {
   const items = [];
   for (let row = 0; row < 8; row++) {
     items.push(line(`LEFT ${row}`, 30, 700 - row * 22, 240));
     items.push(line(`RIGHT ${row}`, 330, 700 - row * 22, 240));
   }
-  const { reader, run } = readerFor(items);
-  const initial = await reader.initialPageEvidence({ documentId: 'document', regions: [{ page: 1, rects: [[40, 700, 150, 712]] }] }, '/test.pdf');
+  const { run } = readerFor(items);
+  const initial = await run('read_pdf_page', { page: 1, part: 'left' });
   assert.equal(initial.sources[0].part, 'left');
   assert.equal(initial.structures, undefined);
   const result = await run('read_pdf_page', { page: 1, part: 'left' });
@@ -219,15 +218,16 @@ test('normal page tool and automatic selection use the same part and preserve PD
   await assert.rejects(run('read_pdf_page', { page: 1, part: 'invalid' }), /读取范围/);
 });
 
-test('rotated PDF selection uses displayed top/bottom and maps source back to PDF space', async () => {
+test('rotated PDF half reading uses displayed percentage coordinates', async () => {
   const viewport = { width: 792, height: 612,
     convertToViewportRectangle: ([x1, y1, x2, y2]) => [y1, x1, y2, x2],
     convertToPdfPoint: (x, y) => [y, x],
   };
-  const { reader } = readerFor([line('ROTATED TOP', 40, 200, 100)], viewport);
-  const initial = await reader.initialPageEvidence({ documentId: 'document', regions: [{ page: 1, rects: [[40, 200, 100, 212]] }] }, '/test.pdf');
+  const { run } = readerFor([line('ROTATED TOP', 40, 200, 100)], viewport);
+  const initial = await run('read_pdf_page', { page: 1, part: 'top' });
   assert.equal(initial.sources[0].part, 'top');
-  assert.deepEqual(initial.sources[0].rects[0], [0, 0, 306, 792]);
+  assert.deepEqual(initial.sources[0].rects[0], [0, 0, 100, 50]);
+  assert.equal(initial.sources[0].coordinateSpace, 'percent');
 });
 
 test('source highlight expires after one second while return position survives', async t => {
@@ -255,4 +255,96 @@ test('source highlight expires after one second while return position survives',
   assert.equal(reader.highlight.value, null);
   assert.equal(reader.origin.value, null);
   t.mock.timers.tick(1000);
+});
+
+test('captured selection contains geometry and layout without page text', async () => {
+  const previous = globalThis.window;
+  globalThis.window = { getSelection: () => ({ rangeCount: 1,
+    getRangeAt: () => ({ getClientRects: () => [{ left: 40, right: 140, top: 80, bottom: 92, width: 100, height: 12 }] }),
+  }) };
+  try {
+    const { pdfDoc } = readerFor([line('PAGE TEXT MUST STAY LOCAL', 40, 700)]);
+    const reader = usePdfEvidence({ pdfDoc, bookPath: ref('/test.pdf'), pageCanvasRefs: {
+      1: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 612, height: 792 }) },
+    } });
+    const anchor = await reader.captureLocation('selected words');
+    assert.equal(anchor.quote, 'selected words');
+    assert.equal(anchor.regions[0].part, 'top');
+    assert.equal(anchor.regions[0].layout, 'top-bottom');
+    assert.equal(anchor.regions[0].coordinateSpace, 'percent');
+    assert.deepEqual(anchor.regions[0].rects, [[6.5359, 10.101, 22.8758, 11.6162]]);
+    assert.doesNotMatch(JSON.stringify(anchor), /PAGE TEXT MUST STAY LOCAL/);
+  } finally { globalThis.window = previous; }
+});
+
+
+test('percentage rectangles round-trip across page sizes, rotations and crop origins', () => {
+  const viewports = [
+    { width: 612, height: 792, convertToViewportRectangle: ([a,b,c,d]) => [a,792-b,c,792-d] },
+    { width: 200, height: 400, convertToViewportRectangle: ([a,b,c,d]) => [a-50,450-b,c-50,450-d] },
+    { width: 792, height: 612, convertToViewportRectangle: ([a,b,c,d]) => [b,a,d,c] },
+  ];
+  const rectangles = [[61.2, 554.4, 275.4, 633.6], [70, 330, 140, 370], [122.4, 79.2, 183.6, 356.4]];
+  viewports.forEach((viewport, index) => {
+    const percent = pdfRectToPercent(rectangles[index], viewport);
+    assert.deepEqual(percent, [10,20,45,30]);
+    const display = percentRectToViewport(JSON.parse(JSON.stringify(percent)), viewport);
+    const original = viewport.convertToViewportRectangle(rectangles[index]);
+    const expected = [Math.min(original[0], original[2]), Math.min(original[1], original[3]), Math.max(original[0], original[2]), Math.max(original[1], original[3])];
+    display.forEach((value, i) => assert.ok(Math.abs(value - expected[i]) < 0.001));
+  });
+  for (const rect of [[-1,0,10,10], [0,0,101,10], [50,0,10,10], [0,0,NaN,10], [0,0,10]]) {
+    assert.throws(() => percentRectToViewport(rect, viewports[0]), /百分比/);
+  }
+});
+
+test('percentage source highlights the same displayed area after saving', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let jump;
+  const { reader } = readerFor([], undefined, {
+    GoToPage: (page, y) => { jump = { page, y }; }, getReadingPosition: () => ({ page: 1, offset: 0 }),
+  });
+  const source = JSON.parse(JSON.stringify({documentId:'document', page:1, coordinateSpace:'percent', rects:[[10,20,45,30]]}));
+  await reader.showSource(source);
+  assert.deepEqual(jump, {page:1, y:0.2});
+  const rect = reader.highlight.value.rects[0];
+  assert.equal(rect.x, 0.1);
+  assert.equal(rect.y, 0.2);
+  assert.ok(Math.abs(rect.width - 0.35) < 0.000001);
+  assert.ok(Math.abs(rect.height - 0.1) < 0.000001);
+  t.mock.timers.tick(1000);
+  assert.equal(reader.highlight.value, null);
+});
+
+test('cross-page selections use each displayed page size and rotation at any zoom', async () => {
+  const previous = globalThis.window;
+  globalThis.window = { getSelection: () => ({ rangeCount: 1,
+    getRangeAt: () => ({ getClientRects: () => [
+      { left: 61.2, right: 275.4, top: 158.4, bottom: 237.6, width: 214.2, height: 79.2 },
+      { left: 739.6, right: 878.2, top: 61.2, bottom: 91.8, width: 138.6, height: 30.6 },
+    ] }),
+  }) };
+  try {
+    const first = readerFor([line('first page text', 40, 600)]);
+    const second = readerFor([line('second page text', 40, 200)], {
+      width: 792, height: 612,
+      convertToViewportRectangle: ([a,b,c,d]) => [b,a,d,c],
+      convertToPdfPoint: (x,y) => [y,x],
+    });
+    const pdfDoc = shallowRef({ fingerprints: ['document'], numPages: 2,
+      getPage: number => (number === 1 ? first : second).pdfDoc.value.getPage(1),
+    });
+    const reader = usePdfEvidence({ pdfDoc, bookPath: ref('/test.pdf'), pageCanvasRefs: {
+      1: { getBoundingClientRect: () => ({left:0,top:0,width:612,height:792}) },
+      2: { getBoundingClientRect: () => ({left:700,top:0,width:396,height:306}) },
+    } });
+    const anchor = await reader.captureLocation('cross-page quote');
+    assert.equal(anchor.regions.length, 2);
+    for (const [index, region] of anchor.regions.entries()) {
+      assert.equal(region.page, index + 1);
+      assert.equal(region.coordinateSpace, 'percent');
+      assert.deepEqual(region.rects, [[10,20,45,30]]);
+      assert.equal(region.part, 'top');
+    }
+  } finally { globalThis.window = previous; }
 });

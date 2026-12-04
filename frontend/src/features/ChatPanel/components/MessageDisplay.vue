@@ -48,6 +48,7 @@
               @click="openImage(img)"
             />
           </div>
+          <PdfSelectionList :anchors="message.pdfAnchors || (message.pdfAnchor ? [message.pdfAnchor] : [])" />
           <!-- 文本内容 -->
           <div v-if="message.content" class="chat-message-content">{{ message.content }}</div>
         </div>
@@ -122,6 +123,7 @@
 </template>
 
 <script setup>
+import PdfSelectionList from './PdfSelectionList.vue';
 /**
  * MessageDisplay - 消息展示组件
  * 
@@ -487,6 +489,8 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+
+
 .chat-answer-status {
   margin-bottom: 4px;
   color: #536278;

@@ -35,7 +35,7 @@ import { createStreamEventBuffer, newStreamRequestID } from './streamChunks.js';
 import { ChatService } from '../../../../bindings/hreader/services/chat';
 import { listenForPdfTools } from '../../Reader/composables/pdfToolEvents.js';
 
-export function useChatStream(activeSessionId, sending, messages, errorMessage, loadSession, refreshSessions, scrollToBottom, createSession, props, draft, attachments, pdfDraftAnchor, pdfToolsEnabled, pdfVisionEnabled) {
+export function useChatStream(activeSessionId, sending, messages, errorMessage, loadSession, refreshSessions, scrollToBottom, createSession, props, draft, attachments, pdfDraftAnchors, pdfToolsEnabled, pdfVisionEnabled) {
   // ========================================
   // 响应式状态
   // ========================================
@@ -123,7 +123,7 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved, pdfAnc
   let text = (content ?? draft.value).trim();
   const scopeType = props.scopeType;
   const bookPath = scopeType === 'book' ? props.bookPath : '';
-  const anchor = pdfAnchor ?? (content === undefined ? pdfDraftAnchor.value : null);
+  const anchors = pdfAnchor ? [pdfAnchor] : (content === undefined ? [...pdfDraftAnchors.value] : []);
   const reader = props.readerRef;
   const documentId = bookPath ? reader?.getPdfDocumentId?.() : null;
   const useTools = Boolean(documentId && pdfToolsEnabled.value);
@@ -156,8 +156,7 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved, pdfAnc
       throw new Error('发送前书籍已切换，请重试。');
     }
 
-    if (anchor && anchor.documentId !== documentId) throw new Error('PDF 选区已失效，请重新选择。');
-    const initial = anchor ? await reader.readInitialPdfPage(anchor, bookPath) : { sources: [] };
+    if (anchors.some(anchor => anchor.documentId !== documentId)) throw new Error('PDF 选区已失效，请重新选择。');
     if (bookPath && (props.bookPath !== bookPath || props.readerRef !== reader)) {
       throw new Error('发送前书籍已切换，请重试。');
     }
@@ -173,6 +172,7 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved, pdfAnc
       role: 'user', 
       content: text, 
       attachments: pendingImages.length > 0 ? pendingImages : undefined,
+      pdfAnchors: anchors.length ? anchors : undefined,
       created_at: localNow 
     });
     
@@ -190,7 +190,6 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved, pdfAnc
     // 步骤 6: 清理输入
     if (content === undefined) {
       draft.value = '';
-      pdfDraftAnchor.value = null;
     }
     if (includeAttachments) attachments.value = [];
     
@@ -204,7 +203,7 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved, pdfAnc
     }
     const requestID = newStreamRequestID();
     startStreamEvents(requestID);
-    if (anchor || useTools) {
+    if (anchors.length || useTools) {
       const controller = new AbortController();
       activePdfRequest = { requestID, controller };
       eventUnsubscribers.push(listenForPdfTools({
@@ -212,12 +211,15 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved, pdfAnc
       }));
       await ChatService.StreamPdfSessionQuestion({
         bookPath, sessionId, requestId: requestID, documentId, message: text,
-        images: pendingImages, anchor: anchor || null, initial: initial.sources,
+        images: pendingImages, anchors, initial: [],
         pageCount: Number(reader.totalPages) || 0,
         tools: useTools, vision: useTools && pdfVisionEnabled.value,
       });
     } else {
       await ChatService.StreamSessionQuestion(scopeType, bookPath, sessionId, text, pendingImages, requestID);
+    }
+    if (content === undefined) {
+      pdfDraftAnchors.value = pdfDraftAnchors.value.filter(anchor => !anchors.includes(anchor));
     }
   } catch (err) {
     // 错误处理：回滚占位消息

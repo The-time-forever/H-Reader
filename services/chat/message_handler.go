@@ -180,7 +180,12 @@ func (c *ChatService) streamSessionQuestion(scopeType, bookPath, sessionID, mess
 			conv.AddImage(imgPath)
 		}
 
-		conv.AddText(text)
+		modelText := text
+		if pdf != nil {
+			pdf.Message = text
+			modelText = pdfSelectionMessage(*pdf)
+		}
+		conv.AddText(modelText)
 		ctx, cancel := llmkit.WithStreamTimeouts(parent, streamFirstTimeout, streamIdleTimeout, streamTotalTimeout)
 		defer cancel()
 
@@ -210,9 +215,9 @@ func (c *ChatService) streamSessionQuestion(scopeType, bookPath, sessionID, mess
 			emit("chat_context", estimated)
 		}, &usage)
 		var sources []PDFSource
-		var anchor *PDFAnchor
+		var anchors []PDFAnchor
 		if pdf != nil {
-			anchor = pdf.Anchor
+			anchors = pdf.selectionAnchors()
 			sources, err = c.sendPDFQuestion(ctx, conv, *pdf, cb, func(progress llmkit.ToolStreamProgress) {
 				if progress.DiscardText {
 					full = ""
@@ -248,7 +253,7 @@ func (c *ChatService) streamSessionQuestion(scopeType, bookPath, sessionID, mess
 		stored.UpdatedAt = now
 		// 保存用户消息时记录附件（图片）
 		stored.Messages = append(stored.Messages,
-			ChatMessageRecord{Role: "user", Content: text, Attachments: imagePaths, PDFAnchor: anchor, CreatedAt: now},
+			ChatMessageRecord{Role: "user", Content: text, Attachments: imagePaths, PDFAnchors: anchors, CreatedAt: now},
 			ChatMessageRecord{Role: "assistant", Content: full, PDFSources: sources, ModelUsage: usage, CreatedAt: now},
 		)
 		stored.MessageCount = len(stored.Messages)

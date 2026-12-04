@@ -1,10 +1,28 @@
 import { ref, watch, getCurrentScope, onScopeDispose } from 'vue';
-import { buildPageReading, readPagePart, selectionPart, partBounds, PAGE_READ_LIMIT } from './pdfPageReading.js';
+import { buildPageReading, readPagePart, selectionPart, partBounds } from './pdfPageReading.js';
 import { buildPageStructure, searchStructure } from './pdfPageStructure.js';
 
 const normalRect = ([x1, y1, x2, y2]) => [
   Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2),
 ];
+
+// Percent coordinates follow the displayed page, including its rotation and crop.
+export function pdfRectToPercent(rect, viewport) {
+  const display = normalRect(viewport.convertToViewportRectangle(rect));
+  return display.map((value, index) => {
+    const extent = index % 2 === 0 ? viewport.width : viewport.height;
+    return Math.round(Math.max(0, Math.min(100, value / extent * 100)) * 10000) / 10000;
+  });
+}
+
+export function percentRectToViewport(rect, viewport) {
+  if (!Array.isArray(rect) || rect.length !== 4 ||
+      !rect.every(value => Number.isFinite(value) && value >= 0 && value <= 100) ||
+      rect[0] > rect[2] || rect[1] > rect[3]) {
+    throw new Error('无效的页面百分比坐标');
+  }
+  return rect.map((value, index) => value / 100 * (index % 2 === 0 ? viewport.width : viewport.height));
+}
 
 function intersects(a, b) {
   return a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
@@ -89,11 +107,20 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
         return { page, rects };
       })];
     });
-    return Promise.all(pending).then(regions => (
-      regions.length && doc === pdfDoc.value
-        ? { documentId: doc.fingerprints[0], regions: regions.slice(0, 8), quote: quote.slice(0, 2000) }
-        : null
-    ));
+    return Promise.all(pending).then(async regions => {
+      const selected = regions.slice(0, 8);
+      for (const region of selected) {
+        const { reading, toDisplay } = await pageReading(doc, region.page);
+        region.part = selectionPart(reading, region.rects.map(toDisplay));
+        region.layout = reading.layout;
+        const viewport = (await doc.getPage(region.page)).getViewport({ scale: 1 });
+        region.rects = region.rects.map(rect => pdfRectToPercent(rect, viewport));
+        region.coordinateSpace = 'percent';
+      }
+      return selected.length && doc === pdfDoc.value
+        ? { documentId: doc.fingerprints[0], regions: selected, quote: [...quote].slice(0, 2000).join('') }
+        : null;
+    });
   }
 
   function pageText(doc, page) {
@@ -173,21 +200,6 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
     return readingCache.get(page);
   }
 
-  async function initialPageEvidence(anchor, path) {
-    const doc = activeDocument(anchor.documentId, path);
-    const pages = [...new Set(anchor.regions.map(region => region.page))].slice(0, 8);
-    const sources = [];
-    for (const page of pages) {
-      const { reading, toDisplay, toPDF } = await pageReading(doc, page);
-      const rects = anchor.regions.filter(region => region.page === page).flatMap(region => region.rects.map(toDisplay));
-      const part = selectionPart(reading, rects);
-      const source = readPagePart(reading, part, 0, Math.floor(PAGE_READ_LIMIT / pages.length));
-      sources.push({ ...source, rects: source.rects.map(toPDF) });
-    }
-    activeDocument(anchor.documentId, path);
-    return { sources };
-  }
-
   async function inlineAnchor(anchor, path) {
     const id = documentId();
     const doc = activeDocument(id, path);
@@ -199,6 +211,20 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
   }
 
   async function executeTool(request, path, signal) {
+    const result = await executeToolRaw(request, path, signal);
+    if (!request.contextReading) return result;
+    const doc = activeDocument(request.documentId, path);
+    result.sources = await Promise.all((result.sources ?? []).map(async source => {
+      const viewport = (await doc.getPage(source.page)).getViewport({ scale: 1 });
+      return { ...source, coordinateSpace: 'percent',
+        rects: source.rects?.map(rect => pdfRectToPercent(rect, viewport)) };
+    }));
+    signal?.throwIfAborted();
+    activeDocument(request.documentId, path);
+    return result;
+  }
+
+  async function executeToolRaw(request, path, signal) {
     const doc = activeDocument(request.documentId, path);
     const args = request.args;
     const validPage = page => Number.isInteger(page) && page >= 1 && page <= doc.numPages;
@@ -245,7 +271,8 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
       }
       case 'read_pdf_page': {
         const { reading, toPDF } = await pageReading(doc, args.page);
-        const source = readPagePart(reading, args.part ?? 'full', args.offset ?? 0);
+        const part = args.part ?? 'full';
+        const source = readPagePart(reading, part, args.offset ?? 0);
         ensureActive();
         return { sources: [{ ...source, rects: source.rects.map(toPDF) }] };
       }
@@ -329,7 +356,9 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
       if (pendingJump !== jump) return;
       const viewport = proxy.getViewport({ scale: 1 });
       rects = source.rects.map((rect, index) => {
-        const [x1, y1, x2, y2] = normalRect(viewport.convertToViewportRectangle(rect));
+        const [x1, y1, x2, y2] = (source.coordinateSpace === 'percent'
+          ? percentRectToViewport(rect, viewport)
+          : normalRect(viewport.convertToViewportRectangle(rect)));
         return { key: `pdf-source-${index}`, x: x1 / viewport.width, y: y1 / viewport.height,
           width: Math.max(0.004, (x2 - x1) / viewport.width),
           height: Math.max(0.004, (y2 - y1) / viewport.height) };
@@ -342,7 +371,7 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
   }
 
   return {
-    documentId, captureLocation, initialPageEvidence, executeTool, showSource, inlineAnchor,
+    documentId, captureLocation, executeTool, showSource, inlineAnchor,
     highlight, origin, clearSourceHighlight, returnFromSource,
   };
 }

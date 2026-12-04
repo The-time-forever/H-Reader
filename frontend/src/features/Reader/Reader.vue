@@ -378,7 +378,7 @@ const selectionActions = computed(() => {
           Boolean(dictionaryEntry.value) ||
           (/[\r\n\u2028]/.test(word) && Boolean(await DictionaryService.Lookup(text).catch(() => null)));
         const prompt = isWord ? '解释这个词' : '解释以下内容';
-        await sendSelection(`${prompt}：\n${text}`);
+        await sendSelection(prompt);
       },
     },
   ];
@@ -688,7 +688,6 @@ const getPageAnnotations = (pageNum) => {
 // 暴露给父组件的方法和属性
 defineExpose({
   getPdfDocumentId: pdfEvidence.documentId,
-  readInitialPdfPage: pdfEvidence.initialPageEvidence,
   executePdfTool: pdfEvidence.executeTool,
   showPdfSource: pdfEvidence.showSource,
   flushNote,

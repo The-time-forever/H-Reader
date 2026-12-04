@@ -166,15 +166,20 @@ func (c *ChatService) PreviewSessionQuestion(scopeType, bookPath, sessionID, mes
 	if message == "" && imageCount > 0 {
 		message = "请解释图片"
 	}
-	conv.AddText(message)
 	var options *llmkit.ToolStreamOptions
 	if pdf != nil {
+		if err := pdf.validateSelections(); err != nil {
+			return llmkit.ContextPreview{}, err
+		}
 		pdf.BookPath = bookPath
 		pdf.contextReading = true
+		pdf.Message = message
+		message = pdfSelectionMessage(*pdf)
 		conv.SetSystemPrompt(pdfSystemPrompt(*pdf))
 		evidence, _, _ := preparePDFQuestion(*pdf)
 		prepared := pdfStreamOptions(*pdf, evidence)
 		options = &prepared
 	}
+	conv.AddText(message)
 	return conv.PreviewInput(options)
 }

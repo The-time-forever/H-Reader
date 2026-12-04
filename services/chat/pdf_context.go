@@ -27,20 +27,22 @@ func (p *pdfLocations) remember(location PDFLocation) PDFLocation {
 }
 
 type pdfContextExcerpt struct {
-	SourceType string `json:"sourceType,omitempty"`
-	ID         string `json:"id"`
-	Ref        string `json:"ref"`
-	Page       int    `json:"page"`
-	Text       string `json:"text"`
-	Part       string `json:"part,omitempty"`
-	Layout     string `json:"layout,omitempty"`
-	Offset     *int   `json:"offset,omitempty"`
-	NextOffset *int   `json:"nextOffset,omitempty"`
-	BeforeRef  string `json:"beforeRef,omitempty"`
-	AfterRef   string `json:"afterRef,omitempty"`
-	Truncated  bool   `json:"truncated,omitempty"`
-	Uncertain  bool   `json:"uncertain,omitempty"`
-	Notice     string `json:"notice,omitempty"`
+	SourceType      string       `json:"sourceType,omitempty"`
+	ID              string       `json:"id"`
+	Ref             string       `json:"ref"`
+	Page            int          `json:"page"`
+	Rects           [][4]float64 `json:"rects,omitempty"`
+	CoordinateSpace string       `json:"coordinateSpace,omitempty"`
+	Text            string       `json:"text"`
+	Part            string       `json:"part,omitempty"`
+	Layout          string       `json:"layout,omitempty"`
+	Offset          *int         `json:"offset,omitempty"`
+	NextOffset      *int         `json:"nextOffset,omitempty"`
+	BeforeRef       string       `json:"beforeRef,omitempty"`
+	AfterRef        string       `json:"afterRef,omitempty"`
+	Truncated       bool         `json:"truncated,omitempty"`
+	Uncertain       bool         `json:"uncertain,omitempty"`
+	Notice          string       `json:"notice,omitempty"`
 }
 
 func (p *pdfLocations) addSources(input []PDFSource, offset, characterLimit int) (string, []PDFSource) {
@@ -84,6 +86,7 @@ func (p *pdfLocations) addSources(input []PDFSource, offset, characterLimit int)
 		}
 		remaining -= len(text)
 		excerpt := pdfContextExcerpt{SourceType: source.SourceType, ID: source.ID, Ref: source.Ref, Page: source.Page, Text: string(text),
+			Rects: source.Rects, CoordinateSpace: source.CoordinateSpace,
 			Truncated: source.Truncated, Uncertain: source.Uncertain, Notice: source.Notice,
 			Part: source.Part, Layout: source.Layout, Offset: source.Offset, NextOffset: source.NextOffset}
 		if strings.TrimSpace(excerpt.Text) == "" {

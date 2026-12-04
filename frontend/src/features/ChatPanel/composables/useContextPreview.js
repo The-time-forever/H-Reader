@@ -31,15 +31,12 @@ export function useContextPreview(input, requestPreview) {
     let current = true;
     const timer = setTimeout(async () => {
       try {
-        const initial = draft.anchor
-          ? await draft.reader.readInitialPdfPage(draft.anchor, draft.bookPath)
-          : { sources: [] };
         if (!current) return;
-        const pdf = draft.documentId && (draft.tools || draft.anchor) ? {
+        const pdf = draft.documentId && (draft.tools || draft.anchors?.length) ? {
           bookPath: draft.bookPath, documentId: draft.documentId,
           pageCount: Number(draft.reader.totalPages) || 0,
           tools: draft.tools, vision: draft.tools && draft.vision,
-          anchor: draft.anchor, initial: initial.sources,
+          anchors: draft.anchors || [], initial: [],
         } : null;
         const result = await requestPreview(draft.scopeType, draft.bookPath, draft.sessionId,
           draft.text, draft.imageCount, pdf);

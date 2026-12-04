@@ -1,0 +1,133 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRenderer, ref, watch, onBeforeUnmount } from 'vue';
+import { createStreamEventBuffer } from './streamChunks.js';
+
+// Substitute only the desktop bridge; run the production composable in a Vue scope.
+const source = readFileSync(new URL('./useChatStream.js', import.meta.url), 'utf8')
+  .replace(/^import .*;\n/gm, '').replace('export function useChatStream', 'function useChatStream');
+const load = new Function('ref', 'watch', 'onBeforeUnmount', 'Events', 'ChatService',
+  'listenForPdfTools', 'createStreamEventBuffer', 'newStreamRequestID', `${source}\nreturn useChatStream;`);
+
+for (const mode of ['insert', 'ask', 'explain']) {
+  for (const tools of [true, false]) {
+    test(`${mode} sends selection without pre-reading, PDF tools ${tools ? 'on' : 'off'}`, async () => {
+      const sent = [];
+      let reads = 0;
+      const useChatStream = load(ref, watch, onBeforeUnmount, { On: () => () => {} }, {
+        StreamPdfSessionQuestion: async request => sent.push(request),
+        CancelPdfQuestion: async () => {},
+      }, () => () => {}, createStreamEventBuffer, () => 'request');
+      const anchor = { documentId: 'document', quote: 'unique selected words', regions: [{ page: 5,
+        rects: [[40, 600, 160, 612]], part: 'left', layout: 'left-right' }] };
+      const messages = ref([]);
+      const draft = ref('My question');
+      const draftAnchor = ref(mode === 'insert' ? [anchor] : []);
+      const attachments = ref([]);
+      const error = ref('');
+      let chat;
+      const renderer = createRenderer({ createComment: () => ({}), insert() {}, remove() {},
+        parentNode: () => null, nextSibling: () => null });
+      const app = renderer.createApp({ setup() {
+        chat = useChatStream(ref('session'), ref(false), messages, error, async () => {}, async () => {},
+          async () => {}, async () => {}, { scopeType: 'book', bookPath: '/test.pdf', readerRef: {
+            getPdfDocumentId: () => 'document', totalPages: 10, executePdfTool() {},
+            readInitialPdfPage() { reads++; throw new Error('must not read'); },
+          } }, draft, attachments, draftAnchor, ref(tools), ref(false));
+        return () => null;
+      } });
+      app.mount({});
+      try {
+        await chat.sendMessage(mode === 'insert' ? {} : {
+          content: mode === 'explain' ? '解释以下内容' : 'My question',
+          pdfAnchor: anchor, includeAttachments: false,
+        });
+        assert.equal(error.value, '');
+        assert.equal(sent.length, 1);
+        assert.deepEqual(sent[0].initial, []);
+        assert.deepEqual(sent[0].anchors, [anchor]);
+        assert.equal(sent[0].tools, tools);
+        assert.equal(reads, 0);
+        assert.equal(messages.value[0].pdfAnchors[0].quote, anchor.quote);
+        assert.doesNotMatch(sent[0].message, /unique selected words/);
+        if (mode === 'insert') {
+          assert.equal(draft.value, '');
+          assert.deepEqual(draftAnchor.value, []);
+        }
+      } finally { app.unmount(); }
+    });
+  }
+}
+
+function mountSender(anchors, sendRequest = async () => {}) {
+  const sent = [];
+  const useChatStream = load(ref, watch, onBeforeUnmount, { On: () => () => {} }, {
+    StreamPdfSessionQuestion: async request => { sent.push(request); await sendRequest(request); },
+    CancelPdfQuestion: async () => {},
+  }, () => () => {}, createStreamEventBuffer, () => 'multi-request');
+  const messages = ref([]);
+  const draft = ref('Compare these selections');
+  const selections = ref(anchors);
+  const error = ref('');
+  let chat;
+  const renderer = createRenderer({ createComment: () => ({}), insert() {}, remove() {},
+    parentNode: () => null, nextSibling: () => null });
+  const app = renderer.createApp({ setup() {
+    chat = useChatStream(ref('session'), ref(false), messages, error, async () => {}, async () => {},
+      async () => {}, async () => {}, { scopeType: 'book', bookPath: '/test.pdf', readerRef: {
+        getPdfDocumentId: () => 'document', totalPages: 10, executePdfTool() {},
+      } }, draft, ref([]), selections, ref(true), ref(false));
+    return () => null;
+  } });
+  app.mount({});
+  return { app, chat, sent, messages, draft, selections, error };
+}
+
+const multipleAnchors = [1, 3].map(page => ({ documentId: 'document', quote: `quote ${page}`,
+  regions: [{ page, coordinateSpace: 'percent', rects: [[10,20,45,30]], part: 'left' }] }));
+
+test('sending preserves every selection in both the request and visible message', async () => {
+  const view = mountSender(multipleAnchors);
+  try {
+    await view.chat.sendMessage();
+    assert.equal(view.error.value, '');
+    assert.deepEqual(view.sent[0].anchors, multipleAnchors);
+    assert.deepEqual(view.messages.value[0].pdfAnchors, multipleAnchors);
+    assert.deepEqual(view.selections.value, []);
+  } finally { view.app.unmount(); }
+});
+
+test('an immediate question uses its own selection and keeps the accumulated draft', async () => {
+  const view = mountSender(multipleAnchors);
+  const immediate = { ...multipleAnchors[0], quote: 'immediate quote' };
+  try {
+    await view.chat.sendMessage({ content: 'Explain this', pdfAnchor: immediate, includeAttachments: false });
+    assert.deepEqual(view.sent[0].anchors, [immediate]);
+    assert.deepEqual(view.selections.value, multipleAnchors);
+    assert.equal(view.draft.value, 'Compare these selections');
+  } finally { view.app.unmount(); }
+});
+
+test('a rejected send keeps every selection for retry', async t => {
+  t.mock.method(console, 'error', () => {});
+  const view = mountSender(multipleAnchors, async () => { throw new Error('request rejected'); });
+  try {
+    await view.chat.sendMessage();
+    assert.match(view.error.value, /request rejected/);
+    assert.deepEqual(view.selections.value, multipleAnchors);
+    assert.equal(view.messages.value.length, 0);
+  } finally { view.app.unmount(); }
+});
+
+test('all selections are checked against the active PDF before sending', async t => {
+  t.mock.method(console, 'error', () => {});
+  const anchors = [multipleAnchors[0], { ...multipleAnchors[1], documentId: 'other' }];
+  const view = mountSender(anchors);
+  try {
+    await view.chat.sendMessage();
+    assert.match(view.error.value, /选区已失效/);
+    assert.equal(view.sent.length, 0);
+    assert.deepEqual(view.selections.value, anchors);
+  } finally { view.app.unmount(); }
+});

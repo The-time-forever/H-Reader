@@ -101,10 +101,8 @@
         @send-message="sendMessage"
       >
         <template #options>
+          <PdfSelectionList :anchors="pdfDraftAnchors" compact removable @remove="removePdfSelection" />
           <div v-if="scopeType === 'book' && readerRef" class="pdf-chat-options">
-            <button v-if="pdfDraftAnchor" type="button" @click="pdfDraftAnchor = null">
-              PDF 第 {{ pdfDraftAnchor.regions[0].page }} 页 · 移除
-            </button>
             <label><input v-model="pdfToolsEnabled" type="checkbox"> 允许 AI 查阅 PDF</label>
             <label v-if="pdfToolsEnabled"><input v-model="pdfVisionEnabled" type="checkbox"> 允许读取截图</label>
           </div>
@@ -135,6 +133,8 @@ import { ChatService } from '../../../bindings/hreader/services/chat';
 import { useChatInput, useChatStream, useSession, useTools, useScrollBottom, useMessageActions } from './composables';
 import { SessionList, MessageDisplay, InputArea } from './components';
 import ChatContextStatus from './components/ChatContextStatus.vue';
+import PdfSelectionList from './components/PdfSelectionList.vue';
+import { usePdfSelections } from './composables/usePdfSelections.js';
 import { useContextPreview } from './composables/useContextPreview.js';
 
 // ========================================
@@ -336,10 +336,10 @@ const handleEditMessage = (content) => {
 };
 
 /** 流式响应管理：处理后端推送的实时消息更新 */
-const pdfDraftAnchor = ref(null);
+const { anchors: pdfDraftAnchors, add: addPdfSelection, remove: removePdfSelection, clear: clearPdfSelections } = usePdfSelections();
 const pdfToolsEnabled = ref(true);
 const pdfVisionEnabled = ref(false);
-watch([scopeKey, activeSessionId], () => { pdfDraftAnchor.value = null; }, { flush: 'sync' });
+watch([scopeKey, activeSessionId], clearPdfSelections, { flush: 'sync' });
 
 const { 
   streamSessionId,
@@ -350,7 +350,7 @@ const {
   onStreamChunk,
   onStreamDone,
   onStreamError,
-} = useChatStream(activeSessionId, sending, messages, errorMessage, loadSessionKeepingScroll, refreshSessions, scrollToBottom, createSession, props, draft, attachments, pdfDraftAnchor, pdfToolsEnabled, pdfVisionEnabled);
+} = useChatStream(activeSessionId, sending, messages, errorMessage, loadSessionKeepingScroll, refreshSessions, scrollToBottom, createSession, props, draft, attachments, pdfDraftAnchors, pdfToolsEnabled, pdfVisionEnabled);
 
 
 const changingContextBudget = ref(false);
@@ -367,7 +367,7 @@ const lastModelUsage = computed(() => {
 const contextPreview = useContextPreview(() => ({
   scopeType: props.scopeType, bookPath: scopeBookPath.value,
   sessionId: activeSessionId.value, text: draft.value,
-  imageCount: attachments.value.length, anchor: pdfDraftAnchor.value,
+  imageCount: attachments.value.length, anchors: pdfDraftAnchors.value,
   reader: props.readerRef, documentId: props.readerRef?.getPdfDocumentId?.(),
   tools: props.scopeType === 'book' && !!props.readerRef && pdfToolsEnabled.value,
   vision: pdfVisionEnabled.value, sending: sending.value,
@@ -455,17 +455,22 @@ watch(
 // 公开 API
 // ========================================
 
+let selectionSession;
 const applyPdfSelection = async (content, { sendImmediately = false, trailingNewline = true, onSaved, pdfAnchor } = {}) => {
   if (sendImmediately) {
     if (sending.value) throw new Error('正在生成回复，请稍后重试。');
     return sendMessage({ content, includeAttachments: false, onSaved, pdfAnchor });
   }
 
+  const scope = scopeKey.value;
   if (!activeSessionId.value) {
-    await createSessionAndEnter();
-    if (!activeSessionId.value) throw new Error(errorMessage.value || '创建会话失败，请重试。');
+    selectionSession ??= createSessionAndEnter().finally(() => { selectionSession = null; });
+    await selectionSession;
+    if (scope !== scopeKey.value || !activeSessionId.value) {
+      throw new Error(errorMessage.value || '创建会话失败，请重试。');
+    }
   }
-  if (pdfAnchor) pdfDraftAnchor.value = pdfAnchor;
+  if (pdfAnchor) addPdfSelection(pdfAnchor);
   const separator = draft.value && !draft.value.endsWith('\n') ? '\n' : '';
   if (!pdfAnchor) draft.value += separator + content + (trailingNewline ? '\n' : '');
   await nextTick();

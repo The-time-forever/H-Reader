@@ -53,6 +53,7 @@ type ChatSessionSummary struct {
 type ChatMessageRecord struct {
 	ModelUsage  []ModelRequestUsage `json:"modelUsage,omitempty"`
 	PDFAnchor   *PDFAnchor          `json:"pdfAnchor,omitempty"`
+	PDFAnchors  []PDFAnchor         `json:"pdfAnchors,omitempty"`
 	PDFSources  []PDFSource         `json:"pdfSources,omitempty"`
 	Role        string              `json:"role"`                  // "user" 或 "assistant"
 	Content     string              `json:"content"`               // 消息内容（文本）
