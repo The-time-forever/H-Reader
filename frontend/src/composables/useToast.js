@@ -52,30 +52,39 @@ export async function confirm(options) {
  * 快捷方法：删除确认
  * @param {string} itemName - 被删除的项目名称
  * @param {boolean} irreversible - 是否不可恢复（默认 true）
+ * @param {Object} [anchor] - 浮层触发位置
  * @returns {Promise<boolean>}
  */
-export async function confirmDelete(itemName, irreversible = true) {
+export async function confirmDelete(itemName, irreversible = true, anchor) {
   return await confirm({
     title: '删除确认',
-    message: `确定要删除「${itemName}」吗？${irreversible ? '此操作不可恢复。' : ''}`,
+    message: anchor
+      ? `删除${itemName}？${irreversible ? '此操作不可撤销。' : ''}`
+      : `确定要删除「${itemName}」吗？${irreversible ? '此操作不可恢复。' : ''}`,
     icon: '🗑️',
     confirmText: '删除',
-    cancelText: '取消'
+    cancelText: '取消',
+    anchor,
+    danger: true,
   });
 }
 
 /**
  * 快捷方法：编辑确认
  * @param {string} message - 额外说明（可选）
+ * @param {Object} [anchor] - 浮层触发位置
  * @returns {Promise<boolean>}
  */
-export async function confirmEdit(message = '') {
+export async function confirmEdit(message = '', anchor) {
   return await confirm({
     title: '重新编辑',
-    message: message || '确定要重新编辑这条消息吗？这将删除本轮对话。',
+    message: message || (anchor
+      ? '继续编辑会删除本轮对话。'
+      : '确定要重新编辑这条消息吗？这将删除本轮对话。'),
     icon: '✏️',
-    confirmText: '确定',
-    cancelText: '取消'
+    confirmText: anchor ? '继续编辑' : '确定',
+    cancelText: '取消',
+    anchor,
   });
 }
 

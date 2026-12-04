@@ -27,6 +27,7 @@
         <div
           v-if="message.role === 'assistant'"
           class="chat-message-content markdown-body"
+          @click="copyCodeBlock"
           v-html="getRenderedHtml(index)"
         ></div>
         <!-- 用户消息：显示文本和图片附件 -->
@@ -46,43 +47,56 @@
           <div v-if="message.content" class="chat-message-content">{{ message.content }}</div>
         </div>
         
-        <!-- 📌 标记位置按钮（仅在有 readerRef 时显示） -->
         <div class="message-actions">
           <button
+            v-if="message.content"
+            type="button"
+            class="chat-copy-btn"
+            title="复制 Markdown 原文"
+            aria-label="复制 Markdown 原文"
+            @click="copyText(message.content)"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="8" y="8" width="13" height="13" rx="2" />
+              <path d="M5 16c-1.1 0-2-.9-2-2V5c0-1.1.9-2 2-2h9c1.1 0 2 .9 2 2" />
+            </svg>
+          </button>
+          <button
             v-if="readerRef"
+            type="button"
             class="action-btn"
             @click="startPinMode(index)"
             title="在 PDF 中标记此对话的位置"
+            aria-label="在 PDF 中标记此对话的位置"
           >
-            📌
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5a4 4 0 0 1-4 4v2h16v-2a4 4 0 0 1-4-4M12 15v7" />
+            </svg>
           </button>
-          <!-- 用户消息：显示重新编辑和删除按钮 -->
-          <template v-if="message.role === 'user' && isLastRound(index)">
-            <button
-              class="action-btn"
-              @click="onEditMessage(index)"
-              title="重新编辑这条消息"
-            >
-              ✏️
-            </button>
-            <button
-              class="action-btn"
-              @click="onDeleteRound(index)"
-              title="删除本轮对话"
-            >
-              🗑️
-            </button>
-          </template>
-          <!-- AI 消息：只显示删除按钮 -->
-          <template v-else-if="message.role === 'assistant' && isLastRound(index)">
-            <button
-              class="action-btn"
-              @click="onDeleteRound(index)"
-              title="删除本轮对话"
-            >
-              🗑️
-            </button>
-          </template>
+          <button
+            v-if="message.role === 'user' && isLastRound(index)"
+            type="button"
+            class="action-btn"
+            @click="onEditMessage(index, $event)"
+            title="重新编辑这条消息"
+            aria-label="重新编辑这条消息"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m14 6 4 4M4 16 16.5 3.5a2.8 2.8 0 0 1 4 4L8 20l-5 1z" />
+            </svg>
+          </button>
+          <button
+            v-if="(message.role === 'user' || message.role === 'assistant') && isLastRound(index)"
+            type="button"
+            class="action-btn"
+            @click="onDeleteRound(index, $event)"
+            title="删除本轮对话"
+            aria-label="删除本轮对话"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 6h18M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m4 0V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2m-5 4v8m4-8v8" />
+            </svg>
+          </button>
         </div>
       </div>
     </div>
@@ -104,6 +118,7 @@
 import { ref, watch, onBeforeUnmount } from 'vue';
 import { confirmDelete, confirmEdit } from '../../../composables/useToast';
 import { previewImage } from '../../../composables/useImagePreview';
+import { copyCodeBlock, copyText } from '../composables/chatCopy';
 
 // ========================================
 // Props 定义
@@ -203,7 +218,7 @@ const renderMessage = (message, index) => {
   }
 
   // 直接渲染，不做防抖
-  renderedHtml.value[index] = props.renderMarkdown(message.content, index === props.streamingMessageIndex);
+  renderedHtml.value[index] = props.renderMarkdown(message.content, index === props.streamingMessageIndex, { copyCode: true });
 };
 
 /**
@@ -321,18 +336,26 @@ const startPinMode = (messageIndex) => {
   props.readerRef.startSelectionMode(props.sessionId, messageIndex, messagePreview);
 };
 
+function confirmationAnchor(event) {
+  return {
+    trigger: event.currentTarget,
+    pointer: event.detail > 0 ? { x: event.clientX, y: event.clientY } : null,
+  };
+}
+
 /**
  * 处理重新编辑消息（包装函数）
  * @param {number} messageIndex - 消息索引
+ * @param {MouseEvent} event - 触发确认的点击事件
  */
-const onEditMessage = async (messageIndex) => {
+const onEditMessage = async (messageIndex, event) => {
   if (!props.handleEditMessage) {
     console.warn('handleEditMessage 未提供');
     return;
   }
   
   // 显示确认框
-  const confirmed = await confirmEdit();
+  const confirmed = await confirmEdit('', confirmationAnchor(event));
   if (!confirmed) {
     return;
   }
@@ -346,15 +369,16 @@ const onEditMessage = async (messageIndex) => {
 /**
  * 处理删除本轮对话（包装函数）
  * @param {number} messageIndex - 消息索引
+ * @param {MouseEvent} event - 触发确认的点击事件
  */
-const onDeleteRound = async (messageIndex) => {
+const onDeleteRound = async (messageIndex, event) => {
   if (!props.handleDeleteRound) {
     console.warn('handleDeleteRound 未提供');
     return;
   }
   
   // 显示确认框
-  const confirmed = await confirmDelete('本轮对话');
+  const confirmed = await confirmDelete('本轮对话', true, confirmationAnchor(event));
   if (!confirmed) {
     return;
   }
@@ -590,11 +614,9 @@ onBeforeUnmount(() => {
   color: var(--text-secondary);
 }
 
-.chat-message-content.markdown-body :deep(pre) {
+.chat-message-content.markdown-body :deep(.copyable-code-block) {
   margin: 0.75em 0;
   width: auto;
-  padding: 12px 14px;
-  overflow: auto;
   max-width: 100%;
   box-sizing: border-box;
   border-radius: 12px;
@@ -602,6 +624,11 @@ onBeforeUnmount(() => {
   background: #f6f8fa;
   color: #24292f;
   white-space: pre;
+}
+
+.chat-message-content.markdown-body :deep(.copyable-code-block > pre) {
+  padding: 12px 14px;
+  background: transparent;
 }
 
 .chat-message-content.markdown-body :deep(pre code) {
@@ -683,28 +710,20 @@ onBeforeUnmount(() => {
   line-height: 1.6;
 }
 
-/* ========================================
-   📌 大头针标记按钮样式
-   ======================================== */
-
-/* 消息操作按钮容器 */
 .message-actions {
-  margin-top: 8px;
+  margin-top: 6px;
   display: flex;
-  gap: 6px;
+  gap: 4px;
   justify-content: flex-end;
 }
 
-/* 无边框图标按钮 */
 .action-btn {
-  padding: 4px 8px;
-  font-size: 16px;
-  color: #666;
+  padding: 0;
+  color: var(--text-secondary);
   background: transparent;
   border: none;
   border-radius: 4px;
   cursor: pointer;
-  transition: all 0.2s ease;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -712,14 +731,19 @@ onBeforeUnmount(() => {
   height: 28px;
 }
 
-.action-btn:hover {
-  background: rgba(0, 0, 0, 0.08);
-  color: #333;
-  transform: scale(1.1);
+.action-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.action-btn:active {
-  transform: scale(0.95);
+.action-btn:hover {
+  background: rgba(0, 0, 0, 0.08);
+  color: var(--text-primary);
 }
 
 /* 📌 大头针导航高亮效果 */

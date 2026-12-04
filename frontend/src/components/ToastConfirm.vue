@@ -1,26 +1,46 @@
 <template>
   <Teleport to="body">
     <Transition name="toast-fade">
-      <div v-if="visible" class="toast-overlay">
-        <div class="toast-confirm">
+      <div
+        v-if="visible"
+        class="toast-overlay"
+        :class="{ 'toast-overlay-anchored': options.anchor }"
+        @click.self="options.anchor && handleCancel()"
+      >
+        <div
+          ref="panel"
+          class="toast-confirm"
+          :class="{ 'toast-confirm-anchored': options.anchor }"
+          :style="options.anchor ? position : undefined"
+          :role="options.anchor ? 'alertdialog' : undefined"
+          :aria-modal="options.anchor ? 'true' : undefined"
+          :aria-labelledby="options.anchor ? 'toast-confirm-title' : undefined"
+          :aria-describedby="options.anchor ? 'toast-confirm-message' : undefined"
+          @keydown="handleKeydown"
+        >
           <div class="toast-header">
-            <span class="toast-icon">{{ options.icon || '⚠️' }}</span>
-            <h3 class="toast-title">{{ options.title || '确认操作' }}</h3>
+            <span v-if="!options.anchor" class="toast-icon">{{ options.icon }}</span>
+            <h3 id="toast-confirm-title" class="toast-title">{{ options.title }}</h3>
           </div>
           
           <div class="toast-content">
-            <p>{{ options.message }}</p>
+            <p id="toast-confirm-message">{{ options.message }}</p>
           </div>
           
           <div class="toast-actions">
-            <button 
+            <button
+              ref="cancelButton"
+              type="button"
               class="toast-btn toast-btn-cancel"
               @click="handleCancel"
             >
               {{ options.cancelText || '取消' }}
             </button>
-            <button 
+            <button
+              ref="confirmButton"
+              type="button"
               class="toast-btn toast-btn-confirm"
+              :class="{ 'toast-btn-danger': options.anchor && options.danger }"
               @click="handleConfirm"
             >
               {{ options.confirmText || '确定' }}
@@ -33,11 +53,33 @@
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { nextTick, onBeforeUnmount, ref } from 'vue';
 
 const visible = ref(false);
 const options = ref({});
+const panel = ref(null);
+const cancelButton = ref(null);
+const confirmButton = ref(null);
+const position = ref({});
 let resolvePromise = null;
+
+function positionPanel() {
+  const anchor = options.value.anchor;
+  if (!anchor || !panel.value) return;
+
+  const { clientWidth, clientHeight } = document.documentElement;
+  const { width, height } = panel.value.getBoundingClientRect();
+  const gap = 8;
+  const rect = anchor.trigger.getBoundingClientRect();
+  const x = anchor.pointer?.x ?? rect.right;
+  const below = (anchor.pointer?.y ?? rect.bottom) + gap;
+  const above = (anchor.pointer?.y ?? rect.top) - gap - height;
+  const top = below + height <= clientHeight - gap ? below : above;
+  position.value = {
+    left: `${Math.max(gap, Math.min(x - width, clientWidth - width - gap))}px`,
+    top: `${Math.max(gap, Math.min(top, clientHeight - height - gap))}px`,
+  };
+}
 
 /**
  * 显示确认框
@@ -50,34 +92,62 @@ let resolvePromise = null;
  * @returns {Promise<boolean>} 用户点击确定返回 true，取消返回 false
  */
 const show = (opts) => {
+  if (resolvePromise) settle(false);
+
   return new Promise((resolve) => {
     options.value = {
       title: opts.title || '确认操作',
       message: opts.message,
       icon: opts.icon || '⚠️',
       confirmText: opts.confirmText || '确定',
-      cancelText: opts.cancelText || '取消'
+      cancelText: opts.cancelText || '取消',
+      anchor: opts.anchor,
+      danger: opts.danger,
     };
+    position.value = { visibility: 'hidden' };
     visible.value = true;
     resolvePromise = resolve;
+
+    if (opts.anchor) {
+      nextTick(async () => {
+        if (resolvePromise !== resolve) return;
+        positionPanel();
+        window.addEventListener('resize', positionPanel);
+        await nextTick();
+        if (resolvePromise === resolve) cancelButton.value?.focus({ preventScroll: true });
+      });
+    }
   });
 };
 
-const handleConfirm = () => {
+function settle(confirmed) {
+  const trigger = options.value.anchor?.trigger;
+  window.removeEventListener('resize', positionPanel);
   visible.value = false;
-  if (resolvePromise) {
-    resolvePromise(true);
-    resolvePromise = null;
-  }
-};
+  const resolve = resolvePromise;
+  resolvePromise = null;
+  if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+  resolve?.(confirmed);
+}
 
-const handleCancel = () => {
-  visible.value = false;
-  if (resolvePromise) {
-    resolvePromise(false);
-    resolvePromise = null;
+const handleConfirm = () => settle(true);
+const handleCancel = () => settle(false);
+
+function handleKeydown(event) {
+  if (!options.value.anchor) return;
+
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    handleCancel();
+  } else if (event.key === 'Tab') {
+    event.preventDefault();
+    const nextButton = document.activeElement === cancelButton.value ? confirmButton : cancelButton;
+    nextButton.value?.focus();
   }
-};
+}
+
+onBeforeUnmount(() => settle(false));
 
 // 暴露方法给外部使用
 defineExpose({
@@ -204,6 +274,83 @@ defineExpose({
 
 .toast-fade-leave-active .toast-confirm {
   animation: slideOut 0.3s ease-in;
+}
+
+.toast-overlay-anchored {
+  background: transparent;
+  backdrop-filter: none;
+}
+
+.toast-confirm.toast-confirm-anchored {
+  position: fixed;
+  box-sizing: border-box;
+  width: 256px;
+  min-width: 0;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  border: 1px solid #e2e5ea;
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgb(24 32 44 / 12%);
+  animation: none;
+}
+
+.toast-confirm-anchored .toast-header {
+  padding: 12px 14px 0;
+  border: 0;
+}
+
+.toast-confirm-anchored .toast-title {
+  font-size: 14px;
+}
+
+.toast-confirm-anchored .toast-content {
+  padding: 6px 14px 10px;
+}
+
+.toast-confirm-anchored .toast-content p {
+  font-size: 13px;
+  color: #5b626d;
+}
+
+.toast-confirm-anchored .toast-actions {
+  gap: 6px;
+  padding: 0 14px 12px;
+}
+
+.toast-confirm-anchored .toast-btn {
+  padding: 5px 10px;
+  font-size: 13px;
+  transition: background-color 0.12s ease;
+}
+
+.toast-confirm-anchored .toast-btn-confirm {
+  background: #e8edf5;
+  color: #283d5b;
+}
+
+.toast-confirm-anchored .toast-btn-confirm:hover {
+  background: #dce5f1;
+  transform: none;
+  box-shadow: none;
+}
+
+.toast-confirm-anchored .toast-btn-danger {
+  background: #faebeb;
+  color: #922e35;
+}
+
+.toast-confirm-anchored .toast-btn-danger:hover {
+  background: #f4dede;
+}
+
+.toast-overlay-anchored.toast-fade-enter-active,
+.toast-overlay-anchored.toast-fade-leave-active {
+  transition-duration: 0.12s;
+}
+
+.toast-overlay-anchored.toast-fade-leave-active {
+  pointer-events: none;
 }
 
 @keyframes slideOut {

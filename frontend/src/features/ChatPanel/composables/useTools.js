@@ -94,65 +94,63 @@ export function useTools() {
     },
   });
 
-  /**
-   * 渲染 Markdown 内容为 HTML
-   * 
-   * @param {string} content - 原始文本内容
-   * @returns {string} 渲染后的 HTML 字符串
-   * 
-   * @example
-   * const html = renderMarkdown('# Hello\n**World**');
-   * // 返回: "<h1>Hello</h1><p><strong>World</strong></p>"
-   */
-  const renderMarkdown = (content, streaming = false) => {
-    const text = String(content || '');
-    
-    let processedText = text;
-            
-    // 步骤 1: 保护代码块和行内代码
-    const codeBlocks = [];
+  for (const rule of ['fence', 'code_block']) {
+    const renderCode = markdownRenderer.renderer.rules[rule];
+    markdownRenderer.renderer.rules[rule] = (tokens, index, options, env, renderer) => {
+      const codeHtml = renderCode(tokens, index, options, env, renderer);
+      if (!env.copyCode) return codeHtml;
+
+      return `<div class="copyable-code-block"><button type="button" class="code-copy-btn"
+        title="复制代码" aria-label="复制代码"><svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="8" y="8" width="13" height="13" rx="2" />
+        <path d="M5 16c-1.1 0-2-.9-2-2V5c0-1.1.9-2 2-2h9c1.1 0 2 .9 2 2" />
+        </svg></button>${codeHtml}</div>\n`;
+    };
+  }
+
+  function normalizeMath(text, streaming) {
     const inlineCodes = [];
-    
-    processedText = processedText.replace(/```[\s\S]*?```/g, (match) => {
-        codeBlocks.push(match);
-        return `__CODE_BLOCK_${codeBlocks.length - 1}__`;
+    const protectedText = text.replace(/`[^`]+`/g, (code) => {
+      const marker = `__INLINE_CODE_${inlineCodes.length}__`;
+      inlineCodes.push(code);
+      return marker;
     });
-    
-    processedText = processedText.replace(/`[^`]+`/g, (match) => {
-        inlineCodes.push(match);
-        return `__INLINE_CODE_${inlineCodes.length - 1}__`;
-    });
-    
-    // 步骤 2: 转换 [...] 格式为 $$...$$
+
     const bareBlockMath = streaming
-        ? /(?:^|\n)\[([^\]]+)\](?=\r?\n)/g
-        : /(?:^|\n)\[([^\]]+)\](?=$|\n)/gm;
-    processedText = processedText.replace(bareBlockMath, (_, formula) => {
-        return `\n$$${formula.trim()}$$\n`;
-    });
-    
-    // 步骤 3: 转换  \[...\] 格式
-    processedText = processedText.replace(/\\\[([^\]]+?)\\\]/g, (_, formula) => {
-        return `$$${formula}$$`;
-    });
-    
-    // 步骤 4: 清理 $...$ 外侧的空格
-    processedText = processedText.replace(/\$\x20*([^\n$]+?)\x20*\$/g, (_, formula) => {
-        const trimmedFormula = formula.trim();
-        return `$${trimmedFormula}$`;
-    });
-    
-    // 步骤 5: 恢复代码块和行内代码
-    processedText = processedText.replace(/__CODE_BLOCK_(\d+)__/g, (_, index) => {
-        return codeBlocks[parseInt(index)];
-    });
-    
-    processedText = processedText.replace(/__INLINE_CODE_(\d+)__/g, (_, index) => {
-        return inlineCodes[parseInt(index)];
-    });
-    
-    return markdownRenderer.render(processedText);
-  };
+      ? /(?:^|\n)\[([^\]]+)\](?=\r?\n)/g
+      : /(?:^|\n)\[([^\]]+)\](?=$|\n)/gm;
+
+    return protectedText
+      .replace(bareBlockMath, (_, formula) => `\n$$${formula.trim()}$$\n`)
+      .replace(/\\\[([^\]]+?)\\\]/g, (_, formula) => `$$${formula}$$`)
+      .replace(/\$\x20*([^\n$]+?)\x20*\$/g, (_, formula) => `$${formula.trim()}$`)
+      .replace(/__INLINE_CODE_(\d+)__/g, (marker, index) => inlineCodes[index] ?? marker);
+  }
+
+  function renderMarkdown(content, streaming = false, { copyCode = false } = {}) {
+    const text = String(content || '').replace(/\r\n?/g, '\n');
+    const lines = text.split('\n');
+    const tokens = [];
+    markdownRenderer.block.parse(text, markdownRenderer, {}, tokens);
+
+    // 公式预处理只作用于代码块以外的文本，保留代码中的空白和公式符号。
+    const parts = [];
+    let nextLine = 0;
+    for (const { type, map } of tokens) {
+      if (type !== 'fence' && type !== 'code_block') continue;
+      const [start, end] = map;
+      if (nextLine < start) {
+        parts.push(normalizeMath(lines.slice(nextLine, start).join('\n'), false));
+      }
+      parts.push(lines.slice(start, end).join('\n'));
+      nextLine = end;
+    }
+    if (nextLine < lines.length) {
+      parts.push(normalizeMath(lines.slice(nextLine).join('\n'), streaming));
+    }
+
+    return markdownRenderer.render(parts.join('\n'), { copyCode });
+  }
 
   return {
     renderMarkdown,

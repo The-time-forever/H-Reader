@@ -1,0 +1,50 @@
+.chat-copy-btn,
+.code-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: var(--text-secondary, #57606a);
+  background: transparent;
+  cursor: pointer;
+}
+
+.chat-copy-btn svg,
+.code-copy-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chat-copy-btn:hover,
+.code-copy-btn:hover {
+  background: rgb(0 0 0 / 8%);
+  color: var(--text-primary, #24292f);
+}
+
+.copyable-code-block {
+  position: relative;
+}
+
+.copyable-code-block > pre {
+  margin: 0 34px 0 0;
+  overflow: auto;
+}
+
+.copyable-code-block > .code-copy-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+
+body:has(.inline-ask-popup) .notice-region {
+  z-index: 10004;
+}

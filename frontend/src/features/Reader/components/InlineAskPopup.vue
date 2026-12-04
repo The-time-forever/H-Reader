@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useTools } from '../../ChatPanel/composables/useTools';
+import { copyCodeBlock, copyText } from '../../ChatPanel/composables/chatCopy';
 
 const props = defineProps({
   conversation: { type: Object, required: true },
@@ -71,7 +72,9 @@ const messages = computed(() => {
   const { messages, pending } = props.conversation;
   return (pending ? [...messages, pending.question, pending.answer] : messages).map(message => ({
     ...message,
-    html: message.role === 'assistant' ? renderMarkdown(message.content, message.streaming) : '',
+    html: message.role === 'assistant'
+      ? renderMarkdown(message.content, message.streaming, { copyCode: true })
+      : '',
   }));
 });
 
@@ -166,9 +169,8 @@ function handleKeydown(event) {
             :class="message.role === 'assistant' ? 'inline-answer' : 'inline-question'"
           >
             <template v-if="message.role === 'assistant'">
-              <div v-if="message.content" class="inline-markdown" v-html="message.html"></div>
+              <div v-if="message.content" class="inline-markdown" @click="copyCodeBlock" v-html="message.html"></div>
               <span v-else role="status">等待回答…</span>
-              <button v-if="!message.streaming" class="inline-save-note" type="button" @click="emit('save-note', message.content)">记为笔记</button>
             </template>
             <template v-else>
               <div v-if="message.attachments?.length" class="inline-attachments">
@@ -185,6 +187,26 @@ function handleKeydown(event) {
               </div>
               {{ message.content }}
             </template>
+            <div v-if="message.content" class="inline-message-actions">
+              <button
+                v-if="message.role === 'assistant' && !message.streaming"
+                class="inline-save-note"
+                type="button"
+                @click="emit('save-note', message.content)"
+              >记为笔记</button>
+              <button
+                class="chat-copy-btn"
+                type="button"
+                title="复制 Markdown 原文"
+                aria-label="复制 Markdown 原文"
+                @click="copyText(message.content)"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="8" y="8" width="13" height="13" rx="2" />
+                  <path d="M5 16c-1.1 0-2-.9-2-2V5c0-1.1.9-2 2-2h9c1.1 0 2 .9 2 2" />
+                </svg>
+              </button>
+            </div>
           </article>
         </div>
         <div v-if="conversation.error" class="inline-error" role="alert">{{ conversation.error }}</div>
@@ -266,7 +288,7 @@ header {
   justify-content: space-between;
 }
 
-button {
+button:where(:not(.chat-copy-btn)) {
   padding: 5px 8px;
   border: 1px solid #ccdbe9;
   border-radius: 6px;
@@ -334,6 +356,25 @@ blockquote {
 
 .inline-markdown :deep(p) {
   margin: 0 0 6px;
+}
+
+.inline-markdown :deep(.copyable-code-block) {
+  margin: 6px 0;
+  border: 1px solid #d8e0e9;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.inline-markdown :deep(.copyable-code-block > pre) {
+  padding: 8px;
+  background: transparent;
+}
+
+.inline-message-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
 }
 
 .inline-markdown :deep(pre),
@@ -404,7 +445,7 @@ blockquote {
 }
 
 .inline-save-note {
-  margin-top: 4px;
+  margin-inline-end: auto;
 }
 
 form {
