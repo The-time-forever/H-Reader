@@ -67,6 +67,7 @@ function mountSender(anchors, sendRequest = async () => {}) {
     CancelPdfQuestion: async () => {},
   }, () => () => {}, createStreamEventBuffer, () => 'multi-request');
   const messages = ref([]);
+  const sending = ref(false);
   const draft = ref('Compare these selections');
   const selections = ref(anchors);
   const error = ref('');
@@ -74,14 +75,14 @@ function mountSender(anchors, sendRequest = async () => {}) {
   const renderer = createRenderer({ createComment: () => ({}), insert() {}, remove() {},
     parentNode: () => null, nextSibling: () => null });
   const app = renderer.createApp({ setup() {
-    chat = useChatStream(ref('session'), ref(false), messages, error, async () => {}, async () => {},
+    chat = useChatStream(ref('session'), sending, messages, error, async () => {}, async () => {},
       async () => {}, async () => {}, { scopeType: 'book', bookPath: '/test.pdf', readerRef: {
         getPdfDocumentId: () => 'document', totalPages: 10, executePdfTool() {},
       } }, draft, ref([]), selections, ref(true), ref(false));
     return () => null;
   } });
   app.mount({});
-  return { app, chat, sent, messages, draft, selections, error };
+  return { app, chat, sent, messages, draft, selections, error, sending };
 }
 
 const multipleAnchors = [1, 3].map(page => ({ documentId: 'document', quote: `quote ${page}`,
@@ -161,5 +162,25 @@ for (const outcome of ['success', 'failure', 'switched-book']) {
       }
       assert.equal(refreshes, outcome === 'success' ? 1 : 0);
     } finally { app.unmount(); }
+  });
+}
+
+
+for (const outcome of ['success', 'stream-error', 'request-error']) {
+  test(`generation navigation lock is released after ${outcome}`, async t => {
+    t.mock.method(console, 'error', () => {});
+    const view = mountSender(multipleAnchors, async () => {
+      if (outcome === 'request-error') throw new Error('request failed');
+    });
+    try {
+      assert.equal(view.sending.value, false);
+      await view.chat.sendMessage();
+      if (outcome !== 'request-error') {
+        assert.equal(view.sending.value, true);
+        if (outcome === 'success') await view.chat.onStreamDone({ data: 'answer' });
+        else await view.chat.onStreamError({ data: 'stream failed' });
+      }
+      assert.equal(view.sending.value, false);
+    } finally { view.app.unmount(); }
   });
 }

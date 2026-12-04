@@ -24,6 +24,8 @@
           class="chat-header-btn"
           type="button"
           @click="backToSessions"
+          :aria-disabled="sending"
+          :title="sending ? '正在生成回答，请稍后再离开' : '返回会话列表'"
         >
           返回
         </button>
@@ -255,8 +257,9 @@ const scrollToBottom = async (force = false) => {
  * 只在“进入会话”这类调用点使用，避免把滚动语义塞回 loadSession 内部。
  */
 const loadSessionAndScroll = async (sessionId, options = {}) => {
-  await loadSession(sessionId, options);
+  if (!await loadSession(sessionId, options)) return false;
   await scrollToBottom();
+  return true;
 };
 
 /**
@@ -294,6 +297,7 @@ const {
 
 /** 会话管理：处理会话列表、创建、加载、删除等操作 */
 const { 
+  canLeaveSession,
   sessions, 
   activeSessionId, 
   sessionContext,
@@ -307,7 +311,7 @@ const {
   backToSessions, 
   deleteSession,
   updateSessionTitle
-} = useSession(props, scopeTitle, scopeBookPath, errorMessage, scrollToBottom, resetScrollState, clearInput);
+} = useSession(props, scopeTitle, scopeBookPath, errorMessage, scrollToBottom, resetScrollState, clearInput, sending);
 
 /** 消息操作管理：处理回滚、重新编辑、删除等操作 */
 const {
@@ -495,6 +499,7 @@ const addScreenshotToDraft = async (dataUrl, onSaved) => {
 };
 
 defineExpose({
+  canLeaveSession,
   applyPdfSelection,
   addScreenshotToDraft,
   /** 切换到指定会话（不自动滚动） */

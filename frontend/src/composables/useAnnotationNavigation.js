@@ -32,6 +32,7 @@ export function useAnnotationNavigation({
    * @param {number} data.messageIndex - 目标消息索引
    */
   const handleNavigateToMessage = async ({ sessionId, messageIndex }) => {
+    if (chatPanelRef.value?.canLeaveSession?.() === false) return;
     console.log('导航到会话:', sessionId, '消息索引:', messageIndex);
     
     // 1. 如果聊天面板未打开，先打开（复用 toggleChatPanel 的自适应逻辑）
@@ -45,7 +46,7 @@ export function useAnnotationNavigation({
     if (chatPanelRef.value && typeof chatPanelRef.value.loadSession === 'function') {
       // 注意：这里需要直接调用 loadSession，而不是 switchSession
       // 因为 switchSession 会自动滚动到底部，干扰我们的定位
-      await chatPanelRef.value.loadSession(sessionId);
+      if (await chatPanelRef.value.loadSession(sessionId) === false) return;
       console.log('已切换到会话:', sessionId);
     } else {
       console.warn('ChatPanel 未暴露 loadSession 方法');

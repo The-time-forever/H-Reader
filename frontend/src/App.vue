@@ -382,6 +382,7 @@ onBeforeUnmount(() => {
  * @param {Object} book - 书籍对象，包含 title 和 path 属性
  */
 const openBook = async (book) => {
+  if (chatPanelRef.value?.canLeaveSession?.() === false) return;
   // 步骤 1-2: 设置书籍信息和切换视图
   currentBookTitle.value = book.title;
   currentBookPath.value = book.path;
@@ -429,7 +430,9 @@ const openBook = async (book) => {
  * - 用户离开时的页码已经被异步保存到后端
  */
 const goBack = async () => {
+  if (chatPanelRef.value?.canLeaveSession?.() === false) return;
   if (readerRef.value && !await readerRef.value.flushNote()) return;
+  if (chatPanelRef.value?.canLeaveSession?.() === false) return;
   view.value = 'library';
   currentBookPath.value = '';  // 清空路径，触发 Reader 卸载
   pdfSource.value = null;

@@ -18,9 +18,10 @@
  */
 
 import { ref } from 'vue';
+import { showNotice } from '../../../composables/useNotice.js';
 import { ChatService } from '../../../../bindings/hreader/services/chat';
 
-export function useSession(props, scopeTitle, scopeBookPath, errorMessage, scrollToBottom, resetScrollState, clearInput) {
+export function useSession(props, scopeTitle, scopeBookPath, errorMessage, scrollToBottom, resetScrollState, clearInput, sending) {
   // ========================================
   // 响应式状态
   // ========================================
@@ -30,6 +31,12 @@ export function useSession(props, scopeTitle, scopeBookPath, errorMessage, scrol
   
   /** 当前活跃的会话 ID：空字符串表示在会话列表页 */
   const activeSessionId = ref('');
+
+  const canLeaveSession = () => {
+    if (!sending?.value) return true;
+    showNotice('正在生成回答，请稍后再离开');
+    return false;
+  };
   const sessionContext = ref(null);
   
   /** 当前会话的消息列表：按时间顺序排列 */
@@ -120,11 +127,12 @@ const upsertSessionSummary = (summary) => {
  * @param {boolean} options.keepSelection - 是否保持当前选中状态（不更新列表）
  */
 const loadSession = async (sessionId, options = {}) => {
-  if (!sessionId) return;
+  if (!sessionId || !canLeaveSession()) return false;
   loadingMessages.value = true;
   errorMessage.value = '';
   try {
     const detail = await ChatService.LoadSession(props.scopeType, scopeBookPath.value, sessionId);
+    if (!canLeaveSession()) return false;
     activeSessionId.value = detail.summary.session_id;
     messages.value = detail.messages || [];
     sessionContext.value = { sessionId: detail.summary.session_id, ...detail.context };
@@ -132,8 +140,10 @@ const loadSession = async (sessionId, options = {}) => {
       upsertSessionSummary(detail.summary);
     }
     resetScrollState();
+    return true;
   } catch (err) {
     errorMessage.value = `加载对话失败：${err?.message || err}`;
+    return false;
   } finally {
     loadingMessages.value = false;
   }
@@ -171,10 +181,10 @@ const createSession = async () => {
  * 4. 滚动到底部
  */
 const createSessionAndEnter = async () => {
+  if (!canLeaveSession()) return;
   const summary = await createSession();
-  if (!summary) return;
-  messages.value = [];
-  await loadSession(summary.session_id);
+  if (!summary || !canLeaveSession()) return;
+  if (!await loadSession(summary.session_id)) return;
   clearInput();
   await scrollToBottom();
 };
@@ -189,6 +199,7 @@ const createSessionAndEnter = async () => {
  * - 清除错误消息
  */
 const backToSessions = () => {
+  if (!canLeaveSession()) return;
   activeSessionId.value = '';
   messages.value = [];
   clearInput();
@@ -207,6 +218,7 @@ const backToSessions = () => {
  * @param {string} sessionId - 要删除的会话 ID
  */
 const deleteSession = async (sessionId) => {
+  if (!canLeaveSession()) return;
   errorMessage.value = '';
   try {
     await ChatService.DeleteSession(props.scopeType, scopeBookPath.value, sessionId);
@@ -251,6 +263,7 @@ const updateSessionTitle = async (sessionId, newTitle) => {
 };
 
 return {
+  canLeaveSession,
   sessions,
   activeSessionId,
   sessionContext,
