@@ -86,7 +86,7 @@
         :may-compact="mayCompactContext"
         :input-too-large="inputTooLarge"
         :usage="lastModelUsage"
-        :busy="sending || changingContextBudget"
+        :busy="sending || changingContextBudget || switchingModel"
         @change-budget="updateContextBudget"
       />
       <InputArea
@@ -94,7 +94,12 @@
         :draft="draft"
         @update:draft="draft = $event"
         :attachments="attachments"
-        :sending="sending || changingContextBudget || returningToSessions"
+        :sending="sending"
+        :send-disabled="changingContextBudget || returningToSessions || switchingModel || savingApiSettings"
+        :model-profiles="apiSettings.profiles"
+        :model-selection="apiSettings.selections.sidebar"
+        :switching-model="switchingModel"
+        @select-model="selectModel"
         :error-message="errorMessage"
         :clear-error-on-input="clearErrorOnInput"
         :handle-paste="handlePaste"
@@ -147,6 +152,9 @@ import { useSessionTitleEditing } from './composables/useSessionTitleEditing.js'
 // ========================================
 
 const props = defineProps({
+  apiSettings: { type: Object, required: true },
+  savingApiSettings: Boolean,
+  saveSidebarModel: { type: Function, required: true },
   /** 作用域类型：'library' | 'book' */
   scopeType: {
     type: String,
@@ -369,7 +377,7 @@ const {
   streamAssistantIndex,
   streamInputEstimate,
   resetStreamingState,
-  sendMessage,
+  sendMessage: sendStreamMessage,
   onStreamChunk,
   onStreamDone,
   onStreamError,
@@ -377,6 +385,36 @@ const {
 
 
 const changingContextBudget = ref(false);
+const switchingModel = ref(false);
+
+function sendMessage(options) {
+  if (switchingModel.value || props.savingApiSettings) return;
+  return sendStreamMessage(options);
+}
+
+async function selectModel(selection) {
+  if (sending.value || switchingModel.value || props.savingApiSettings ||
+      changingContextBudget.value || returningToSessions.value) return;
+  switchingModel.value = true;
+  try {
+    if (!await props.saveSidebarModel(selection)) {
+      errorMessage.value = '切换模型失败，请重试或检查 AI 配置。';
+      return;
+    }
+    const sessionId = activeSessionId.value;
+    const scope = scopeKey.value;
+    if (!sessionId) return;
+    const { context } = await ChatService.LoadSession(props.scopeType, scopeBookPath.value, sessionId);
+    if (scope === scopeKey.value && sessionId === activeSessionId.value) {
+      sessionContext.value = { sessionId, ...context };
+    }
+  } catch {
+    errorMessage.value = '读取模型的上下文设置失败。';
+  } finally {
+    switchingModel.value = false;
+  }
+}
+
 const currentContext = computed(() => (
   sessionContext.value?.sessionId === activeSessionId.value ? sessionContext.value : null
 ));
@@ -396,6 +434,7 @@ const contextPreview = useContextPreview(() => ({
   tools: props.scopeType === 'book' && !!props.readerRef && pdfToolsEnabled.value,
   vision: pdfVisionEnabled.value, sending: sending.value,
   context: currentContext.value, messageCount: messages.value.length,
+  modelSelection: props.apiSettings.selections.sidebar,
 }), (...args) => ChatService.PreviewSessionQuestion(...args));
 
 const contextEstimate = computed(() => {
@@ -410,7 +449,7 @@ const inputTooLarge = computed(() => !sending.value && !!contextPreview.value?.i
 async function updateContextBudget(budget) {
   const sessionId = activeSessionId.value;
   const scope = scopeKey.value;
-  if (!sessionId || sending.value || changingContextBudget.value) return;
+  if (!sessionId || sending.value || changingContextBudget.value || switchingModel.value) return;
   changingContextBudget.value = true;
   try {
     const context = await ChatService.SetSessionContextBudget(props.scopeType, scopeBookPath.value, sessionId, budget);
@@ -482,7 +521,9 @@ watch(
 let selectionSession;
 const applyPdfSelection = async (content, { sendImmediately = false, trailingNewline = true, onSaved, pdfAnchor } = {}) => {
   if (sendImmediately) {
-    if (sending.value) throw new Error('正在生成回复，请稍后重试。');
+    if (sending.value || switchingModel.value || props.savingApiSettings) {
+      throw new Error('正在生成回复或更新模型，请稍后重试。');
+    }
     return sendMessage({ content, includeAttachments: false, onSaved, pdfAnchor });
   }
 

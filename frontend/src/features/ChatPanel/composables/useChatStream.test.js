@@ -61,7 +61,7 @@ for (const mode of ['insert', 'ask', 'explain']) {
   }
 }
 
-function mountSender(anchors, sendRequest = async () => {}) {
+function mountSender(anchors, sendRequest = async () => {}, initialAttachments = []) {
   const sent = [];
   const useChatStream = load(ref, watch, onBeforeUnmount, { On: () => () => {} }, {
     StreamPdfSessionQuestion: async request => { sent.push(request); await sendRequest(request); },
@@ -70,6 +70,7 @@ function mountSender(anchors, sendRequest = async () => {}) {
   const messages = ref([]);
   const sending = ref(false);
   const draft = ref('Compare these selections');
+  const attachments = ref(initialAttachments);
   const selections = ref(anchors);
   const error = ref('');
   let chat;
@@ -79,11 +80,11 @@ function mountSender(anchors, sendRequest = async () => {}) {
     chat = useChatStream(ref('session'), sending, messages, error, async () => {}, async () => {},
       async () => {}, async () => {}, { scopeType: 'book', bookPath: '/test.pdf', readerRef: {
         getPdfDocumentId: () => 'document', totalPages: 10, executePdfTool() {},
-      } }, draft, ref([]), selections, ref(true), ref(false));
+      } }, draft, attachments, selections, ref(true), ref(false));
     return () => null;
   } });
   app.mount({});
-  return { app, chat, sent, messages, draft, selections, error, sending };
+  return { app, chat, sent, messages, draft, attachments, selections, error, sending };
 }
 
 const multipleAnchors = [1, 3].map(page => ({ documentId: 'document', quote: `quote ${page}`,
@@ -125,16 +126,44 @@ test('an immediate question uses its own selection and keeps the accumulated dra
   } finally { view.app.unmount(); }
 });
 
-test('a rejected send keeps every selection for retry', async t => {
-  t.mock.method(console, 'error', () => {});
-  const view = mountSender(multipleAnchors, async () => { throw new Error('request rejected'); });
-  try {
-    await view.chat.sendMessage();
-    assert.match(view.error.value, /request rejected/);
-    assert.deepEqual(view.selections.value, multipleAnchors);
-    assert.equal(view.messages.value.length, 0);
-  } finally { view.app.unmount(); }
-});
+for (const failure of ['request rejected', 'stream interrupted']) {
+  test(`a failed send restores the composer for editing and retry: ${failure}`, async () => {
+    const oldImage = { compressedDataUrl: 'data:image/png;base64,old' };
+    const newImage = { compressedDataUrl: 'data:image/png;base64,new' };
+    const newAnchor = { ...multipleAnchors[0], quote: 'new selection' };
+    let requests = 0;
+    const view = mountSender(multipleAnchors, async () => {
+      if (++requests !== 1) return;
+      view.draft.value = 'New draft';
+      view.attachments.value.push(newImage);
+      view.selections.value.push(newAnchor);
+      if (failure === 'request rejected') throw new Error(failure);
+    }, [oldImage]);
+    const saved = [{ role: 'user', content: 'Compare these selections' },
+      { role: 'assistant', content: 'Saved answer' }];
+    view.messages.value = [...saved];
+    try {
+      await view.chat.sendMessage();
+      if (failure === 'stream interrupted') {
+        view.messages.value.at(-1).content = 'Partial answer';
+        view.chat.onStreamError({ data: failure });
+      }
+      assert.match(view.error.value, new RegExp(failure));
+      assert.equal(view.sending.value, false);
+      assert.deepEqual(view.messages.value, saved);
+      assert.equal(view.draft.value, 'Compare these selections\nNew draft');
+      assert.deepEqual(view.attachments.value, [oldImage, newImage]);
+      assert.deepEqual(view.selections.value, [...multipleAnchors, newAnchor]);
+
+      view.draft.value = 'Edited question';
+      await view.chat.sendMessage();
+      assert.equal(view.error.value, '');
+      assert.equal(view.sent[1].message, 'Edited question');
+      assert.deepEqual(view.sent[1].images, [oldImage.compressedDataUrl, newImage.compressedDataUrl]);
+      assert.deepEqual(view.sent[1].anchors, [...multipleAnchors, newAnchor]);
+    } finally { view.app.unmount(); }
+  });
+}
 
 test('all selections are checked against the active PDF before sending', async t => {
   t.mock.method(console, 'error', () => {});

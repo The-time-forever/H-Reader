@@ -160,6 +160,9 @@
           :book-title="currentBookTitle"
           :book-key="chatScopeKey"
           :reader-ref="readerRef"
+          :api-settings="apiSettings"
+          :saving-api-settings="settingsSaving"
+          :save-sidebar-model="saveSidebarModel"
         />
       </aside>
     </div>
@@ -257,6 +260,7 @@ const {
   toggleSettings,
   saveApiProfile,
   saveApiSelections,
+  saveSidebarModel,
 } = useAppSettings({ bookshelfRef, chatService: ChatService });
 
 /**

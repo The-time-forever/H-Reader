@@ -49,6 +49,7 @@ export function useChatStream(activeSessionId, sending, messages, errorMessage, 
   const streamInputEstimate = ref(null);
   let savedMessageActions;
   let pendingAnswer;
+  let pendingSend;
   let activePdfRequest;
   let annotationContext;
 
@@ -89,6 +90,7 @@ export function useChatStream(activeSessionId, sending, messages, errorMessage, 
 const resetStreamingState = () => {
   stopStreamEvents();
   pendingAnswer = undefined;
+  pendingSend = undefined;
   streamSessionId.value = '';
   streamInputEstimate.value = null;
   streamAssistantIndex.value = -1;
@@ -97,40 +99,33 @@ const resetStreamingState = () => {
   sending.value = false;
 };
 
-/**
- * 发送消息 - 核心业务逻辑
- * 
- * 执行流程：
- * 1. 验证输入：文本或附件至少有一个
- * 2. 会话检查：如果没有活跃会话，自动创建新会话
- * 3. 乐观更新：在本地创建 user 和 assistant 占位消息，提供即时反馈
- * 4. 流式追踪：设置 streamSessionId 和 streamAssistantIndex
- * 5. 清理输入：清空草稿及本次发送的附件
- * 6. 滚动定位：滚动到消息底部
- * 7. API 调用：调用后端流式接口 StreamSessionQuestion
- * 8. 错误处理：失败时回滚占位消息，显示错误提示
- * 
- * 设计原则：
- * - 乐观 UI：提前显示占位消息，提升用户体验
- * - 失败回滚：API 调用失败时恢复 UI 状态，保持一致性
- * - 多模态支持：同时支持纯文本、纯图片、图文混合发送
- * 
- * 注意事项：
- * - API 调用可能立即失败（如 API key 未配置）
- * - 也可能在后台异步失败（通过网络事件监听器捕获）
- */
+// Restore only the failed round. Draft edits made while streaming stay in the composer.
+function restoreFailedSend() {
+  if (!pendingSend) return;
+  const { user, text, images, anchors, scopeType, bookPath, reader } = pendingSend;
+  if (activeSessionId.value !== streamSessionId.value || props.scopeType !== scopeType ||
+      (scopeType === 'book' && (props.bookPath !== bookPath || props.readerRef !== reader))) return;
+
+  messages.value = messages.value.filter(message => message !== user && message !== pendingAnswer);
+  if (text) draft.value = draft.value ? `${text}\n${draft.value}` : text;
+  attachments.value = [...new Set([...images, ...attachments.value])];
+  pdfDraftAnchors.value = [...new Set([...anchors, ...pdfDraftAnchors.value])];
+}
+
 const sendMessage = async ({ content, includeAttachments = true, onSaved, pdfAnchor } = {}) => {
   if (sending.value) return;
 
   // 步骤 1: 验证输入
-  let text = (content ?? draft.value).trim();
+  const originalText = content ?? draft.value;
+  let text = originalText.trim();
   const scopeType = props.scopeType;
   const bookPath = scopeType === 'book' ? props.bookPath : '';
   const anchors = pdfAnchor ? [pdfAnchor] : (content === undefined ? [...pdfDraftAnchors.value] : []);
   const reader = props.readerRef;
   const documentId = bookPath ? reader?.getPdfDocumentId?.() : null;
   const useTools = Boolean(documentId && pdfToolsEnabled.value);
-  const outgoingAttachments = includeAttachments ? attachments.value : [];
+  const outgoingAttachments = includeAttachments ? [...attachments.value] : [];
+  let attempt;
   
   // 如果只有图片没有文字，自动添加默认提示
   if (!text && outgoingAttachments.length > 0) {
@@ -188,18 +183,27 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved, pdfAnc
     annotationContext = { bookPath, reader };
     streamAssistantIndex.value = messages.value.length - 1;
     pendingAnswer = messages.value[streamAssistantIndex.value];
+    attempt = {
+      user: messages.value[streamAssistantIndex.value - 1],
+      text: originalText, images: outgoingAttachments, anchors, scopeType, bookPath, reader,
+    };
+    pendingSend = attempt;
     const firstCrop = outgoingAttachments.find(item => item.onSaved);
     const actions = [onSaved, firstCrop?.onSaved].filter(Boolean);
     if (actions.length) savedMessageActions = { scopeType, bookPath, actions };
 
     // 步骤 6: 清理输入
     if (content === undefined) {
-      draft.value = '';
+      if (draft.value === originalText) draft.value = '';
+      pdfDraftAnchors.value = pdfDraftAnchors.value.filter(anchor => !anchors.includes(anchor));
     }
-    if (includeAttachments) attachments.value = [];
+    if (includeAttachments) {
+      attachments.value = attachments.value.filter(item => !outgoingAttachments.includes(item));
+    }
     
     // 步骤 7: 滚动到底部
     await scrollToBottom(true);
+    if (pendingSend !== attempt) return;
 
     // 步骤 8: 调用后端流式 API - 发送压缩后的图片
     // 接口仅启动后台任务，发送状态由流式完成或错误事件清除。
@@ -223,31 +227,13 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved, pdfAnc
     } else {
       await ChatService.StreamSessionQuestion(scopeType, bookPath, sessionId, text, pendingImages, requestID);
     }
-    if (content === undefined) {
-      pdfDraftAnchors.value = pdfDraftAnchors.value.filter(anchor => !anchors.includes(anchor));
-    }
   } catch (err) {
-    // 错误处理：回滚占位消息
-    console.error('sendMessage catch error:', err);
-    
-    // 移除 assistant 占位消息
-    if (streamAssistantIndex.value >= 0 && streamAssistantIndex.value < messages.value.length) {
-      messages.value.splice(streamAssistantIndex.value, 1);
-      streamAssistantIndex.value = -1;
-    }
-    
-    // 移除 user 占位消息（如果存在）
-    if (messages.value.length && messages.value[messages.value.length - 1]?.role === 'user' && messages.value[messages.value.length - 1]?.content === text) {
-      messages.value.splice(messages.value.length - 1, 1);
-    }
-    
-    // 重置流式状态
+    // A terminal event may already have handled this request.
+    if (attempt && pendingSend !== attempt) return;
+    restoreFailedSend();
     resetStreamingState();
-    
-    // 显示错误消息
     const errorMsg = err?.message || String(err) || '发送失败';
     errorMessage.value = `发送失败：${errorMsg}`;
-    console.error('sendMessage error:', err);
     if (content !== undefined) throw err;
   }
 };
@@ -322,46 +308,11 @@ const onStreamDone = async (event) => {
   if (annotationError) errorMessage.value = annotationError;
 };
 
-/**
- * 处理流式错误事件
- * 
- * 清理策略：
- * 1. 显示错误消息
- * 2. 如果 assistant 消息为空，删除占位消息（避免空白气泡）
- * 3. 重置流式状态
- * 4. 刷新会话列表
- * 
- * @param {Object} event - Wails 事件对象，data 字段包含错误信息
- */
-const onStreamError = async (event) => {
-  const msg = String(event?.data || '流式回复失败');
-  console.error('Stream error:', msg);
-  console.log('Setting errorMessage to:', msg);
-  console.log('Current activeSessionId:', activeSessionId.value);
-  console.log('Current streamSessionId:', streamSessionId.value);
-  
-  // 首先设置错误消息，确保它不会被后续操作清除
-  errorMessage.value = msg;
-  console.log('errorMessage.value after set:', errorMessage.value);
-
-  const index = streamAssistantIndex.value;
-  if (
-    activeSessionId.value === streamSessionId.value &&
-    index >= 0 &&
-    index < messages.value.length &&
-    messages.value[index] === pendingAnswer
-  ) {
-    if (activePdfRequest || !messages.value[index].content || msg.includes('无法处理的工具指令')) {
-      messages.value.splice(index, 1);
-    } else {
-      messages.value[index].status = '';
-    }
-  }
-
+const onStreamError = (event) => {
+  if (!pendingSend) return;
+  restoreFailedSend();
   resetStreamingState();
-  console.log('After resetStreamingState, errorMessage.value:', errorMessage.value);
-  // 注意：不要立即调用 refreshSessions，因为它可能会清除 errorMessage
-  // 让错误消息保持显示，用户可以手动刷新或重新发送
+  errorMessage.value = String(event?.data || '流式回复失败');
 };
 
 /**

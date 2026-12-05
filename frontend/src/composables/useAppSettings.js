@@ -32,6 +32,7 @@ export function useAppSettings({ bookshelfRef, chatService }) {
   };
 
   const save = async (operation) => {
+    if (settingsSaving.value) return false;
     settingsSaving.value = true;
     settingsError.value = '';
     try {
@@ -46,6 +47,11 @@ export function useAppSettings({ bookshelfRef, chatService }) {
   };
 
   const saveApiProfile = (profile) => save(() => chatService.SaveAPIProfile(profile));
+
+  const saveSidebarModel = (sidebar) => save(() => chatService.SaveAPISelections({
+    ...apiSettings.value.selections,
+    sidebar,
+  }));
 
   const saveApiSelections = async (selections) => {
     if (await save(() => chatService.SaveAPISelections(selections))) {
@@ -63,5 +69,6 @@ export function useAppSettings({ bookshelfRef, chatService }) {
     toggleSettings,
     saveApiProfile,
     saveApiSelections,
+    saveSidebarModel,
   };
 }
