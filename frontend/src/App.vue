@@ -141,7 +141,6 @@
           :book-path="currentBookPath"
           @loaded="onPDFLoaded"
           @pagechange="currentPage = $event"
-          @rescale="onPDFRescale"
           @navigate-to-message="handleNavigateToMessage"
         ></Reader>
       </main>
@@ -235,7 +234,6 @@ const bookshelfRef = ref(null);
 const currentPage = ref(1); // 在连续模式下，这个值主要用于显示“当前可视区域大致页码”，实际滚动由浏览器原生处理
 const totalPages = ref(0);
 
-const zoomLevel = ref(1);
 const readerRef = ref(null);
 const chatPanelRef = ref(null);
 const pageInputRef = ref(null);
@@ -457,10 +455,6 @@ const goBack = async () => {
 const onPDFLoaded = (pdf) => {
   console.log(pdf.numPages); 
   totalPages.value = pdf.numPages;
-};
-
-const onPDFRescale = (newScale) => {
-  zoomLevel.value = newScale;
 };
 
 const goToNextPage = () => {

@@ -1,4 +1,4 @@
-import { ref, computed } from 'vue';
+import { ref } from 'vue';
 import { BookService, AnnotationService } from '../../../../bindings/hreader/services/book';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -8,10 +8,9 @@ import { v4 as uuidv4 } from 'uuid';
  * 负责管理 PDF 页面上的标注（大头针），包括：
  * - 加载和保存大头针数据
  * - 添加、删除、更新大头针
- * - 获取当前页的大头针列表
  * - 双击导航到对应的 AI 对话
  */
-export function useAnnotations(bookPathRef, currentPage, emitNavigateToMessage) {
+export function useAnnotations(bookPathRef, emitNavigateToMessage) {
     const annotations = ref([]); // 所有大头针列表
     const isSelectingMode = ref(false); // 是否处于选择模式（等待用户点击 PDF）
     let pendingAnnotationData = null; // 待创建的大头针数据（在选择模式下暂存）
@@ -97,14 +96,6 @@ export function useAnnotations(bookPathRef, currentPage, emitNavigateToMessage) 
             throw err;
         }
     };
-
-    /**
-     * 获取当前页的大头针列表
-     */
-    const getCurrentPageAnnotations = computed(() => {
-        if (!currentPage.value) return [];
-        return annotations.value.filter(a => a.pageNum === currentPage.value);
-    });
 
     /**
      * 将归一化坐标转换为实际像素坐标
@@ -195,7 +186,6 @@ export function useAnnotations(bookPathRef, currentPage, emitNavigateToMessage) 
     return {
         annotations,
         isSelectingMode,
-        getCurrentPageAnnotations,
         loadAnnotations,
         addAnnotation,
         removeAnnotation,

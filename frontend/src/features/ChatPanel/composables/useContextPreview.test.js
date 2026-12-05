@@ -21,7 +21,7 @@ test('preview sends only the selection metadata and rejects stale responses', as
   }));
   t.mock.timers.tick(200);
   await flush();
-  assert.deepEqual(requests[0][5].initial, []);
+  assert.equal(Object.hasOwn(requests[0][5], 'initial'), false);
   assert.deepEqual(requests[0][5].anchors, [anchor]);
   assert.equal(reads, 0);
   assert.equal(requests[0][5].pageCount, 10);

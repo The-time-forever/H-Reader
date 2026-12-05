@@ -163,7 +163,7 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
         });
         const request = ChatService.StreamInlinePdfQuestion({
           ...context, requestId: requestID, bookPath: view.path,
-          sessionId: view.id, message: question, images, imageRegions, initial: [],
+          sessionId: view.id, message: question, images, imageRegions,
           tools: view.pdfTools, vision: view.pdfTools && view.pdfVision,
         });
         cleanupTools = () => {

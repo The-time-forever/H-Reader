@@ -1329,13 +1329,6 @@ export class SessionContext {
              */
             this["maxInputLimit"] = 0;
         }
-        if (!("historyTokens" in $$source)) {
-            /**
-             * @member
-             * @type {number | null}
-             */
-            this["historyTokens"] = null;
-        }
         if (!("budgets" in $$source)) {
             /**
              * @member
@@ -1353,10 +1346,10 @@ export class SessionContext {
      * @returns {SessionContext}
      */
     static createFrom($$source = {}) {
-        const $$createField5_0 = $$createType25;
+        const $$createField4_0 = $$createType25;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("budgets" in $$parsedSource) {
-            $$parsedSource["budgets"] = $$createField5_0($$parsedSource["budgets"]);
+            $$parsedSource["budgets"] = $$createField4_0($$parsedSource["budgets"]);
         }
         return new SessionContext(/** @type {Partial<SessionContext>} */($$parsedSource));
     }

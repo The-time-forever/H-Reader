@@ -449,7 +449,6 @@ const selectionActions = computed(() => {
  * loadAnnotations: 加载当前 PDF 的所有大头针
  * addAnnotation: 添加大头针
  * removeAnnotation: 删除大头针
- * getCurrentPageAnnotations: 获取当前页的大头针列表（computed）
  * startSelectionMode: 开始选择模式（等待用户点击 PDF）
  * cancelSelectionMode: 取消选择模式
  * handlePageClick: 处理 PDF 页面点击（在选择模式下创建大头针）
@@ -458,7 +457,6 @@ const selectionActions = computed(() => {
 const {
   annotations,
   isSelectingMode,
-  getCurrentPageAnnotations,
   loadAnnotations,
   addAnnotation,
   removeAnnotation,
@@ -466,7 +464,7 @@ const {
   cancelSelectionMode,
   handlePageClick,
   handlePinDoubleClick,
-} = useAnnotations(bookPathRef, currentPage, (data) => {
+} = useAnnotations(bookPathRef, (data) => {
   // 当用户双击大头针时，通知父组件进行导航
   emit('navigate-to-message', data);
 });
@@ -745,13 +743,8 @@ defineExpose({
   // 大头针相关
   loadAnnotations,
   isSelectingMode,      // 是否处于选择模式
-  getCurrentPageAnnotations, // 当前页的大头针列表（computed）
   startSelectionMode,     // 开始选择模式
   cancelSelectionMode,    // 取消选择模式
-  handlePageClick,        // 处理页面点击（创建大头针）
-  // 公式导航
-  jumpToFormula,          // 跳转到公式位置
-  returnToPreviousPosition, // 返回跳转前位置
 });
 
 </script>

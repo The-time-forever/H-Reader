@@ -46,7 +46,7 @@ for (const mode of ['insert', 'ask', 'explain']) {
         });
         assert.equal(error.value, '');
         assert.equal(sent.length, 1);
-        assert.deepEqual(sent[0].initial, []);
+        assert.equal(Object.hasOwn(sent[0], 'initial'), false);
         assert.deepEqual(sent[0].anchors, [anchor]);
         assert.equal(sent[0].tools, tools);
         assert.equal(reads, 0);

@@ -22,7 +22,6 @@ type SessionContext struct {
 	InputLimit    int   `json:"inputLimit"`
 	MinInputLimit int   `json:"minInputLimit"`
 	MaxInputLimit int   `json:"maxInputLimit"`
-	HistoryTokens *int  `json:"historyTokens"`
 	Budgets       []int `json:"budgets"`
 }
 
@@ -89,21 +88,12 @@ func effectiveSidebarBudget(route apiRoute, saved int) int {
 func (c *ChatService) sessionContext(stored *storedChatSession) SessionContext {
 	budget := effectiveSidebarBudget(c.sidebar, stored.ContextBudget)
 	maximum := maximumSidebarBudget(c.sidebar)
-	result := SessionContext{
+	return SessionContext{
 		Budget: budget, InputLimit: budget - sidebarOutputReserve,
 		MinInputLimit: minimumSidebarBudget - sidebarOutputReserve,
 		MaxInputLimit: maximum - sidebarOutputReserve,
 		Budgets:       sidebarBudgets(maximum),
 	}
-	// Previewing a saved session needs no configured credentials or model request.
-	conv := (&llmkit.Client{}).NewTracedConversation(nil)
-	if stored.LLMStateJSON != "" && conv.ImportJSON(stored.LLMStateJSON) != nil {
-		return result
-	}
-	conv.SetContextBudget(budget, 4)
-	history := conv.EstimatedHistoryTokens()
-	result.HistoryTokens = &history
-	return result
 }
 
 func (c *ChatService) SetSessionContextBudget(scopeType, bookPath, sessionID string, budget int) (SessionContext, error) {

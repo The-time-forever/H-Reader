@@ -216,7 +216,7 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved, pdfAnc
       }));
       await ChatService.StreamPdfSessionQuestion({
         bookPath, sessionId, requestId: requestID, documentId, message: text,
-        images: pendingImages, imageRegions, anchors, initial: [],
+        images: pendingImages, imageRegions, anchors,
         pageCount: Number(reader.totalPages) || 0,
         tools: useTools, vision: useTools && pdfVisionEnabled.value,
       });
