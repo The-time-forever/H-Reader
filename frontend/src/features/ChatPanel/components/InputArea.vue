@@ -36,11 +36,8 @@
       rows="3"
       placeholder="输入问题，也可以粘贴截图…"
       aria-label="聊天消息"
-      @input="(e) => { $emit('update:draft', e.target.value); clearErrorOnInput(); }"
-      @keydown.meta.enter.prevent="sendMessage"
-      @keydown.ctrl.enter.prevent="sendMessage"
-      @keydown.alt.enter.prevent="sendMessage"
-      @keydown.shift.enter.prevent="sendMessage"
+      @input="updateDraft($event.target.value)"
+      @keydown.enter="handleEnter"
       @paste="handlePaste"
     ></textarea>
 
@@ -59,7 +56,7 @@
       <button class="attachment-button" type="button" @click="handlePickImages" aria-label="添加图片" title="添加图片">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/></svg>
       </button>
-      <span class="composer-shortcut">⌘ / Ctrl + Enter 发送</span>
+      <span class="composer-shortcut">{{ sidebarSendShortcut === 'enter' ? 'Enter 发送 · ⌘ / Ctrl + Enter 换行' : '⌘ / Ctrl + Enter 发送 · Enter 换行' }}</span>
       <!-- 发送按钮：发送中时禁用 -->
       <button class="chat-header-btn primary" type="button" @click="sendMessage" :disabled="sending">
         {{ sending ? '发送中…' : '发送' }}
@@ -76,13 +73,14 @@
  * InputArea - 消息输入区域组件
  * 
  * 功能说明：
- * - 多行文本输入，支持 Ctrl/Alt/Meta + Enter 快捷发送
+ * - 多行文本输入，支持可配置的发送快捷键
  * - 图片附件管理：添加、预览、删除
  * - 支持剪贴板粘贴截图（通过 handlePaste）
  * - 使用 :value + @input 模式实现 prop 双向绑定
  */
 
 import { ref } from 'vue';
+import { sidebarSendShortcut } from '../../../composables/useChatShortcut';
 import { previewImage } from '../../../composables/useImagePreview';
 
 // ========================================
@@ -213,6 +211,29 @@ const handleQualityChange = (id, value) => {
   const quality = Math.max(0.5, Math.min(1.0, Number(value) / 100));
   props.updateAttachmentQuality(id, quality);
 };
+
+function updateDraft(value) {
+  emit('update:draft', value);
+  props.clearErrorOnInput();
+}
+
+function handleEnter(event) {
+  if (event.isComposing || event.keyCode === 229) return;
+  const command = event.metaKey || event.ctrlKey;
+  const sends = !event.shiftKey && !event.altKey &&
+    (sidebarSendShortcut.value === 'enter' ? !command : command);
+
+  if (sends) {
+    event.preventDefault();
+    if (!event.repeat) sendMessage();
+  } else if (command || event.altKey || event.shiftKey) {
+    // Modified Enter does not consistently insert a newline in WebView.
+    event.preventDefault();
+    const input = event.currentTarget;
+    input.setRangeText('\n', input.selectionStart, input.selectionEnd, 'end');
+    updateDraft(input.value);
+  }
+}
 
 /**
  * 发送消息
@@ -361,7 +382,17 @@ defineExpose({ focusAtEnd });
   cursor: pointer;
 }
 .attachment-button:hover { background: #eef3f8; }
-.composer-shortcut { margin-right: auto; color: #8893a0; font-size: 11px; }
+.composer-shortcut {
+  margin-right: auto;
+  color: #697686;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.composer-actions > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .chat-input::placeholder { color: #9aa4af; }
 .chat-header-btn.primary:disabled { opacity: .55; cursor: default; }
 

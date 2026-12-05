@@ -123,6 +123,45 @@ test('whole page and half screenshots render the requested range', async () => {
   } finally { globalThis.document = previous; }
 });
 
+test('percentage screenshots crop the displayed page and preserve the exact citation rectangle', async () => {
+  const positions = [];
+  const { reader, run, draws } = readerFor([], {
+    width: 792,
+    height: 612,
+  }, {
+    getReadingPosition: () => ({ page: 1 }),
+    GoToPage: (...position) => positions.push(position),
+  });
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => ({
+    getContext() { return { canvas: this }; },
+    toDataURL() { return 'data:image/jpeg;base64,test'; },
+  }) };
+  try {
+    const rectPercent = [25, 25, 50, 50];
+    for (const contextReading of [false, true]) {
+      const { image, sources: [source] } = await run('render_pdf_region', { page: 1, rectPercent }, undefined, contextReading);
+      assert.ok(image);
+      assert.deepEqual(source, { page: 1, coordinateSpace: 'percent', rects: [rectPercent] });
+      const { canvasContext, transform } = draws.at(-1);
+      assert.deepEqual(transform, [1, 0, 0, 1, -594, -459]);
+      assert.equal(canvasContext.canvas.width, 594);
+      assert.equal(canvasContext.canvas.height, 459);
+      await reader.showSource({ ...source, documentId: 'document' });
+      assert.deepEqual(positions.at(-1), [1, 0.25]);
+      assert.deepEqual(reader.highlight.value.rects[0], {
+        key: 'pdf-source-0', x: 0.25, y: 0.25, width: 0.25, height: 0.25,
+      });
+    }
+    await assert.rejects(run('render_pdf_region', { page: 1, rectPercent: [0, 0, 101, 50] }), /百分比/);
+    await assert.rejects(run('render_pdf_region', { page: 1, rectPercent: [0, 0, 0, 50] }), /大于零/);
+    await assert.rejects(run('render_pdf_region', { page: 1, rectPercent, part: 'left' }), /同时使用/);
+  } finally {
+    reader.clearSourceHighlight();
+    globalThis.document = previous;
+  }
+});
+
 test('superscripts stay with their text line and search crosses fragment boundaries', () => {
  const structure = build([line('x', 50, 700, 8), line('2', 59, 704, 4, 6), line(' plus y', 65, 700, 40)]);
  assert.equal(structure.blocks.length, 1);
@@ -340,6 +379,10 @@ test('cross-page selections use each displayed page size and rotation at any zoo
     } });
     const anchor = await reader.captureLocation('cross-page quote');
     assert.equal(anchor.regions.length, 2);
+    const saved = JSON.parse(JSON.stringify({ pageNum: 1, x: 0.1, y: 0.2, selection: anchor }));
+    assert.deepEqual(reader.inlinePdfContext(saved, '/test.pdf'), {
+      documentId: 'document', pageCount: 2, anchor,
+    });
     for (const [index, region] of anchor.regions.entries()) {
       assert.equal(region.page, index + 1);
       assert.equal(region.coordinateSpace, 'percent');

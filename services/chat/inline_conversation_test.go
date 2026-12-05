@@ -118,10 +118,9 @@ func TestInlineStreamSendsAndPersistsImages(t *testing.T) {
 	}
 	const image = "data:image/jpeg;base64,/9j/2Q=="
 	var chunks []string
-	_, err = service.sendInlineQuestion(context.Background(), bookPath, thread.ID, "", []string{image}, func(chunk string) error {
-		chunks = append(chunks, chunk)
-		return nil
-	})
+	_, err = service.sendInlineQuestionWithPDF(context.Background(), bookPath, thread.ID, "", []string{image}, func(chunk streamChunk) {
+		chunks = append(chunks, chunk.Text)
+	}, nil)
 	if err != nil || len(chunks) != 2 || chunks[0] != "Formula $x" || chunks[1] != "^2$." {
 		t.Fatalf("unexpected streamed chunks %q, %v", chunks, err)
 	}

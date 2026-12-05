@@ -200,14 +200,23 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
     return readingCache.get(page);
   }
 
-  async function inlineAnchor(anchor, path) {
+  function inlinePdfContext(anchor, path) {
     const id = documentId();
     const doc = activeDocument(id, path);
-    const page = await doc.getPage(anchor.pageNum);
-    activeDocument(id, path);
-    const viewport = page.getViewport({ scale: 1 });
-    const [x, y] = viewport.convertToPdfPoint(anchor.x * viewport.width, anchor.y * viewport.height);
-    return { documentId: id, regions: [{ page: anchor.pageNum, rects: [[x, y, x, y]] }] };
+    if (anchor.selection?.documentId === id) {
+      return { documentId: id, pageCount: doc.numPages, anchor: anchor.selection };
+    }
+    const x = anchor.x * 100;
+    const y = anchor.y * 100;
+    return {
+      documentId: id,
+      pageCount: doc.numPages,
+      anchor: {
+        documentId: id,
+        quote: [...(anchor.quote || '')].slice(0, 2000).join(''),
+        regions: [{ page: anchor.pageNum, coordinateSpace: 'percent', rects: [[x, y, x, y]] }],
+      },
+    };
   }
 
   async function executeTool(request, path, signal) {
@@ -215,6 +224,7 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
     if (!request.contextReading) return result;
     const doc = activeDocument(request.documentId, path);
     result.sources = await Promise.all((result.sources ?? []).map(async source => {
+      if (source.coordinateSpace === 'percent') return source;
       const viewport = (await doc.getPage(source.page)).getViewport({ scale: 1 });
       return { ...source, coordinateSpace: 'percent',
         rects: source.rects?.map(rect => pdfRectToPercent(rect, viewport)) };
@@ -295,25 +305,39 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
         if (!validPage(args.page)) throw new Error('页码超出范围');
         const proxy = await doc.getPage(args.page);
         const [left, bottom, right, top] = proxy.view;
-        let readingInfo;
-        if (request.name === 'render_pdf_region' && request.contextReading) readingInfo = await pageReading(doc, args.page);
-        const input = readingInfo
-          ? readingInfo.toPDF(partBounds(readingInfo.reading, args.part ?? 'full'))
-          : args.rect ?? (request.name === 'render_pdf_region' ? proxy.view : null);
-        if (!Array.isArray(input) || input.length !== 4 || !input.every(Number.isFinite)) {
-          throw new Error('请输入有效的 PDF 区域');
-        }
-        const [x1, y1, x2, y2] = normalRect(input);
-        const rect = [Math.max(x1, left), Math.max(y1, bottom), Math.min(x2, right), Math.min(y2, top)];
-        if (rect[2] <= rect[0] || rect[3] <= rect[1]) throw new Error('区域超出页面范围');
-        ensureActive();
-        if (request.name === 'read_pdf_region') {
-          const items = await pageText(doc, args.page);
-          const text = items.filter(item => intersects(item.rect, rect)).map(item => item.text).join('');
-          return { sources: [{ page: args.page, rects: [rect], text }] };
-        }
+        const screenshot = request.name === 'render_pdf_region';
         const natural = proxy.getViewport({ scale: 1 });
-        const area = normalRect(natural.convertToViewportRectangle(rect));
+        let source;
+        let area;
+        if (screenshot && args.rectPercent !== undefined) {
+          if (args.part !== undefined || args.rect !== undefined) {
+            throw new Error('百分比区域不能与半页或 PDF 坐标同时使用');
+          }
+          area = percentRectToViewport(args.rectPercent, natural);
+          if (area[2] <= area[0] || area[3] <= area[1]) throw new Error('截图区域必须大于零');
+          source = { page: args.page, rects: [args.rectPercent], coordinateSpace: 'percent' };
+        } else {
+          const readingInfo = screenshot && request.contextReading ? await pageReading(doc, args.page) : null;
+          const part = args.part ?? 'full';
+          const input = readingInfo
+            ? readingInfo.toPDF(partBounds(readingInfo.reading, part))
+            : args.rect ?? (screenshot ? proxy.view : null);
+          if (!Array.isArray(input) || input.length !== 4 || !input.every(Number.isFinite)) {
+            throw new Error('请输入有效的 PDF 区域');
+          }
+          const [x1, y1, x2, y2] = normalRect(input);
+          const rect = [Math.max(x1, left), Math.max(y1, bottom), Math.min(x2, right), Math.min(y2, top)];
+          if (rect[2] <= rect[0] || rect[3] <= rect[1]) throw new Error('区域超出页面范围');
+          ensureActive();
+          if (!screenshot) {
+            const items = await pageText(doc, args.page);
+            const text = items.filter(item => intersects(item.rect, rect)).map(item => item.text).join('');
+            return { sources: [{ page: args.page, rects: [rect], text }] };
+          }
+          area = normalRect(natural.convertToViewportRectangle(rect));
+          source = { page: args.page, rects: [rect], ...(readingInfo ? { part, layout: readingInfo.reading.layout } : {}) };
+        }
+        ensureActive();
         const scale = Math.min(3, 1100 / Math.max(area[2] - area[0], area[3] - area[1]));
         const viewport = proxy.getViewport({ scale });
         const canvas = document.createElement('canvas');
@@ -331,7 +355,7 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
           await task.promise;
           ensureActive();
           return {
-            sources: [{ page: args.page, rects: [rect], ...(readingInfo ? { part: args.part ?? 'full', layout: readingInfo.reading.layout } : {}) }],
+            sources: [source],
             image: canvas.toDataURL('image/jpeg', 0.82),
           };
         } finally {
@@ -355,13 +379,14 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
       const proxy = await doc.getPage(source.page);
       if (pendingJump !== jump) return;
       const viewport = proxy.getViewport({ scale: 1 });
+      const minExtent = source.coordinateSpace === 'percent' ? 0 : 0.004;
       rects = source.rects.map((rect, index) => {
         const [x1, y1, x2, y2] = (source.coordinateSpace === 'percent'
           ? percentRectToViewport(rect, viewport)
           : normalRect(viewport.convertToViewportRectangle(rect)));
         return { key: `pdf-source-${index}`, x: x1 / viewport.width, y: y1 / viewport.height,
-          width: Math.max(0.004, (x2 - x1) / viewport.width),
-          height: Math.max(0.004, (y2 - y1) / viewport.height) };
+          width: Math.max(minExtent, (x2 - x1) / viewport.width),
+          height: Math.max(minExtent, (y2 - y1) / viewport.height) };
       });
     }
     origin.value ??= position;
@@ -371,7 +396,7 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
   }
 
   return {
-    documentId, captureLocation, executeTool, showSource, inlineAnchor,
+    documentId, captureLocation, executeTool, showSource, inlinePdfContext,
     highlight, origin, clearSourceHighlight, returnFromSource,
   };
 }

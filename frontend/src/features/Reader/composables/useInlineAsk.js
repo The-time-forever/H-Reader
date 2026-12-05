@@ -1,9 +1,11 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { Events } from '@wailsio/runtime';
-import { createStreamChunkBuffer, newStreamRequestID } from '../../ChatPanel/composables/streamChunks.js';
+import { createStreamEventBuffer, newStreamRequestID } from '../../ChatPanel/composables/streamChunks.js';
 import { useChatInput } from '../../ChatPanel/composables/useChatInput';
 import { listenForPdfTools } from './pdfToolEvents.js';
 import { ChatService } from '../../../../bindings/hreader/services/chat';
+
+export const defaultInlineQuestion = '这是什么意思';
 
 export function useInlineAsk(bookPath, getPdfEvidence) {
   const active = ref(null);
@@ -71,14 +73,14 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
 
     return reactive({
       key: ++nextViewKey, id, anchor, messages: [], question: '', error: '',
-      path: bookPath.value, version: bookVersion, pdfTools: false, pdfVision: false,
+      path: bookPath.value, version: bookVersion, pdfTools: true, pdfVision: false,
       loading: false, loaded: !id, sending,
       attachments, addAttachmentFromDataUrl, pasteImage, removeAttachment, pasteFeedback, processingPaste, pending: null,
     });
   }
 
-  function openNew(anchor, quote) {
-    active.value = createView({ ...anchor, quote });
+  function openNew(anchor, quote, selection) {
+    active.value = createView({ ...anchor, quote, selection });
   }
 
   async function openScreenshot(anchor, dataUrl) {
@@ -117,8 +119,8 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
 
   async function send(view) {
     const images = view.attachments.map(image => image.compressedDataUrl);
-    const question = view.question.trim() || (images.length ? '请解释图片' : '');
-    if (!question || view.sending || view.processingPaste || !view.loaded || deletedIds.has(view.id)) return;
+    const question = view.question.trim() || defaultInlineQuestion;
+    if (view.sending || view.processingPaste || !view.loaded || deletedIds.has(view.id)) return;
     view.sending = true;
     view.error = '';
     view.pasteFeedback = '';
@@ -136,30 +138,37 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
         }
       }
       const requestID = newStreamRequestID();
-      const acceptChunk = createStreamChunkBuffer();
+      const acceptEvent = createStreamEventBuffer();
       view.pending = {
         question: { role: 'user', content: question, attachments: images },
-        answer: { role: 'assistant', content: '', streaming: true },
+        answer: { role: 'assistant', content: '', status: '思考中', streaming: true },
       };
       unsubscribe = Events.On(`inline_chat_chunk:${requestID}`, event => {
-        const text = acceptChunk(event.data);
-        if (text) view.pending.answer.content += text;
+        const answer = view.pending?.answer;
+        if (!answer) return;
+        for (const chunk of acceptEvent(event.data)) {
+          if (chunk.reset) answer.content = '';
+          if (chunk.status) answer.status = chunk.status;
+          if (chunk.text) {
+            answer.content += chunk.text;
+            answer.status = '';
+          }
+        }
       });
       if (view.version !== bookVersion) return;
       let updated;
-      if (view.pdfTools) {
+      if (view.pdfTools || view.anchor.selection) {
         const evidence = getPdfEvidence();
-        const anchor = await evidence.inlineAnchor(view.anchor, view.path);
-        if (view.version !== bookVersion) return;
+        const context = evidence.inlinePdfContext(view.anchor, view.path);
         const controller = new AbortController();
         const stopListening = listenForPdfTools({
-          requestID, documentId: anchor.documentId, bookPath: view.path,
+          requestID, documentId: context.documentId, bookPath: view.path,
           execute: evidence.executeTool, signal: controller.signal,
         });
         const request = ChatService.StreamInlinePdfQuestion({
-          requestId: requestID, documentId: anchor.documentId, bookPath: view.path,
-          sessionId: view.id, message: question, images, anchor, initial: [],
-          tools: true, vision: view.pdfVision,
+          ...context, requestId: requestID, bookPath: view.path,
+          sessionId: view.id, message: question, images, initial: [],
+          tools: view.pdfTools, vision: view.pdfTools && view.pdfVision,
         });
         cleanupTools = () => {
           controller.abort();

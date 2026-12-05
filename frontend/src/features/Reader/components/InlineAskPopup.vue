@@ -1,5 +1,8 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { defaultInlineQuestion } from '../composables/useInlineAsk';
+import { pdfSourceLabel } from '../../ChatPanel/composables/pdfSourceLabel.js';
+import { useStreamStatus } from '../../ChatPanel/composables/useStreamStatus.js';
 import { useTools } from '../../ChatPanel/composables/useTools';
 import { copyCodeBlock, copyText } from '../../ChatPanel/composables/chatCopy';
 
@@ -7,7 +10,7 @@ const props = defineProps({
   conversation: { type: Object, required: true },
   pageCanvas: { type: Object, default: null },
 });
-const emit = defineEmits(['close', 'send', 'update:question', 'retry', 'save-note', 'show-source']);
+const emit = defineEmits(['close', 'send', 'update:question', 'retry', 'save-note']);
 const { renderMarkdown } = useTools();
 
 const dialog = ref(null);
@@ -78,6 +81,12 @@ const messages = computed(() => {
   }));
 });
 
+const displayedStatus = useStreamStatus(() => ({
+  sessionId: props.conversation.key,
+  index: props.conversation.pending ? props.conversation.messages.length + 1 : -1,
+  text: props.conversation.pending?.answer.status || '',
+}));
+
 function placePopup() {
   if (!dialog.value || !props.pageCanvas) return;
   const rect = props.pageCanvas.getBoundingClientRect();
@@ -121,7 +130,7 @@ watch(() => [props.conversation.loaded, props.conversation.sending], async ([loa
   input.value?.focus();
 }, { immediate: true });
 
-watch(() => [messages.value.length, props.conversation.pending?.answer.content], async () => {
+watch(() => [messages.value.length, props.conversation.pending?.answer.content, displayedStatus.value?.text], async () => {
   await nextTick();
   if (viewport.value) viewport.value.scrollTop = viewport.value.scrollHeight;
 }, { immediate: true });
@@ -169,11 +178,15 @@ function handleKeydown(event) {
             :class="message.role === 'assistant' ? 'inline-answer' : 'inline-question'"
           >
             <template v-if="message.role === 'assistant'">
+              <div v-if="displayedStatus?.index === index" class="inline-answer-status" role="status">
+                {{ displayedStatus.text }}
+              </div>
               <div v-if="message.content" class="inline-markdown" @click="copyCodeBlock" v-html="message.html"></div>
-              <span v-else role="status">等待回答…</span>
               <div v-if="message.pdfSources?.length" class="inline-pdf-sources">
-                <button v-for="source in message.pdfSources" :key="source.id" type="button"
-                  @click="emit('show-source', source); emit('close')">第 {{ source.page }} 页 · {{ source.id }}</button>
+                <span v-for="source in message.pdfSources" :key="source.id" class="inline-pdf-source">
+                  <span>{{ pdfSourceLabel(source) }}</span>
+                  <span class="inline-pdf-source-id">{{ source.id }}</span>
+                </span>
               </div>
             </template>
             <template v-else>
@@ -230,20 +243,20 @@ function handleKeydown(event) {
         <div v-if="conversation.pasteFeedback" role="status">{{ conversation.pasteFeedback }}</div>
         <div class="inline-pdf-options">
           <label><input v-model="conversation.pdfTools" type="checkbox" :disabled="conversation.sending"> 允许 AI 查阅 PDF</label>
-          <label v-if="conversation.pdfTools"><input v-model="conversation.pdfVision" type="checkbox" :disabled="conversation.sending"> 允许读取截图</label>
+          <label v-if="conversation.pdfTools"><input v-model="conversation.pdfVision" type="checkbox" :disabled="conversation.sending"> 允许 AI 自行截图</label>
         </div>
         <form @submit.prevent="emit('send')">
           <textarea
             ref="input"
             :value="conversation.question"
             :readonly="conversation.sending"
-            :placeholder="messages.length ? '继续追问' : '输入问题'"
+            :placeholder="defaultInlineQuestion"
             aria-label="原地问问题"
             rows="2"
             @input="emit('update:question', $event.target.value)"
             @paste="conversation.pasteImage"
           />
-          <button class="inline-send" type="submit" :disabled="conversation.sending || conversation.processingPaste || (!conversation.question.trim() && !conversation.attachments.length)">
+          <button class="inline-send" type="submit" :disabled="conversation.sending || conversation.processingPaste">
             {{ conversation.sending ? '发送中…' : '发送' }}
           </button>
         </form>
@@ -294,16 +307,27 @@ header,
   font-size: 12px;
 }
 
-.inline-pdf-sources button {
-  color: #206a47;
-  background: transparent;
-  border: 0;
-  padding: 2px 0;
-  cursor: pointer;
+.inline-answer-status {
+  margin-bottom: 4px;
+  color: #536278;
+  font-size: 13px;
 }
 
-.inline-pdf-sources button:hover {
-  text-decoration: underline;
+.inline-pdf-sources {
+  margin-top: 8px;
+}
+
+.inline-pdf-source {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  color: #206a47;
+  padding: 2px 0;
+}
+
+.inline-pdf-source-id {
+  opacity: 0.75;
+  font-size: 11px;
 }
 
 form {

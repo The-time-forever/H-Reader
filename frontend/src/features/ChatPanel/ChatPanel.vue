@@ -106,7 +106,7 @@
           <PdfSelectionList :anchors="pdfDraftAnchors" compact removable @remove="removePdfSelection" />
           <div v-if="scopeType === 'book' && readerRef" class="pdf-chat-options">
             <label><input v-model="pdfToolsEnabled" type="checkbox"> 允许 AI 查阅 PDF</label>
-            <label v-if="pdfToolsEnabled"><input v-model="pdfVisionEnabled" type="checkbox"> 允许读取截图</label>
+            <label v-if="pdfToolsEnabled"><input v-model="pdfVisionEnabled" type="checkbox"> 允许 AI 自行截图</label>
           </div>
         </template>
       </InputArea>

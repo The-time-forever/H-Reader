@@ -544,6 +544,13 @@ export class InlineAnchor {
              */
             this["quote"] = "";
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {PDFAnchor | null | undefined}
+             */
+            this["selection"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -554,7 +561,11 @@ export class InlineAnchor {
      * @returns {InlineAnchor}
      */
     static createFrom($$source = {}) {
+        const $$createField4_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("selection" in $$parsedSource) {
+            $$parsedSource["selection"] = $$createField4_0($$parsedSource["selection"]);
+        }
         return new InlineAnchor(/** @type {Partial<InlineAnchor>} */($$parsedSource));
     }
 }

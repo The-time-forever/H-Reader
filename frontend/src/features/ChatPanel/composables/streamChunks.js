@@ -23,8 +23,3 @@ export function createStreamEventBuffer() {
     return ready;
   };
 }
-
-export function createStreamChunkBuffer() {
-  const accept = createStreamEventBuffer();
-  return event => accept(event).map(chunk => chunk.text).join('');
-}

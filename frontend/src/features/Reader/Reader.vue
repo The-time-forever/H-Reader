@@ -135,6 +135,14 @@ async function saveInlineAnswerAsNote(text) {
   if (opened && inlineAsk.value === conversation) closeInlineAsk();
 }
 
+function toggleInlineAsk(marker) {
+  if (inlineAsk.value?.id === marker.id) {
+    closeInlineAsk();
+  } else {
+    openSavedInlineAsk(marker);
+  }
+}
+
 async function openNoteConversation(note) {
   if (!await flushNote()) return;
   const { inlineConversationId: id, pageNum, x, y } = note;
@@ -194,7 +202,7 @@ function showScreenshotDestinations(screenshot, addToSidebar) {
   const menu = noteMenu.value;
 }
 
-function pageActions(anchor, text, close) {
+function pageActions(anchor, text, close, captureSelection) {
   return [
     {
       id: 'add-note',
@@ -209,9 +217,17 @@ function pageActions(anchor, text, close) {
       id: 'ask-in-place',
       icon: 'ask-in-place',
       label: '原地问',
-      run: () => {
-        openInlineAsk(anchor, text);
-        close();
+      run: async () => {
+        const path = bookPathRef.value;
+        selectionActionPending.value = true;
+        try {
+          const selection = await captureSelection?.();
+          if (bookPathRef.value !== path) return;
+          openInlineAsk(anchor, text, selection || undefined);
+          close();
+        } finally {
+          selectionActionPending.value = false;
+        }
       },
     },
   ];
@@ -330,7 +346,9 @@ const selectionActions = computed(() => {
     x: popupPosition.value.x,
     y: (popupPosition.value.top + popupPosition.value.bottom) / 2,
   });
-  const availablePageActions = anchor ? pageActions(anchor, text, dismissSelectionMenu) : [];
+  const captureSelection = async () => await pdfEvidence.captureLocation(text) ||
+    await pdfEvidence.captureLocation(text, selectionTopLeft.value);
+  const availablePageActions = anchor ? pageActions(anchor, text, dismissSelectionMenu, captureSelection) : [];
   if (bookPathRef.value && text) {
     availablePageActions.unshift({
       id: 'highlight',
@@ -357,8 +375,7 @@ const selectionActions = computed(() => {
   const useSelection = async (content, options) => {
     selectionActionPending.value = true;
     try {
-      const pdfAnchor = await pdfEvidence.captureLocation(text) ||
-        await pdfEvidence.captureLocation(text, selectionTopLeft.value);
+      const pdfAnchor = await captureSelection();
       await props.insertSelectionIntoChat(pdfAnchor || !options?.sendImmediately ? content : `${content}：\n${text}`, { ...options, pdfAnchor });
       showFormulaPopup.value = false;
     } finally {
@@ -765,7 +782,7 @@ defineExpose({
         @note-save="flushNote"
         @note-draft="updateNoteDraft"
         @note-contextmenu="handleNoteContextMenu"
-        @open-inline-ask="openSavedInlineAsk"
+        @open-inline-ask="toggleInlineAsk"
         @inline-ask-contextmenu="handleInlineAskContextMenu"
         @open-note-conversation="openNoteConversation"
       />
@@ -800,7 +817,6 @@ defineExpose({
       @retry="loadInlineConversation(inlineAsk)"
       @update:question="inlineAsk.question = $event"
       @save-note="saveInlineAnswerAsNote"
-      @show-source="pdfEvidence.showSource"
     />
     <Teleport to="body">
       <div v-if="pdfLinkPreview" class="pdf-link-preview" role="tooltip"

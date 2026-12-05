@@ -89,6 +89,8 @@ type pdfToolTurn struct {
 	execute func(context.Context, string, json.RawMessage) (llmkit.ToolResult, error)
 }
 
+const screenshotPercentRect = `"rectPercent":{"type":"array","description":"Displayed page rectangle [left,top,right,bottom] in percentages from 0 to 100, measured from the top-left after rotation.","items":{"type":"number","minimum":0,"maximum":100},"minItems":4,"maxItems":4}`
+
 var pdfRegistry = newPDFRegistry()
 
 func newPDFRegistry() llmkit.ToolRegistry {
@@ -98,7 +100,7 @@ func newPDFRegistry() llmkit.ToolRegistry {
 		{"read_pdf_page", "Read one PDF page or half. Defaults to full. Left/right are recommended for side-by-side columns; top/bottom for single-column pages. Results report detected layout and nextOffset when incomplete. Continue with the same page/part and that offset. Reading text is usually sufficient; request screenshots for visual content.", `"page":{"type":"integer","minimum":1},"part":{"type":"string","enum":["full","left","right","top","bottom"]},"offset":{"type":"integer","minimum":0}`, `"page"`},
 		{"read_pdf_pages", "Read up to three consecutive pages in the current PDF", `"start":{"type":"integer"},"end":{"type":"integer"}`, `"start","end"`},
 		{"read_pdf_region", "Read text in a PDF-space rectangle [x1,y1,x2,y2]", `"page":{"type":"integer"},"rect":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4}`, `"page","rect"`},
-		{"render_pdf_region", "View an image of a PDF-space rectangle [x1,y1,x2,y2], or the whole page if rect is omitted", `"page":{"type":"integer"},"rect":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4}`, `"page"`},
+		{"render_pdf_region", "Capture the whole page, a displayed-page percentage rectangle (rectPercent), or a PDF-space rectangle (rect). Supply only one rectangle. Requires screenshot permission.", `"page":{"type":"integer"},"rect":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4},` + screenshotPercentRect, `"page"`},
 	}
 	for _, definition := range definitions {
 		err := registry.Register(llmkit.Tool{
@@ -193,8 +195,8 @@ func pdfStreamOptions(request PDFQuestion, evidence string) llmkit.ToolStreamOpt
 			allowed = []string{"search_pdf", "read_pdf_page"}
 			registry = maps.Clone(pdfRegistry)
 			render := registry["render_pdf_region"]
-			render.Description = "View a PDF page or half as an image. Match part to a previous read result. Defaults to full. Use for figures, tables, formulas or uncertain reading order. Requires screenshot permission."
-			render.Parameters = json.RawMessage(`{"type":"object","properties":{"page":{"type":"integer","minimum":1},"part":{"type":"string","enum":["full","left","right","top","bottom"]}},"required":["page"],"additionalProperties":false}`)
+			render.Description = "Capture the whole page, a half (part), or an exact displayed-page percentage rectangle (rectPercent). Supply either part or rectPercent. Use for figures, tables or formulas. Requires screenshot permission."
+			render.Parameters = json.RawMessage(`{"type":"object","properties":{"page":{"type":"integer","minimum":1},"part":{"type":"string","enum":["full","left","right","top","bottom"]},` + screenshotPercentRect + `},"required":["page"],"additionalProperties":false}`)
 			registry["render_pdf_region"] = render
 		}
 		if request.Vision {
@@ -288,7 +290,11 @@ func appendPDFSources(request PDFQuestion, locations *pdfLocations, sources *[]P
 		if strings.TrimSpace(source.Text) == "" {
 			text = []rune("(no extractable text supplied)")
 		}
-		fmt.Fprintf(&evidence, "[%s] PDF page %d, PDF coordinates %v:\n%s\n", source.ID, source.Page, source.Rects, string(text[:min(len(text), 1800)]))
+		coordinates := "PDF coordinates"
+		if source.CoordinateSpace == "percent" {
+			coordinates = "displayed-page percentages [left,top,right,bottom]"
+		}
+		fmt.Fprintf(&evidence, "[%s] PDF page %d, %s %v:\n%s\n", source.ID, source.Page, coordinates, source.Rects, string(text[:min(len(text), 1800)]))
 		source.Text = ""
 		*sources = append(*sources, source)
 	}

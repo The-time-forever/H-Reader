@@ -1,13 +1,27 @@
 <template>
   <Teleport to="body">
-    <Transition name="settings-fade">
-      <div v-if="open" class="settings-layer" @click.self="close">
-        <div class="settings-panel" role="dialog" aria-modal="true" aria-label="设置">
-          <div class="settings-header">
-            <h3 class="settings-title">设置</h3>
-            <button class="settings-close" type="button" :disabled="saving" @click="close" aria-label="关闭设置">×</button>
-          </div>
+    <div v-if="open" class="settings-layer" @click.self="close">
+      <div class="settings-panel" role="dialog" aria-modal="true" aria-label="设置">
+        <div class="settings-header">
+          <h3 class="settings-title">设置</h3>
+          <button class="settings-close" type="button" :disabled="saving" @click="close" aria-label="关闭设置">×</button>
+        </div>
 
+        <nav class="settings-tabs" aria-label="设置分类">
+          <button type="button" :aria-pressed="section === 'general'" @click="section = 'general'">通用</button>
+          <button type="button" :aria-pressed="section === 'ai'" @click="section = 'ai'">AI 配置</button>
+        </nav>
+
+        <section v-if="section === 'general'" class="settings-section">
+          <h4>聊天快捷键</h4>
+          <label class="settings-label" for="sidebar-send-shortcut">右侧栏发送键</label>
+          <select id="sidebar-send-shortcut" v-model="sidebarSendShortcut" class="settings-select">
+            <option value="enter">Enter 发送</option>
+            <option value="modified-enter">⌘ / Ctrl + Enter 发送</option>
+          </select>
+        </section>
+
+        <template v-else>
           <p v-if="loading" class="settings-hint" role="status">正在读取设置…</p>
           <p v-if="error && !editing" class="settings-error" role="alert">{{ error }}</p>
 
@@ -82,18 +96,20 @@
 
             <section class="settings-section">
               <h4>对话使用的配置</h4>
-              <div v-for="route in routes" :key="route.id" class="routing-entry">
-                <label class="settings-label" :for="`${route.id}-api-profile`">{{ route.label }}供应商</label>
-                <select :id="`${route.id}-api-profile`" v-model="choices[route.id].profileId" class="settings-select" :disabled="saving || editing" @change="choices[route.id].model = ''">
-                  <option value="">未选择供应商</option>
-                  <option v-for="profile in selectableProfiles" :key="profile.id" :value="profile.id">{{ profile.name }}</option>
-                </select>
-                <label class="settings-label" :for="`${route.id}-api-model`">{{ route.label }}模型</label>
-                <select :id="`${route.id}-api-model`" v-model="choices[route.id].model" class="settings-select" :disabled="saving || editing || !choices[route.id].profileId">
-                  <option value="">未选择模型</option>
-                  <option v-for="model in modelsForRoute(route.id)" :key="model" :value="model">{{ modelLabel(route.id, model) }}</option>
-                </select>
-                <p v-if="route.id === 'sidebar'" class="settings-hint">使用截图提问时，请选择支持图片输入的模型。</p>
+              <div class="settings-routes">
+                <div v-for="route in routes" :key="route.id" class="routing-entry">
+                  <label class="settings-label" :for="`${route.id}-api-profile`">{{ route.label }}供应商</label>
+                  <select :id="`${route.id}-api-profile`" v-model="choices[route.id].profileId" class="settings-select" :disabled="saving || editing" @change="choices[route.id].model = ''">
+                    <option value="">未选择供应商</option>
+                    <option v-for="profile in selectableProfiles" :key="profile.id" :value="profile.id">{{ profile.name }}</option>
+                  </select>
+                  <label class="settings-label" :for="`${route.id}-api-model`">{{ route.label }}模型</label>
+                  <select :id="`${route.id}-api-model`" v-model="choices[route.id].model" class="settings-select" :disabled="saving || editing || !choices[route.id].profileId">
+                    <option value="">未选择模型</option>
+                    <option v-for="model in modelsForRoute(route.id)" :key="model" :value="model">{{ modelLabel(route.id, model) }}</option>
+                  </select>
+                  <p v-if="route.id === 'sidebar'" class="settings-hint">使用截图提问时，请选择支持图片输入的模型。</p>
+                </div>
               </div>
               <div v-if="!editing" class="settings-actions">
                 <button class="settings-button secondary" type="button" :disabled="saving" @click="close">关闭</button>
@@ -101,14 +117,15 @@
               </div>
             </section>
           </template>
-        </div>
+        </template>
       </div>
-    </Transition>
+    </div>
   </Teleport>
 </template>
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue';
+import { sidebarSendShortcut } from '../composables/useChatShortcut';
 import { ChatService } from '../../bindings/hreader/services/chat';
 
 const props = defineProps({
@@ -158,6 +175,7 @@ const routes = [
   { id: 'sidebar', label: '右侧栏对话' },
   { id: 'inline', label: '原地问' },
 ];
+const section = ref('general');
 const draft = ref(null);
 const modelName = ref('');
 const choices = reactive({});
@@ -184,7 +202,8 @@ function sameSelection(a, b) {
 }
 
 watch(() => props.open, (open) => {
-  if (!open) dismissEditor();
+  if (open) section.value = 'general';
+  else dismissEditor();
   for (const { id } of routes) choices[id] = { ...props.settings.selections[id] };
 }, { immediate: true });
 
@@ -304,7 +323,7 @@ function submitSelections() {
   position: fixed;
   top: 72px;
   right: 20px;
-  width: min(420px, calc(100vw - 32px));
+  width: min(620px, calc(100vw - 40px));
   box-sizing: border-box;
   max-height: calc(100dvh - 88px);
   overflow: auto;
@@ -368,8 +387,40 @@ function submitSelections() {
   margin-top: 8px;
 }
 
-.routing-entry + .routing-entry {
-  margin-top: 16px;
+.settings-tabs {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.settings-tabs button {
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 7px 13px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font: inherit;
+}
+
+.settings-tabs button:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.settings-tabs button[aria-pressed="true"] {
+  background: #e7f2fa;
+  color: #075a92;
+}
+
+.settings-routes {
+  display: grid;
+  gap: 16px;
+}
+
+@media (min-width: 570px) {
+  .settings-routes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .profile-list {
@@ -506,13 +557,5 @@ function submitSelections() {
   opacity: 0.95;
 }
 
-.settings-fade-enter-active,
-.settings-fade-leave-active {
-  transition: opacity 0.14s ease;
-}
 
-.settings-fade-enter-from,
-.settings-fade-leave-to {
-  opacity: 0;
-}
 </style>
