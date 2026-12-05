@@ -15,6 +15,8 @@
 
 在本项目中，「发布」默认生成 Apple 芯片版（macOS arm64）DMG 和 Windows x64 安装程序（Setup.exe）。将这两份安装包都上传到 GitHub 和 Gitee 上同一版本标签的 Release，并在两个发行页确认附件可下载。
 
+上传或更新 GitHub、Gitee 的 Release 附件时，统一使用 Codex 的侧栏浏览器，在发行页完成操作并核对附件。
+
 ## 用脚本打包
 
 ```sh
