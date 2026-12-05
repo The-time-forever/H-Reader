@@ -185,11 +185,7 @@ func (c *ChatService) refreshAPISettingsLocked() APISettingsView {
 }
 
 func (c *ChatService) applyAPISettingsLocked(settings config.APISettings) {
-	sidebar := c.resolveAPIRoute(settings, settings.Sidebar, c.sidebar)
-	if sidebar.client != c.sidebar.client {
-		c.conversation = nil
-	}
-	c.sidebar = sidebar
+	c.sidebar = c.resolveAPIRoute(settings, settings.Sidebar, c.sidebar)
 	c.inline = c.resolveAPIRoute(settings, settings.Inline, c.inline)
 }
 

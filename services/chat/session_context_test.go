@@ -122,7 +122,7 @@ func TestSessionPreviewUsesSavedHistoryAndCurrentPDFWithoutWriting(t *testing.T)
 		t.Fatalf("plain preview: %+v %v", plain, err)
 	}
 	pdf, err := service.PreviewSessionQuestion("book", path, summary.SessionID, "continue", 1, &PDFQuestion{
-		DocumentID: "doc", PageCount: 2, Tools: true, Initial: []PDFSource{{PDFRegion: PDFRegion{Page: 1}, Part: "right", Text: "Selected page text"}},
+		DocumentID: "doc", PageCount: 2, Tools: true, Initial: []PDFSource{{PDFRegion: PDFRegion{Page: 1, Part: "right"}, Text: "Selected page text"}},
 	})
 	if err != nil || !pdf.WillCompact || pdf.InputTokens <= plain.InputTokens+1536 {
 		t.Fatalf("PDF preview: %+v %v", pdf, err)

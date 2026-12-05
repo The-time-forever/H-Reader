@@ -23,3 +23,14 @@ export function createStreamEventBuffer() {
     return ready;
   };
 }
+
+export function applyStreamChunks(answer, chunks) {
+  for (const chunk of chunks) {
+    if (chunk.reset) answer.content = '';
+    if (chunk.status) answer.status = chunk.status;
+    if (chunk.text) {
+      answer.content += chunk.text;
+      answer.status = '';
+    }
+  }
+}

@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRenderer, ref, watch, onBeforeUnmount } from 'vue';
 import { pdfScreenshotRegions } from './pdfScreenshotRegions.js';
-import { createStreamEventBuffer } from './streamChunks.js';
+import { applyStreamChunks, createStreamEventBuffer } from './streamChunks.js';
 
 // Substitute only the desktop bridge; run the production composable in a Vue scope.
 const source = readFileSync(new URL('./useChatStream.js', import.meta.url), 'utf8')
   .replace(/^import .*;\n/gm, '').replace('export function useChatStream', 'function useChatStream');
 const load = new Function('ref', 'watch', 'onBeforeUnmount', 'Events', 'ChatService',
-  'listenForPdfTools', 'createStreamEventBuffer', 'newStreamRequestID', 'pdfScreenshotRegions', `${source}\nreturn useChatStream;`);
+  'listenForPdfTools', 'createStreamEventBuffer', 'newStreamRequestID', 'pdfScreenshotRegions', 'applyStreamChunks', `${source}\nreturn useChatStream;`);
 
 for (const mode of ['insert', 'ask', 'explain']) {
   for (const tools of [true, false]) {
@@ -19,7 +19,7 @@ for (const mode of ['insert', 'ask', 'explain']) {
       const useChatStream = load(ref, watch, onBeforeUnmount, { On: () => () => {} }, {
         StreamPdfSessionQuestion: async request => sent.push(request),
         CancelPdfQuestion: async () => {},
-      }, () => () => {}, createStreamEventBuffer, () => 'request', pdfScreenshotRegions);
+      }, () => () => {}, createStreamEventBuffer, () => 'request', pdfScreenshotRegions, applyStreamChunks);
       const anchor = { documentId: 'document', quote: 'unique selected words', regions: [{ page: 5,
         rects: [[40, 600, 160, 612]], part: 'left', layout: 'left-right' }] };
       const messages = ref([]);
@@ -66,7 +66,7 @@ function mountSender(anchors, sendRequest = async () => {}) {
   const useChatStream = load(ref, watch, onBeforeUnmount, { On: () => () => {} }, {
     StreamPdfSessionQuestion: async request => { sent.push(request); await sendRequest(request); },
     CancelPdfQuestion: async () => {},
-  }, () => () => {}, createStreamEventBuffer, () => 'multi-request', pdfScreenshotRegions);
+  }, () => () => {}, createStreamEventBuffer, () => 'multi-request', pdfScreenshotRegions, applyStreamChunks);
   const messages = ref([]);
   const sending = ref(false);
   const draft = ref('Compare these selections');
@@ -153,7 +153,7 @@ for (const outcome of ['success', 'failure', 'switched-book']) {
     let refreshes = 0;
     const useChatStream = load(ref, watch, onBeforeUnmount, { On: () => () => {} }, {
       StreamSessionQuestion: async () => {},
-    }, () => () => {}, createStreamEventBuffer, () => 'pin-request', pdfScreenshotRegions);
+    }, () => () => {}, createStreamEventBuffer, () => 'pin-request', pdfScreenshotRegions, applyStreamChunks);
     const props = { scopeType: 'book', bookPath: '/test.pdf', readerRef: {
       loadAnnotations: async () => { refreshes++; },
     } };
@@ -199,3 +199,13 @@ for (const outcome of ['success', 'stream-error', 'request-error']) {
     } finally { view.app.unmount(); }
   });
 }
+
+test('shared stream processing replaces retry text and clears status when ordered text arrives', () => {
+  const accept = createStreamEventBuffer();
+  const answer = { content: '', status: '思考中' };
+  applyStreamChunks(answer, accept({ sequence: 0, text: 'partial' }));
+  applyStreamChunks(answer, accept({ sequence: 2, text: 'final' }));
+  assert.deepEqual(answer, { content: 'partial', status: '' });
+  applyStreamChunks(answer, accept({ sequence: 1, text: '', status: '正在重试', reset: true }));
+  assert.deepEqual(answer, { content: 'final', status: '' });
+});

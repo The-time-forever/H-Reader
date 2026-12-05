@@ -17,7 +17,7 @@ import (
 func TestPDFReferenceCanBeRecalledAndReadAfterSummaryAndReload(t *testing.T) {
 	locations := newPDFLocations("document")
 	evidence, saved := locations.addSources([]PDFSource{{
-		PDFRegion: PDFRegion{Page: 6, Rects: [][4]float64{{50, 100, 250, 112}}}, Text: "Original selected paragraph", Part: "left",
+		PDFRegion: PDFRegion{Page: 6, Rects: [][4]float64{{50, 100, 250, 112}}, Part: "left"}, Text: "Original selected paragraph",
 	}}, 0, 3000)
 	var summarySawRef, recalledRef, readRef bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -114,8 +114,8 @@ func TestPDFReferenceCanBeRecalledAndReadAfterSummaryAndReload(t *testing.T) {
 func TestPDFCitationLocationSurvivesSessionSave(t *testing.T) {
 	locations := newPDFLocations("document-A")
 	offset := 0
-	initial := PDFSource{PDFRegion: PDFRegion{Page: 2, Rects: [][4]float64{{50, 100, 250, 112}}, Offset: &offset},
-		Text: "Selected paragraph", Part: "left", Layout: "left-right"}
+	initial := PDFSource{PDFRegion: PDFRegion{Page: 2, Rects: [][4]float64{{50, 100, 250, 112}}, Offset: &offset, Part: "left", Layout: "left-right"},
+		Text: "Selected paragraph"}
 	text, sources := locations.addSources([]PDFSource{initial}, 0, 3000)
 	if !strings.Contains(text, sources[0].Ref) || sources[0].Text != "" {
 		t.Fatal("citation lost or text duplicated")
@@ -211,8 +211,8 @@ func TestPDFPageRangeAndContinuationPersist(t *testing.T) {
 	offset, next := 6000, 12000
 	locations := newPDFLocations("document")
 	text, saved := locations.addSources([]PDFSource{{
-		PDFRegion: PDFRegion{Page: 3, Offset: &offset, Rects: [][4]float64{{0, 0, 300, 800}}},
-		Part:      "left", Layout: "left-right", Text: strings.Repeat("文", 6000), Truncated: true, NextOffset: &next,
+		PDFRegion: PDFRegion{Page: 3, Offset: &offset, Rects: [][4]float64{{0, 0, 300, 800}}, Part: "left", Layout: "left-right"},
+		Text:      strings.Repeat("文", 6000), Truncated: true, NextOffset: &next,
 	}}, 0, 6000)
 	var payload struct{ Sources []pdfContextExcerpt }
 	if err := json.Unmarshal([]byte(text), &payload); err != nil {
@@ -233,7 +233,7 @@ func TestPDFPageRangeAndContinuationPersist(t *testing.T) {
 	if restored[0].Text != "" || restored[0].Part != "left" || *restored[0].NextOffset != next {
 		t.Fatal("saved metadata was lost")
 	}
-	text, _ = locations.addSources([]PDFSource{{PDFRegion: PDFRegion{Page: 3, Offset: &offset}, Part: "left", Text: "abcdef"}}, 0, 3)
+	text, _ = locations.addSources([]PDFSource{{PDFRegion: PDFRegion{Page: 3, Offset: &offset, Part: "left"}, Text: "abcdef"}}, 0, 3)
 	if !strings.Contains(text, `"nextOffset":6003`) {
 		t.Fatal("backend truncation cannot be resumed")
 	}
@@ -300,7 +300,7 @@ func TestSidebarPDFRequestInstallsCurrentSystemInstructions(t *testing.T) {
 
 func TestPDFSearchProvenanceSurvivesSavedSources(t *testing.T) {
 	locations := newPDFLocations("doc")
-	encoded, saved := locations.addSources([]PDFSource{{SourceType: "search", PDFRegion: PDFRegion{Page: 3}, Part: "right", Text: "hit"}}, 0, 6000)
+	encoded, saved := locations.addSources([]PDFSource{{SourceType: "search", PDFRegion: PDFRegion{Page: 3, Part: "right"}, Text: "hit"}}, 0, 6000)
 	if !strings.Contains(encoded, `"sourceType":"search"`) {
 		t.Fatal("tool evidence lost search provenance")
 	}
@@ -314,5 +314,28 @@ func TestPDFSearchProvenanceSurvivesSavedSources(t *testing.T) {
 	}
 	if restored.PDFSources[0].SourceType != "search" || restored.PDFSources[0].Part != "right" {
 		t.Fatal("saved search result lost its provenance or position")
+	}
+}
+
+func TestDecodedPDFSourcePreservesHalfPageInCitationLocation(t *testing.T) {
+	var sources []PDFSource
+	if err := json.Unmarshal([]byte(`[
+		{"page":2,"text":"first source"},
+		{"page":3,"coordinateSpace":"percent","rects":[[55,10,85,25]],"part":"right","layout":"left-right","text":"continued source"}
+	]`), &sources); err != nil {
+		t.Fatal(err)
+	}
+	locations := newPDFLocations("document")
+	_, saved := locations.addSources(sources, 0, len("first source"))
+	if len(saved) != 1 || saved[0].After == nil {
+		t.Fatalf("missing continuation location: %+v", saved)
+	}
+	want := locations.remember(PDFLocation{PDFRegion: PDFRegion{
+		Page: 3, CoordinateSpace: "percent", Rects: [][4]float64{{55, 10, 85, 25}},
+		Part: "right", Layout: "left-right",
+	}})
+	after := saved[0].After
+	if after.Ref != want.Ref || after.Part != want.Part || after.Layout != want.Layout {
+		t.Fatalf("continuation lost its half-page and layout: got %+v, want %+v", after, want)
 	}
 }

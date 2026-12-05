@@ -230,7 +230,7 @@ func TestLoadSessionKeepsQuotedTextForMessageCards(t *testing.T) {
 
 func TestSidebarToolSourcesPreservePercentageGeometry(t *testing.T) {
 	request := selectionQuestion()
-	source := PDFSource{PDFRegion: request.Anchor.Regions[0], Text: "context", Part: "left", Layout: "left-right"}
+	source := PDFSource{PDFRegion: request.Anchor.Regions[0], Text: "context"}
 	result, saved := newPDFLocations(request.DocumentID).addSources([]PDFSource{source}, 0, pdfSourceCharacterLimit)
 	var payload struct {
 		Sources []struct {

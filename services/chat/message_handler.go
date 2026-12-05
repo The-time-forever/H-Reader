@@ -106,31 +106,6 @@ func (c *ChatService) SendMessageInSession(scopeType, bookPath, sessionID, messa
 // 异步流式消息发送
 // ============================================================================
 
-// SendMessageStreamInSession 在指定会话中异步流式发送消息
-//
-// 与 SendMessageInSession 的区别：
-//   - 立即返回（在后台 goroutine 中执行，不阻塞调用者）
-//   - 通过 Wails 事件通知前端进度（实时显示回复）
-//
-// 参数：
-//   - scopeType:  作用域类型
-//   - bookPath:   书籍路径
-//   - sessionID:  会话 ID
-//   - message:    文本消息
-//   - imagePaths: 图片路径列表
-//
-// 触发的事件：
-//   - "chat_chunk"        (string): 流式回复的每个文本块（实时推送）
-//   - "chat_done"         (string): 完整回复（所有块拼接后的最终结果）
-//   - "chat_stream_error" (string): 发生错误时的错误信息
-//
-// 注意：
-//   - 即使返回 nil，实际的消息发送可能在后台失败（通过 chat_stream_error 事件通知）
-//   - 保存用户消息时会记录附件（imagePaths）
-func (c *ChatService) SendMessageStreamInSession(scopeType, bookPath, sessionID, message string, imagePaths []string) error {
-	return c.StreamSessionQuestion(scopeType, bookPath, sessionID, message, imagePaths, "")
-}
-
 // StreamSessionQuestion sends sequenced chunks and terminal events on request-specific channels.
 func (c *ChatService) StreamSessionQuestion(scopeType, bookPath, sessionID, message string, imagePaths []string, requestID string) error {
 	return c.streamSessionQuestion(scopeType, bookPath, sessionID, message, imagePaths, requestID, nil, context.Background(), func() {})
@@ -142,11 +117,12 @@ func (c *ChatService) streamSessionQuestion(scopeType, bookPath, sessionID, mess
 		return fmt.Errorf("message cannot be empty")
 	}
 
+	if requestID == "" {
+		return errors.New("chat stream request ID is required")
+	}
+
 	emit := func(name string, payload any) {
-		if requestID != "" {
-			name += ":" + requestID
-		}
-		_ = application.Get().Event.Emit(name, payload)
+		_ = application.Get().Event.Emit(name+":"+requestID, payload)
 	}
 	go func() {
 		defer done()
@@ -202,11 +178,7 @@ func (c *ChatService) streamSessionQuestion(scopeType, bookPath, sessionID, mess
 				return nil
 			}
 			full += chunk
-			if requestID == "" {
-				emit("chat_chunk", chunk)
-			} else {
-				emitChunk(streamChunk{Text: chunk})
-			}
+			emitChunk(streamChunk{Text: chunk})
 			return nil
 		}
 
@@ -225,12 +197,10 @@ func (c *ChatService) streamSessionQuestion(scopeType, bookPath, sessionID, mess
 				emitChunk(streamChunk{Status: pdfToolStatus(progress), Reset: progress.DiscardText})
 			})
 		} else {
-			if requestID != "" {
-				ctx = llmkit.WithStreamRetry(ctx, func() {
-					full = ""
-					emitChunk(streamChunk{Status: "正在重试", Reset: true})
-				})
-			}
+			ctx = llmkit.WithStreamRetry(ctx, func() {
+				full = ""
+				emitChunk(streamChunk{Status: "正在重试", Reset: true})
+			})
 			err = conv.SendStream(ctx, cb)
 		}
 		if err != nil || ctx.Err() != nil {

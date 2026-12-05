@@ -43,13 +43,12 @@
           </div>
           <input
             v-else
-            :ref="(el) => setTitleInputRef(el, session.session_id)"
-            v-model="editingTitle"
+            :ref="(el) => setTitleInput(session.session_id, el)"
+            v-model="titleDraft"
             class="chat-session-title-input"
             type="text"
             @blur="finishEditing(session.session_id)"
-            @keydown.enter="finishEditing(session.session_id)"
-            @keydown.esc="cancelEditing()"
+            @keydown="handleTitleKey($event, session.session_id)"
             @click.stop
           />
           <!-- 会话元数据：消息数量和更新时间 -->
@@ -77,7 +76,7 @@
             <button
               class="chat-menu-item"
               type="button"
-              @click="startEditingFromMenu(session.session_id, session.title)"
+              @click="startEditingFromMenu(session.session_id)"
             >
               编辑标题
             </button>
@@ -110,7 +109,8 @@
  * - 提供加载状态和空状态提示
  */
 
-import { ref, nextTick, onMounted, onBeforeUnmount } from 'vue';
+import { ref, onMounted, onBeforeUnmount } from 'vue';
+import { useSessionTitleEditing } from '../composables/useSessionTitleEditing.js';
 import { confirmDelete } from '../../../composables/useToast';
 
 // ========================================
@@ -157,12 +157,11 @@ const emit = defineEmits([
 // 响应式状态
 // ========================================
 
-/** 正在编辑的会话 ID */
-const editingSessionId = ref('');
-/** 编辑中的标题文本 */
-const editingTitle = ref('');
-/** 输入框引用映射（sessionId -> input element） */
-const titleInputRefs = new Map();
+const { editingSessionId, titleDraft, setTitleInput, startEditing, finishEditing, handleTitleKey } =
+  useSessionTitleEditing(
+    id => props.sessions.find(session => session.session_id === id)?.title ?? '',
+    (id, title) => emit('update-session-title', id, title),
+  );
 /** 当前激活的菜单 ID */
 const activeMenuId = ref('');
 
@@ -201,46 +200,10 @@ const deleteSession = async (sessionId, event) => {
   }
 };
 
-/**
- * 设置输入框引用（动态 ref）
- * @param {HTMLElement|null} el - 输入框元素
- * @param {string} sessionId - 会话 ID
- */
-const setTitleInputRef = (el, sessionId) => {
-  if (el) {
-    titleInputRefs.set(sessionId, el);
-  } else {
-    titleInputRefs.delete(sessionId);
-  }
-};
-
-/**
- * 开始编辑会话标题
- * @param {string} sessionId - 会话 ID
- * @param {string} currentTitle - 当前标题
- */
-const startEditing = async (sessionId, currentTitle) => {
-  editingSessionId.value = sessionId;
-  editingTitle.value = currentTitle;
-  activeMenuId.value = ''; // 关闭菜单
-  
-  // 等待 DOM 更新后聚焦输入框
-  await nextTick();
-  const inputEl = titleInputRefs.get(sessionId);
-  if (inputEl) {
-    inputEl.focus();
-    inputEl.select();
-  }
-};
-
-/**
- * 从菜单中开始编辑（包装函数）
- * @param {string} sessionId - 会话 ID
- * @param {string} currentTitle - 当前标题
- */
-const startEditingFromMenu = (sessionId, currentTitle) => {
-  startEditing(sessionId, currentTitle);
-};
+function startEditingFromMenu(sessionId) {
+  activeMenuId.value = '';
+  void startEditing(sessionId);
+}
 
 /**
  * 切换菜单显示状态
@@ -254,26 +217,6 @@ const toggleMenu = (sessionId, event) => {
   } else {
     activeMenuId.value = sessionId;
   }
-};
-
-/**
- * 完成编辑并保存
- * @param {string} sessionId - 会话 ID
- */
-const finishEditing = (sessionId) => {
-  const newTitle = editingTitle.value.trim();
-  if (newTitle && newTitle !== props.sessions.find(s => s.session_id === sessionId)?.title) {
-    emit('update-session-title', sessionId, newTitle);
-  }
-  cancelEditing();
-};
-
-/**
- * 取消编辑
- */
-const cancelEditing = () => {
-  editingSessionId.value = '';
-  editingTitle.value = '';
 };
 
 /**

@@ -32,7 +32,7 @@
 import { pdfScreenshotRegions } from './pdfScreenshotRegions.js';
 import { ref, watch, onBeforeUnmount } from 'vue';
 import { Events } from '@wailsio/runtime';
-import { createStreamEventBuffer, newStreamRequestID } from './streamChunks.js';
+import { applyStreamChunks, createStreamEventBuffer, newStreamRequestID } from './streamChunks.js';
 import { ChatService } from '../../../../bindings/hreader/services/chat';
 import { listenForPdfTools } from '../../Reader/composables/pdfToolEvents.js';
 
@@ -261,14 +261,7 @@ const onStreamChunk = async (event) => {
   if (!pendingAnswer || !acceptChunk) return;
   const events = acceptChunk(event?.data);
   if (!events.length) return;
-  for (const chunk of events) {
-    if (chunk.reset) pendingAnswer.content = '';
-    if (chunk.status) pendingAnswer.status = chunk.status;
-    if (chunk.text) {
-      pendingAnswer.content += chunk.text;
-      pendingAnswer.status = '';
-    }
-  }
+  applyStreamChunks(pendingAnswer, events);
   if (activeSessionId.value === streamSessionId.value) await scrollToBottom();
 };
 

@@ -123,21 +123,6 @@ export function GetAPISettings() {
 }
 
 /**
- * GetTraceState 获取全局会话的当前思路摘要（trace state）
- * 
- * Trace 是 LLM 长期记忆的核心，用于压缩冗长的对话历史。
- * 当对话轮数超过 maxHistory 时，LLM 会自动生成一个思路摘要，
- * 保留关键上下文信息，避免 token 超限。
- * 
- * 返回：
- *   - 当前的 trace 摘要文本（如果会话不存在，返回空字符串）
- * @returns {$CancellablePromise<string>}
- */
-export function GetTraceState() {
-    return $Call.ByID(193236531);
-}
-
-/**
  * @param {string} bookPath
  * @returns {$CancellablePromise<$models.InlineConversationMarker[]>}
  */
@@ -229,17 +214,6 @@ export function PreviewSessionQuestion(scopeType, bookPath, sessionID, message, 
 }
 
 /**
- * ResetConversation 重置全局会话对象
- * 
- * 清空内存中的 conversation，下次调用 SendMessage 时会创建新的会话。
- * 不影响基于作用域的会话（那些会话存储在磁盘中）。
- * @returns {$CancellablePromise<void>}
- */
-export function ResetConversation() {
-    return $Call.ByID(809466489);
-}
-
-/**
  * RollbackSessionMessages 回滚会话中最新的 n 条消息对
  * 
  * 参数：
@@ -299,31 +273,6 @@ export function SendInlineQuestion(bookPath, id, question) {
 }
 
 /**
- * SendMessage 全局会话 API：同步发送消息（不涉及存储）
- * 
- * 用途：
- *   - 快速测试 LLM 连接
- *   - 对话框交互场景不需要持久化的情形
- *   - 遗留接口，推荐使用基于作用域的 SendMessageInSession
- * 
- * 参数：
- *   - message: 文本消息
- * 
- * 返回：
- *   - LLM 的完整回复
- *   - 错误信息（如果 client 未初始化或 API 调用失败）
- * 
- * 注意：
- *   - 此方法不保存任何数据到磁盘
- *   - 会话状态仅保存在内存中，重启后丢失
- * @param {string} message
- * @returns {$CancellablePromise<string>}
- */
-export function SendMessage(message) {
-    return $Call.ByID(2484497676, message);
-}
-
-/**
  * SendMessageInSession 在指定会话中同步发送消息（阻塞直到 LLM 回复）
  * 
  * 参数：
@@ -353,65 +302,6 @@ export function SendMessage(message) {
  */
 export function SendMessageInSession(scopeType, bookPath, sessionID, message, imagePaths) {
     return $Call.ByID(978241453, scopeType, bookPath, sessionID, message, imagePaths);
-}
-
-/**
- * SendMessageStream 全局会话 API：异步流式发送消息
- * 
- * 与 SendMessageStreamInSession 的区别：
- *   - 不涉及存储，仅在内存中维护全局会话对象
- *   - 重启后会话丢失
- *   - 遗留接口，推荐使用基于作用域的 SendMessageStreamInSession
- * 
- * 参数：
- *   - message: 文本消息
- * 
- * 触发的事件：
- *   - "chat_chunk"        (string): 流式回复的每个文本块
- *   - "chat_done"         (string): 完整回复
- *   - "chat_stream_error" (string): 发生错误
- * 
- * 注意：
- *   - 立即返回，实际发送在后台 goroutine 中执行
- *   - 即使返回 nil，也可能通过 chat_stream_error 事件报告错误
- * @param {string} message
- * @returns {$CancellablePromise<void>}
- */
-export function SendMessageStream(message) {
-    return $Call.ByID(3338547028, message);
-}
-
-/**
- * SendMessageStreamInSession 在指定会话中异步流式发送消息
- * 
- * 与 SendMessageInSession 的区别：
- *   - 立即返回（在后台 goroutine 中执行，不阻塞调用者）
- *   - 通过 Wails 事件通知前端进度（实时显示回复）
- * 
- * 参数：
- *   - scopeType:  作用域类型
- *   - bookPath:   书籍路径
- *   - sessionID:  会话 ID
- *   - message:    文本消息
- *   - imagePaths: 图片路径列表
- * 
- * 触发的事件：
- *   - "chat_chunk"        (string): 流式回复的每个文本块（实时推送）
- *   - "chat_done"         (string): 完整回复（所有块拼接后的最终结果）
- *   - "chat_stream_error" (string): 发生错误时的错误信息
- * 
- * 注意：
- *   - 即使返回 nil，实际的消息发送可能在后台失败（通过 chat_stream_error 事件通知）
- *   - 保存用户消息时会记录附件（imagePaths）
- * @param {string} scopeType
- * @param {string} bookPath
- * @param {string} sessionID
- * @param {string} message
- * @param {string[]} imagePaths
- * @returns {$CancellablePromise<void>}
- */
-export function SendMessageStreamInSession(scopeType, bookPath, sessionID, message, imagePaths) {
-    return $Call.ByID(192468181, scopeType, bookPath, sessionID, message, imagePaths);
 }
 
 /**

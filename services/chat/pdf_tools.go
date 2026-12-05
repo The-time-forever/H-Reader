@@ -40,8 +40,6 @@ type PDFSource struct {
 	DocumentID string `json:"documentId,omitempty"`
 	PDFRegion
 	Text       string       `json:"text,omitempty"`
-	Part       string       `json:"part,omitempty"`
-	Layout     string       `json:"layout,omitempty"`
 	NextOffset *int         `json:"nextOffset,omitempty"`
 	Ref        string       `json:"ref,omitempty"`
 	Before     *PDFLocation `json:"before,omitempty"`

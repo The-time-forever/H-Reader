@@ -13,7 +13,6 @@ type ChatService struct {
 	newClient      func(llmkit.Config) (*llmkit.Client, error)
 	sidebar        apiRoute
 	inline         apiRoute
-	conversation   *llmkit.TracedConversation // Legacy non-persistent chat.
 	notes          *book.NoteService
 	pdfRequests    sync.Map
 	pdfCalls       sync.Map

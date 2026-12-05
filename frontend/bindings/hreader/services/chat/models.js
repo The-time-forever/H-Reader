@@ -1136,13 +1136,6 @@ export class PDFSource {
              * @member
              * @type {string | undefined}
              */
-            this["text"] = undefined;
-        }
-        if (/** @type {any} */(false)) {
-            /**
-             * @member
-             * @type {string | undefined}
-             */
             this["part"] = undefined;
         }
         if (/** @type {any} */(false)) {
@@ -1151,6 +1144,13 @@ export class PDFSource {
              * @type {string | undefined}
              */
             this["layout"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["text"] = undefined;
         }
         if (/** @type {any} */(false)) {
             /**

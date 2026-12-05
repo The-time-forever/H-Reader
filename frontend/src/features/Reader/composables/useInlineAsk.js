@@ -1,7 +1,7 @@
 import { pdfScreenshotRegions } from '../../ChatPanel/composables/pdfScreenshotRegions.js';
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { Events } from '@wailsio/runtime';
-import { createStreamEventBuffer, newStreamRequestID } from '../../ChatPanel/composables/streamChunks.js';
+import { applyStreamChunks, createStreamEventBuffer, newStreamRequestID } from '../../ChatPanel/composables/streamChunks.js';
 import { useChatInput } from '../../ChatPanel/composables/useChatInput';
 import { listenForPdfTools } from './pdfToolEvents.js';
 import { ChatService } from '../../../../bindings/hreader/services/chat';
@@ -148,14 +148,7 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
       unsubscribe = Events.On(`inline_chat_chunk:${requestID}`, event => {
         const answer = view.pending?.answer;
         if (!answer) return;
-        for (const chunk of acceptEvent(event.data)) {
-          if (chunk.reset) answer.content = '';
-          if (chunk.status) answer.status = chunk.status;
-          if (chunk.text) {
-            answer.content += chunk.text;
-            answer.status = '';
-          }
-        }
+        applyStreamChunks(answer, acceptEvent(event.data));
       });
       if (view.version !== bookVersion) return;
       let updated;

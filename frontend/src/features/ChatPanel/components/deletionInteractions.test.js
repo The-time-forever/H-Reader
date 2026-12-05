@@ -12,6 +12,7 @@ async function component(path) {
   const { descriptor } = parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
   const source = compileScript(descriptor, { id: 'deletion-test', inlineTemplate: true }).content
     .replace(/from (['"])vue\1/g, `from '${pathToFileURL(require.resolve('vue/dist/vue.runtime.esm-bundler.js')).href}'`)
+    .replace("'../composables/useSessionTitleEditing.js'", `'${new URL('../composables/useSessionTitleEditing.js', import.meta.url).href}'`)
     .replace("'../../../composables/useToast'", `'${new URL('../../../composables/useToast.js', import.meta.url).href}'`);
   return (await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)).default;
 }

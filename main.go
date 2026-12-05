@@ -17,9 +17,6 @@ var assets embed.FS
 
 func init() {
 	application.RegisterEvent[string]("time")
-	application.RegisterEvent[string]("chat_chunk")
-	application.RegisterEvent[string]("chat_done")
-	application.RegisterEvent[string]("chat_stream_error")
 }
 
 func main() {

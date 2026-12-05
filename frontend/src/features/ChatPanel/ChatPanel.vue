@@ -13,9 +13,9 @@
     <div class="chat-header">
       <div class="chat-header-copy">
         <template v-if="activeSessionId">
-          <input v-if="editingTitle" ref="titleInput" v-model="titleDraft"
+          <input v-if="editingSessionId === activeSessionId" :ref="el => setTitleInput(activeSessionId, el)" v-model="titleDraft"
             class="chat-session-heading-input" aria-label="会话名称"
-            @blur="saveHeadingTitle" @keydown="handleTitleKey" />
+            @blur="finishEditing(activeSessionId)" @keydown="handleTitleKey($event, activeSessionId)" />
           <button v-else type="button" class="chat-session-heading"
             :title="`编辑会话名称：${activeTitle}`" @click="editHeadingTitle">
             <span>{{ activeTitle }}</span>
@@ -140,6 +140,7 @@ import ChatContextStatus from './components/ChatContextStatus.vue';
 import PdfSelectionList from './components/PdfSelectionList.vue';
 import { usePdfSelections } from './composables/usePdfSelections.js';
 import { useContextPreview } from './composables/useContextPreview.js';
+import { useSessionTitleEditing } from './composables/useSessionTitleEditing.js';
 
 // ========================================
 // Props 定义
@@ -172,9 +173,6 @@ const props = defineProps({
     default: null,
   },
 });
-
-// 事件定义
-const emit = defineEmits(['close']);
 
 // ========================================
 // 响应式状态
@@ -322,41 +320,17 @@ const stopTitleUpdates = Events.On('chat_session_title_changed', ({ data }) => {
 });
 onBeforeUnmount(stopTitleUpdates);
 
-const activeTitle = computed(() => sessions.value.find(item => item.session_id === activeSessionId.value)?.title || '新会话');
-const editingTitle = ref(false);
-const titleDraft = ref('');
-const titleInput = ref(null);
+const sessionTitle = id => sessions.value.find(item => item.session_id === id)?.title || '新会话';
+const activeTitle = computed(() => sessionTitle(activeSessionId.value));
+const {
+  editingSessionId, titleDraft, setTitleInput, startEditing, cancelEditing, finishEditing, handleTitleKey,
+} = useSessionTitleEditing(sessionTitle, updateSessionTitle);
 
-watch(activeSessionId, () => { editingTitle.value = false; }, { flush: 'sync' });
+watch(activeSessionId, cancelEditing, { flush: 'sync' });
 
-async function editHeadingTitle() {
-  if (returningToSessions.value) return;
-  titleDraft.value = activeTitle.value;
-  editingTitle.value = true;
-  await nextTick();
-  titleInput.value?.focus();
-  titleInput.value?.select();
+function editHeadingTitle() {
+  if (!returningToSessions.value) void startEditing(activeSessionId.value);
 }
-
-function saveHeadingTitle() {
-  if (!editingTitle.value) return;
-  editingTitle.value = false;
-  const title = titleDraft.value.trim();
-  if (title && title !== activeTitle.value) void updateSessionTitle(activeSessionId.value, title);
-}
-
-function handleTitleKey(event) {
-  if (event.isComposing || event.keyCode === 229) return;
-  if (event.key === 'Escape') {
-    event.stopPropagation();
-    editingTitle.value = false;
-  } else if (event.key === 'Enter') {
-    event.preventDefault();
-    saveHeadingTitle();
-  }
-}
-
-
 
 /** 消息操作管理：处理回滚、重新编辑、删除等操作 */
 const {

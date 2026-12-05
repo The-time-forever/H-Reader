@@ -161,7 +161,6 @@
           :book-title="currentBookTitle"
           :book-key="chatScopeKey"
           :reader-ref="readerRef"
-          @close="chatOpen = false"
         />
       </aside>
     </div>
