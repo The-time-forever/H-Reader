@@ -81,6 +81,30 @@
                   <input id="new-model-name" v-model.trim="modelName" class="settings-input" placeholder="输入模型名称" spellcheck="false" :disabled="saving" @keydown.enter.prevent="addModel" />
                   <button type="button" class="settings-button secondary" :disabled="saving || !canAddModel" @click="addModel">添加</button>
                 </div>
+                <button type="button" class="settings-button secondary" :disabled="!canFetchModels" @click="fetchModels">
+                  {{ modelDiscovery.loading ? '正在获取模型列表…' : '获取模型列表' }}
+                </button>
+                <p v-if="modelDiscovery.error" class="settings-error" role="alert">{{ modelDiscovery.error }}</p>
+                <p v-else-if="modelDiscovery.models && !availableFetchedModels.length" class="settings-hint" role="status">
+                  {{ modelDiscovery.models.length ? '返回的模型均已添加。' : '供应商未返回模型，可以手动添加。' }}
+                </p>
+                <fieldset v-if="availableFetchedModels.length" class="fetched-models" aria-labelledby="fetched-model-label" :disabled="saving">
+                  <div class="fetched-model-header">
+                    <span id="fetched-model-label" class="settings-label">选择要添加的模型</span>
+                    <button type="button" class="settings-button secondary" @click="toggleFetchedModels">
+                      {{ allFetchedModelsSelected ? '取消全选' : '全选' }}
+                    </button>
+                  </div>
+                  <div class="fetched-model-options">
+                    <label v-for="model in availableFetchedModels" :key="model" class="fetched-model-option">
+                      <input v-model="modelDiscovery.selected" type="checkbox" :value="model" />
+                      <span>{{ model }}</span>
+                    </label>
+                  </div>
+                  <div class="fetched-model-footer">
+                    <button type="button" class="settings-button secondary" :disabled="!selectedFetchedModels.length" @click="addFetchedModels">添加所选模型</button>
+                  </div>
+                </fieldset>
                 <select v-if="availablePresets.length" class="settings-select preset-select" aria-label="添加预置模型" :disabled="saving" @change="addPreset">
                   <option value="">添加预置模型</option>
                   <option v-for="model in availablePresets" :key="model.value" :value="model.value">{{ model.label }}</option>
@@ -177,6 +201,7 @@ const routes = [
 ];
 const section = ref('general');
 const draft = ref(null);
+const modelDiscovery = ref({});
 const modelName = ref('');
 const choices = reactive({});
 const editing = computed(() => draft.value !== null);
@@ -196,6 +221,47 @@ const canKeepKey = computed(() => props.settings.profiles.some(profile =>
   profile.id === draft.value?.id && profile.provider === draft.value.provider &&
   profile.baseUrl === draft.value.baseUrl && profile.hasKey
 ));
+const canFetchModels = computed(() => draft.value && props.open && !props.saving &&
+  !draft.value.loadingKey && !modelDiscovery.value.loading &&
+  (draft.value.apiKey || canKeepKey.value) &&
+  (draft.value.provider !== 'custom' || draft.value.baseUrl));
+const availableFetchedModels = computed(() => (modelDiscovery.value.models || [])
+  .filter(model => !draft.value?.models.includes(model)));
+const selectedFetchedModels = computed(() => {
+  const selected = new Set(modelDiscovery.value.selected);
+  return availableFetchedModels.value.filter(model => selected.has(model));
+});
+const allFetchedModelsSelected = computed(() =>
+  availableFetchedModels.value.length > 0 &&
+  selectedFetchedModels.value.length === availableFetchedModels.value.length
+);
+
+watch([draft, () => draft.value?.provider, () => draft.value?.baseUrl, () => draft.value?.apiKey], () => {
+  modelDiscovery.value = {};
+}, { flush: 'sync' });
+
+async function fetchModels() {
+  if (!canFetchModels.value) return;
+  const discovery = reactive({ loading: true, models: null, selected: [], error: '' });
+  modelDiscovery.value = discovery;
+  const { provider, baseUrl, apiKey, savedKey } = draft.value;
+  try {
+    discovery.models = await ChatService.ListAPIModels({ provider, baseUrl, apiKey: apiKey || savedKey });
+  } catch (error) {
+    discovery.error = error?.message || '获取模型列表失败，请重试或手动添加模型。';
+  } finally {
+    discovery.loading = false;
+  }
+}
+
+function toggleFetchedModels() {
+  modelDiscovery.value.selected = allFetchedModelsSelected.value ? [] : [...availableFetchedModels.value];
+}
+
+function addFetchedModels() {
+  draft.value.models.push(...selectedFetchedModels.value);
+  modelDiscovery.value.selected = [];
+}
 
 function sameSelection(a, b) {
   return a.profileId === b.profileId && a.model === b.model;
@@ -311,6 +377,66 @@ function submitSelections() {
 </script>
 
 <style scoped>
+.fetched-models {
+  min-width: 0;
+  margin: 10px 0 0;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.fetched-model-header, .fetched-model-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.fetched-model-header .settings-label {
+  margin: 0;
+}
+
+.fetched-model-footer {
+  justify-content: flex-end;
+}
+
+.fetched-model-options {
+  max-height: 200px;
+  overflow: auto;
+  border-block: 1px solid var(--border-color);
+}
+
+.fetched-model-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  color: var(--text-primary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.fetched-model-option + .fetched-model-option {
+  border-top: 1px solid var(--border-color);
+}
+
+.fetched-model-option:hover {
+  background: #f0f2f5;
+}
+
+.fetched-model-option:has(input:checked) {
+  background: color-mix(in srgb, var(--accent-color) 9%, white);
+}
+
+.fetched-model-option input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent-color);
+}
+
 .settings-layer {
   position: fixed;
   inset: 0;

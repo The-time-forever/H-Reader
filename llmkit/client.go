@@ -1,7 +1,9 @@
 package llmkit
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	openai "github.com/sashabaranov/go-openai"
@@ -70,6 +72,22 @@ func NewClient(cfg Config) (*Client, error) {
 		client: openai.NewClientWithConfig(config),
 		model:  cfg.Model,
 	}, nil
+}
+
+// ListModels returns the unique model IDs advertised by the provider.
+func (c *Client) ListModels(ctx context.Context) ([]string, error) {
+	result, err := c.client.ListModels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	models := make([]string, 0, len(result.Models))
+	for _, model := range result.Models {
+		if id := strings.TrimSpace(model.ID); id != "" {
+			models = append(models, id)
+		}
+	}
+	slices.Sort(models)
+	return slices.Compact(models), nil
 }
 
 // NewConversation 创建会话

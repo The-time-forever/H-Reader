@@ -1,12 +1,14 @@
 package chat
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"hreader/llmkit"
 	"hreader/services/config"
@@ -51,6 +53,39 @@ func (c *ChatService) GetAPIProfileKey(id string) (string, error) {
 		return "", errors.New("此供应商配置已不存在，请重新打开设置")
 	}
 	return profile.APIKey, nil
+}
+
+// ListAPIModels queries a provider using the unsaved settings in the editor.
+func (c *ChatService) ListAPIModels(ctx context.Context, input APIProfileInput) ([]string, error) {
+	profile := config.APIProfile{
+		Provider: strings.TrimSpace(input.Provider),
+		APIKey:   strings.TrimSpace(input.APIKey),
+	}
+	if profile.Provider == "custom" {
+		var err error
+		profile.BaseURL, err = customAPIBaseURL(input.BaseURL)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if profile.APIKey == "" {
+		return nil, errors.New("请输入该供应商的 API Key")
+	}
+	client, err := c.newClient(profileClientConfig(profile, ""))
+	if err != nil {
+		return nil, fmt.Errorf("无法使用此供应商的 API 配置：%w", err)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	models, err := client.ListModels(ctx)
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil, errors.New("获取模型列表超时，请重试或手动添加模型")
+	}
+	if err != nil {
+		return nil, errors.New("获取模型列表失败，请检查 API 地址和 Key，或手动添加模型")
+	}
+	return models, nil
 }
 
 func (c *ChatService) SaveAPIProfile(input APIProfileInput) (APISettingsView, error) {

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -294,5 +295,36 @@ func TestMigrationPreservesSelectedModelWithoutKey(t *testing.T) {
 	profile, exists := settings.Profile("legacy-aliyun")
 	if !exists || !reflect.DeepEqual(profile.Models, []string{"saved-custom-model"}) || profile.APIKey != "" {
 		t.Fatal("migration lost the model selected before a key was configured")
+	}
+}
+
+// TestListAPIModels covers discovery before a profile has been saved.
+func TestListAPIModels(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/custom/v1/models" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer synthetic-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		fmt.Fprint(w, `{"data":[{"id":"qa-z"},{"id":"qa-a"},{"id":"qa-z"},{"id":""}]}`)
+	}))
+	defer api.Close()
+
+	service := &ChatService{newClient: llmkit.NewClient}
+	input := APIProfileInput{
+		Provider: "custom", BaseURL: api.URL + "/custom/v1/chat/completions", APIKey: "synthetic-key",
+	}
+	models, err := service.ListAPIModels(context.Background(), input)
+	if err != nil || !slices.Equal(models, []string{"qa-a", "qa-z"}) {
+		t.Fatalf("unexpected result: %v, %v", models, err)
+	}
+
+	input.APIKey = "invalid-key"
+	if _, err := service.ListAPIModels(context.Background(), input); err == nil {
+		t.Fatal("discovery accepted rejected credentials")
 	}
 }

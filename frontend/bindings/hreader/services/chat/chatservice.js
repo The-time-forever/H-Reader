@@ -123,12 +123,23 @@ export function GetAPISettings() {
 }
 
 /**
+ * ListAPIModels queries a provider using the unsaved settings in the editor.
+ * @param {$models.APIProfileInput} input
+ * @returns {$CancellablePromise<string[]>}
+ */
+export function ListAPIModels(input) {
+    return $Call.ByID(3834073183, input).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType3($result);
+    }));
+}
+
+/**
  * @param {string} bookPath
  * @returns {$CancellablePromise<$models.InlineConversationMarker[]>}
  */
 export function ListInlineConversations(bookPath) {
     return $Call.ByID(3179582622, bookPath).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType4($result);
+        return $$createType5($result);
     }));
 }
 
@@ -148,7 +159,7 @@ export function ListInlineConversations(bookPath) {
  */
 export function ListSessions(scopeType, bookPath) {
     return $Call.ByID(4236221610, scopeType, bookPath).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType5($result);
+        return $$createType6($result);
     }));
 }
 
@@ -181,7 +192,7 @@ export function LoadInlineConversation(bookPath, id) {
  */
 export function LoadSession(scopeType, bookPath, sessionID) {
     return $Call.ByID(3040301557, scopeType, bookPath, sessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType6($result);
+        return $$createType7($result);
     }));
 }
 
@@ -209,7 +220,7 @@ export function PrepareSessionMessageEdit(scopeType, bookPath, sessionID) {
  */
 export function PreviewSessionQuestion(scopeType, bookPath, sessionID, message, imageCount, pdf) {
     return $Call.ByID(3625152075, scopeType, bookPath, sessionID, message, imageCount, pdf).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType7($result);
+        return $$createType8($result);
     }));
 }
 
@@ -313,7 +324,7 @@ export function SendMessageInSession(scopeType, bookPath, sessionID, message, im
  */
 export function SetSessionContextBudget(scopeType, bookPath, sessionID, budget) {
     return $Call.ByID(965985315, scopeType, bookPath, sessionID, budget).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType8($result);
+        return $$createType9($result);
     }));
 }
 
@@ -401,9 +412,10 @@ export function UpdateSessionTitle(scopeType, bookPath, sessionID, title) {
 const $$createType0 = $models.InlineConversation.createFrom;
 const $$createType1 = $models.ChatSessionSummary.createFrom;
 const $$createType2 = $models.APISettingsView.createFrom;
-const $$createType3 = $models.InlineConversationMarker.createFrom;
-const $$createType4 = $Create.Array($$createType3);
-const $$createType5 = $Create.Array($$createType1);
-const $$createType6 = $models.ChatSessionDetail.createFrom;
-const $$createType7 = llmkit$0.ContextPreview.createFrom;
-const $$createType8 = $models.SessionContext.createFrom;
+const $$createType3 = $Create.Array($Create.Any);
+const $$createType4 = $models.InlineConversationMarker.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = $Create.Array($$createType1);
+const $$createType7 = $models.ChatSessionDetail.createFrom;
+const $$createType8 = llmkit$0.ContextPreview.createFrom;
+const $$createType9 = $models.SessionContext.createFrom;
