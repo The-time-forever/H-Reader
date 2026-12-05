@@ -27,6 +27,7 @@ const props = defineProps({
     default: () => [], // 当前页的大头针列表
   },
   highlights: { type: Array, default: () => [] },
+  findHighlights: { type: Array, default: () => [] },
   sourceHighlights: { type: Array, default: () => [] },
   pdfLinkRects: { type: Array, default: () => [] },
   notes: { type: Array, default: () => [] },
@@ -104,6 +105,17 @@ const handlePinDoubleClick = (annotation) => {
         v-for="rect in highlights"
         :key="rect.key"
         class="pdf-highlight-rect"
+        :style="{
+          left: `${rect.x * 100}%`, top: `${rect.y * 100}%`,
+          width: `${rect.width * 100}%`, height: `${rect.height * 100}%`,
+        }"
+      />
+    </div>
+    <div v-if="painted && findHighlights.length" class="pdf-find-layer" aria-hidden="true">
+      <div
+        v-for="(rect, index) in findHighlights"
+        :key="index"
+        class="pdf-find-rect"
         :style="{
           left: `${rect.x * 100}%`, top: `${rect.y * 100}%`,
           width: `${rect.width * 100}%`, height: `${rect.height * 100}%`,
@@ -239,6 +251,20 @@ const handlePinDoubleClick = (annotation) => {
 .pdf-highlight-rect {
   position: absolute;
   background: #ffdb28;
+}
+
+.pdf-find-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+
+.pdf-find-rect {
+  position: absolute;
+  border-radius: 2px;
+  background: #ffd0e1;
 }
 
 .pdf-source-layer {

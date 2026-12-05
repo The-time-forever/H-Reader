@@ -11,9 +11,21 @@
   <div class="chat-panel">
     <!-- 头部区域：显示当前作用域信息和操作按钮 -->
     <div class="chat-header">
-      <!-- 作用域副标题：显示当前是书架级还是书籍级对话 -->
       <div class="chat-header-copy">
-        <p class="chat-subtitle">{{ scopeSubtitle }}</p>
+        <template v-if="activeSessionId">
+          <input v-if="editingTitle" ref="titleInput" v-model="titleDraft"
+            class="chat-session-heading-input" aria-label="会话名称"
+            @blur="saveHeadingTitle" @keydown="handleTitleKey" />
+          <button v-else type="button" class="chat-session-heading"
+            :title="`编辑会话名称：${activeTitle}`" @click="editHeadingTitle">
+            <span>{{ activeTitle }}</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m16 4 4 4M4 20l4-.8L20 7l-3-3L5 16z" />
+            </svg>
+          </button>
+        </template>
+        <p v-else class="chat-subtitle">{{ scopeSubtitle }}</p>
       </div>
 
       <!-- 操作按钮组：根据当前状态显示不同按钮 -->
@@ -24,7 +36,8 @@
           class="chat-header-btn"
           type="button"
           @click="backToSessions"
-          :aria-disabled="sending"
+          :disabled="returningToSessions || loadingMessages"
+          :aria-disabled="sending || returningToSessions"
           :title="sending ? '正在生成回答，请稍后再离开' : '返回会话列表'"
         >
           返回
@@ -93,7 +106,7 @@
         :draft="draft"
         @update:draft="draft = $event"
         :attachments="attachments"
-        :sending="sending || changingContextBudget"
+        :sending="sending || changingContextBudget || returningToSessions"
         :error-message="errorMessage"
         :clear-error-on-input="clearErrorOnInput"
         :handle-paste="handlePaste"
@@ -130,7 +143,8 @@
  * - 使用 bookKey（文件哈希）而非 bookPath 标识书籍，避免路径变化导致会话丢失
  */
 
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { Events } from '@wailsio/runtime';
 import { ChatService } from '../../../bindings/hreader/services/chat';
 import { useChatInput, useChatStream, useSession, useTools, useScrollBottom, useMessageActions } from './composables';
 import { SessionList, MessageDisplay, InputArea } from './components';
@@ -308,10 +322,53 @@ const {
   loadSession, 
   createSession, 
   createSessionAndEnter, 
-  backToSessions, 
+  backToSessions,
+  returningToSessions,
   deleteSession,
   updateSessionTitle
-} = useSession(props, scopeTitle, scopeBookPath, errorMessage, scrollToBottom, resetScrollState, clearInput, sending);
+} = useSession(props, scopeBookPath, errorMessage, scrollToBottom, resetScrollState, clearInput, sending);
+
+const stopTitleUpdates = Events.On('chat_session_title_changed', ({ data }) => {
+  const session = sessions.value.find(item => item.session_id === data.sessionId);
+  if (session?.title === data.fallback) session.title = data.title;
+});
+onBeforeUnmount(stopTitleUpdates);
+
+const activeTitle = computed(() => sessions.value.find(item => item.session_id === activeSessionId.value)?.title || '新会话');
+const editingTitle = ref(false);
+const titleDraft = ref('');
+const titleInput = ref(null);
+
+watch(activeSessionId, () => { editingTitle.value = false; }, { flush: 'sync' });
+
+async function editHeadingTitle() {
+  if (returningToSessions.value) return;
+  titleDraft.value = activeTitle.value;
+  editingTitle.value = true;
+  await nextTick();
+  titleInput.value?.focus();
+  titleInput.value?.select();
+}
+
+function saveHeadingTitle() {
+  if (!editingTitle.value) return;
+  editingTitle.value = false;
+  const title = titleDraft.value.trim();
+  if (title && title !== activeTitle.value) void updateSessionTitle(activeSessionId.value, title);
+}
+
+function handleTitleKey(event) {
+  if (event.isComposing || event.keyCode === 229) return;
+  if (event.key === 'Escape') {
+    event.stopPropagation();
+    editingTitle.value = false;
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    saveHeadingTitle();
+  }
+}
+
+
 
 /** 消息操作管理：处理回滚、重新编辑、删除等操作 */
 const {
@@ -482,7 +539,7 @@ const applyPdfSelection = async (content, { sendImmediately = false, trailingNew
 };
 
 let screenshotSession;
-const addScreenshotToDraft = async (dataUrl, onSaved) => {
+const addScreenshotToDraft = async (dataUrl, onSaved, screenshotRegion) => {
   const scope = scopeKey.value;
   if (!activeSessionId.value) {
     screenshotSession ??= createSessionAndEnter().finally(() => { screenshotSession = null; });
@@ -494,6 +551,7 @@ const addScreenshotToDraft = async (dataUrl, onSaved) => {
   const sessionId = activeSessionId.value;
   await addAttachmentFromDataUrl(dataUrl, {
     onSaved,
+    screenshotRegion,
     isCurrent: () => scope === scopeKey.value && sessionId === activeSessionId.value,
   });
 };
@@ -555,6 +613,51 @@ defineExpose({
 .chat-header-copy {
   min-width: 0;
 }
+
+.chat-session-heading,
+.chat-session-heading-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 5px;
+  border-radius: 6px;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.chat-session-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+
+.chat-session-heading:hover {
+  background: #eef3f8;
+}
+
+.chat-session-heading span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-session-heading svg {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.chat-session-heading-input {
+  border: 1px solid var(--accent-color);
+  background: #fff;
+}
+
 
 .chat-kicker {
   display: inline-flex;

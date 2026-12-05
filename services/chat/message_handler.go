@@ -248,28 +248,21 @@ func (c *ChatService) streamSessionQuestion(scopeType, bookPath, sessionID, mess
 		}
 
 		// 保存完整的对话历史和 LLM 状态
-		now := time.Now().Format(time.RFC3339)
+		now := time.Now()
+		timestamp := now.Format(time.RFC3339Nano)
 		stored.LLMStateJSON = state
-		stored.UpdatedAt = now
+		stored.UpdatedAt = now.Format(time.RFC3339)
 		// 保存用户消息时记录附件（图片）
 		stored.Messages = append(stored.Messages,
-			ChatMessageRecord{Role: "user", Content: text, Attachments: imagePaths, PDFAnchors: anchors, CreatedAt: now},
-			ChatMessageRecord{Role: "assistant", Content: full, PDFSources: sources, ModelUsage: usage, CreatedAt: now},
+			ChatMessageRecord{Role: "user", Content: text, Attachments: imagePaths, PDFAnchors: anchors, CreatedAt: timestamp},
+			ChatMessageRecord{Role: "assistant", Content: full, PDFSources: sources, ModelUsage: usage, CreatedAt: timestamp},
 		)
 		stored.MessageCount = len(stored.Messages)
 		stored.LastMessagePreview = clippedPreview(full)
 
-		// 如果是会话的第一条消息（2条：user + assistant），自动提取标题
-		if stored.MessageCount == 2 {
-			// 检查是否应该自动设置标题：
-			// 1. 标题是默认的"新会话"
-			// 2. 标题是以"对话"结尾的自动生成标题（如"xxx 对话"）
-			shouldAutoTitle := strings.TrimSpace(stored.Title) == "新会话" ||
-				strings.HasSuffix(strings.TrimSpace(stored.Title), " 对话")
-
-			if shouldAutoTitle {
-				stored.Title = extractTitleFromFirstMessage(text)
-			}
+		autoTitle := shouldGenerateSessionTitle(stored)
+		if autoTitle {
+			stored.Title = extractTitleFromFirstMessage(text)
 		}
 
 		if err := c.persistSession(scope, stored); err != nil {
@@ -278,6 +271,13 @@ func (c *ChatService) streamSessionQuestion(scopeType, bookPath, sessionID, mess
 		}
 
 		emit("chat_done", full)
+		if autoTitle {
+			job := sessionTitleJob{
+				client: c.sidebar.client, scope: scope, sessionID: sessionID,
+				fallback: stored.Title, firstReplyAt: timestamp, question: text, answer: full,
+			}
+			go c.publishSessionTitle(job)
+		}
 	}()
 
 	return nil

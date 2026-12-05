@@ -33,6 +33,7 @@ import AnnotationPin from './components/AnnotationPin.vue';
 import SelectionActionMenu from './components/SelectionActionMenu.vue';
 import InlineAskPopup from './components/InlineAskPopup.vue';
 import { useInlineAsk } from './composables/useInlineAsk';
+import { usePdfFind } from './composables/usePdfFind';
 import { usePdfLinks } from './composables/usePdfLinks';
 import { useHighlights } from './composables/useHighlights';
 import { useNotes } from './composables/useNotes';
@@ -91,6 +92,23 @@ const {
   getReadingPosition,
   restoreReadingPosition,
 } = useScrollPage({ readerContainer, totalPages, pdfCanvas, pageContainerRefs, emit });
+
+const {
+  open: pdfFindOpen, input: pdfFindInput, query: pdfFindQuery,
+  searching: pdfFindSearching, failed: pdfFindFailed, count: pdfFindCount, highlight: pdfFindHighlight,
+  show: openPdfFind, close: closePdfFind, step: stepPdfFind,
+} = usePdfFind({ pdfDoc, currentPage, pageContainerRefs, textDivsByPage, GoToPage });
+
+function handlePdfFindKey(event) {
+  if (event.isComposing || event.keyCode === 229) return;
+  if (event.key === 'Enter' && event.target === pdfFindInput.value) {
+    event.preventDefault();
+    stepPdfFind(event.shiftKey);
+  } else if (event.key === 'Escape') {
+    event.stopPropagation();
+    closePdfFind();
+  }
+}
 
 // 截图管理 - 提供页面截图功能
 const { captureCurrentPage, startAreaSelection } = useScreenshot(currentPage, pageCanvasRefs);
@@ -173,6 +191,7 @@ function pinSavedMessage(anchor, bookPath) {
 
 function showScreenshotDestinations(screenshot, addToSidebar) {
   const onSaved = pinSavedMessage(screenshot.pinAnchor, bookPathRef.value);
+  const screenshotRegion = { ...screenshot.region, documentId: pdfEvidence.documentId() };
   if (!hasJumped.value) dismissSelectionMenu();
   const closeAfter = (action) => async () => {
     await action();
@@ -190,12 +209,12 @@ function showScreenshotDestinations(screenshot, addToSidebar) {
       {
         id: 'screenshot-inline',
         label: '原地问',
-        run: closeAfter(() => openInlineScreenshot(screenshot.anchor, screenshot.dataUrl)),
+        run: closeAfter(() => openInlineScreenshot(screenshot.anchor, screenshot.dataUrl, screenshotRegion)),
       },
       {
         id: 'screenshot-sidebar',
         label: '右侧栏提问',
-        run: closeAfter(() => addToSidebar(screenshot.dataUrl, onSaved)),
+        run: closeAfter(() => addToSidebar(screenshot.dataUrl, onSaved, screenshotRegion)),
       },
     ],
   };
@@ -716,6 +735,7 @@ defineExpose({
   ZoomIn,           // 放大方法
   ZoomOut,          // 缩小方法
   FitWidth,         // 适应宽度方法
+  openPdfFind,
   GoToPage,         // 跳转页面方法
   GoToNextPage,     // 下一页方法
   GoToPrevPage,     // 上一页方法
@@ -765,6 +785,7 @@ defineExpose({
         :notes="notesByPage.get(pageNum)"
         :highlights="highlightsByPage.get(pageNum)"
         :source-highlights="pdfSourceHighlight?.page === pageNum ? pdfSourceHighlight.rects : undefined"
+        :find-highlights="pdfFindHighlight?.page === pageNum ? pdfFindHighlight.rects : undefined"
         :pdf-link-rects="linkRectsByPage.get(pageNum)"
         :inline-markers="inlineMarkersByPage.get(pageNum)"
         :editing-note="editing"
@@ -828,6 +849,20 @@ defineExpose({
       >{{ pdfLinkPreview.text }}</div>
     </Teleport>
     <Teleport v-if="readerContainer" :to="readerContainer.parentElement">
+      <div v-if="pdfFindOpen" class="pdf-find-bar" role="search" aria-label="PDF 全文搜索" @keydown="handlePdfFindKey">
+        <input ref="pdfFindInput" v-model="pdfFindQuery" type="search" aria-label="在当前 PDF 中搜索"
+          placeholder="在 PDF 中搜索" autocomplete="off" />
+        <span class="pdf-find-count" role="status">
+          <template v-if="pdfFindQuery.trim()">
+            {{ pdfFindSearching ? '搜索中…' : pdfFindFailed ? '搜索失败' : pdfFindCount.total ? `${pdfFindCount.current} / ${pdfFindCount.total}` : '0 处命中' }}
+          </template>
+        </span>
+        <button type="button" title="上一处（Shift + Enter）" aria-label="上一处命中"
+          :disabled="pdfFindSearching || pdfFindCount.total < 2" @click="stepPdfFind(true)">↑</button>
+        <button type="button" title="下一处（Enter）" aria-label="下一处命中"
+          :disabled="pdfFindSearching || pdfFindCount.total < 2" @click="stepPdfFind(false)">↓</button>
+        <button type="button" title="关闭搜索（Esc）" aria-label="关闭 PDF 搜索" @click="closePdfFind">×</button>
+      </div>
       <Transition name="formula-return">
         <div v-if="pdfSourceOrigin" class="pdf-source-navigation" role="group" aria-label="PDF 引用定位">
           <button type="button" @click="pdfEvidence.returnFromSource">
@@ -979,6 +1014,64 @@ defineExpose({
 
 .reader-view.pdf-link-hover:not(.selection-mode) .textLayer :is(span, br) {
   cursor: pointer;
+}
+
+.pdf-find-bar {
+  position: absolute;
+  z-index: 10;
+  top: 10px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  max-width: calc(100% - 28px);
+  padding: 6px 8px;
+  color: #333;
+  background: #fff;
+  border: 1px solid #d6dbe2;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
+}
+
+.pdf-find-bar input {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 165px;
+  padding: 5px 7px;
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid #c5ccd6;
+  border-radius: 5px;
+}
+
+.pdf-find-count {
+  min-width: 48px;
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.pdf-find-bar button {
+  flex: 0 0 25px;
+  width: 25px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.pdf-find-bar button:hover:not(:disabled) {
+  background: #eef1f5;
+}
+
+.pdf-find-bar button:disabled {
+  opacity: .4;
+  cursor: default;
 }
 
 .reader-view {

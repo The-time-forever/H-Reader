@@ -1,23 +1,7 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import { buildPdfLinkIndex } from './pdfLinkIndex';
 
-function getRects(spans, textDivs, page) {
-  const bounds = page.getBoundingClientRect();
-  if (!bounds.width || !bounds.height) return [];
-  const range = document.createRange();
-  return spans.flatMap(span => {
-    const node = textDivs[span.itemIndex]?.firstChild;
-    if (node?.nodeType !== Node.TEXT_NODE || span.end > node.length) return [];
-    range.setStart(node, span.start);
-    range.setEnd(node, span.end);
-    return Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0).map(rect => ({
-      x: (rect.left - bounds.left) / bounds.width,
-      y: (rect.top - bounds.top) / bounds.height,
-      width: rect.width / bounds.width,
-      height: rect.height / bounds.height,
-    }));
-  });
-}
+import { pdfTextRects } from './pdfTextRects.js';
 
 export function usePdfLinks({ pdfDoc, textDivsByPage, pageContainerRefs, jumpTarget, jumpToTarget, setFormulaTargets }) {
   const links = shallowRef(new Map());
@@ -48,7 +32,7 @@ export function usePdfLinks({ pdfDoc, textDivsByPage, pageContainerRefs, jumpTar
       const page = pageContainerRefs[pageNum];
       if (!page) continue;
       const regions = (links.value.get(pageNum) ?? []).flatMap(link => {
-        const rects = getRects(link.spans, textDivs, page).map((rect, index) => ({
+        const rects = pdfTextRects(link.spans, textDivs, page).map((rect, index) => ({
           ...rect, key: `${link.id}:${index}`, kind: link.target.kind, link,
           focusable: !link.hitRect && index === 0, visualOnly: Boolean(link.hitRect),
         }));
@@ -61,7 +45,7 @@ export function usePdfLinks({ pdfDoc, textDivsByPage, pageContainerRefs, jumpTar
       const target = jumpTarget.value;
       if (target) {
         const spans = target.spans.filter(span => span.pageNum === pageNum);
-        regions.push(...getRects(spans, textDivs, page).map((rect, index) => ({
+        regions.push(...pdfTextRects(spans, textDivs, page).map((rect, index) => ({
           ...rect, key: `target:${index}`, kind: target.kind, selected: true,
         })));
       }

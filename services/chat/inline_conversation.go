@@ -188,6 +188,9 @@ func (c *ChatService) StreamInlinePdfQuestion(ctx context.Context, request PDFQu
 	if err := request.validateSelections(); err != nil {
 		return InlineConversation{}, err
 	}
+	if err := request.validateScreenshotRegions(); err != nil {
+		return InlineConversation{}, err
+	}
 	request.contextReading = true
 	return c.sendInlineQuestionWithPDF(ctx, request.BookPath, request.SessionID, request.Message, request.Images, inlineChunkEmitter(request.RequestID), &request)
 }

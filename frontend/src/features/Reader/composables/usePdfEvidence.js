@@ -1,4 +1,5 @@
 import { ref, watch, getCurrentScope, onScopeDispose } from 'vue';
+import { readPdfTextItems } from './readPdfTextItems.js';
 import { buildPageReading, readPagePart, selectionPart, partBounds } from './pdfPageReading.js';
 import { buildPageStructure, searchStructure } from './pdfPageStructure.js';
 
@@ -128,18 +129,7 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
     if (!textCache.has(page)) {
       if (textCache.size >= 64) textCache.delete(textCache.keys().next().value);
       const pending = doc.getPage(page).then(async proxy => {
-        // The macOS WebView supports stream readers even where async stream iteration is unavailable.
-        const reader = proxy.streamTextContent().getReader();
-        const items = [];
-        try {
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            items.push(...value.items);
-          }
-        } finally {
-          reader.releaseLock();
-        }
+        const items = await readPdfTextItems(proxy);
         return items.filter(item => item.str && item.transform).map(item => {
           const [a, b, c, d, x, y] = item.transform;
           const scale = Math.hypot(a, b) || 1;

@@ -29,6 +29,7 @@
  * @returns {Object} 流式响应相关的状态和方法
  */
 
+import { pdfScreenshotRegions } from './pdfScreenshotRegions.js';
 import { ref, watch, onBeforeUnmount } from 'vue';
 import { Events } from '@wailsio/runtime';
 import { createStreamEventBuffer, newStreamRequestID } from './streamChunks.js';
@@ -159,6 +160,7 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved, pdfAnc
     }
 
     if (anchors.some(anchor => anchor.documentId !== documentId)) throw new Error('PDF 选区已失效，请重新选择。');
+    const imageRegions = pdfScreenshotRegions(outgoingAttachments, documentId);
     if (bookPath && (props.bookPath !== bookPath || props.readerRef !== reader)) {
       throw new Error('发送前书籍已切换，请重试。');
     }
@@ -206,7 +208,7 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved, pdfAnc
     }
     const requestID = newStreamRequestID();
     startStreamEvents(requestID);
-    if (anchors.length || useTools) {
+    if (anchors.length || imageRegions.length || useTools) {
       const controller = new AbortController();
       activePdfRequest = { requestID, controller };
       eventUnsubscribers.push(listenForPdfTools({
@@ -214,7 +216,7 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved, pdfAnc
       }));
       await ChatService.StreamPdfSessionQuestion({
         bookPath, sessionId, requestId: requestID, documentId, message: text,
-        images: pendingImages, anchors, initial: [],
+        images: pendingImages, imageRegions, anchors, initial: [],
         pageCount: Number(reader.totalPages) || 0,
         tools: useTools, vision: useTools && pdfVisionEnabled.value,
       });

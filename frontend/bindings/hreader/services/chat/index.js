@@ -23,6 +23,7 @@ export {
     PDFLocation,
     PDFQuestion,
     PDFRegion,
+    PDFScreenshotRegion,
     PDFSource,
     PDFToolResult,
     SessionContext

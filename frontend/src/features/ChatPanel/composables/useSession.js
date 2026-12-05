@@ -8,7 +8,6 @@
  * - 处理会话切换和清理
  * 
  * @param {Object} props - 组件 props（scopeType, bookPath, bookKey）
- * @param {ComputedRef<string>} scopeTitle - 作用域标题
  * @param {ComputedRef<string>} scopeBookPath - 作用域书籍路径
  * @param {Ref<string>} errorMessage - 错误消息引用
  * @param {Function} scrollToBottom - 滚动到底部函数
@@ -21,7 +20,7 @@ import { ref } from 'vue';
 import { showNotice } from '../../../composables/useNotice.js';
 import { ChatService } from '../../../../bindings/hreader/services/chat';
 
-export function useSession(props, scopeTitle, scopeBookPath, errorMessage, scrollToBottom, resetScrollState, clearInput, sending) {
+export function useSession(props, scopeBookPath, errorMessage, scrollToBottom, resetScrollState, clearInput, sending) {
   // ========================================
   // 响应式状态
   // ========================================
@@ -31,8 +30,11 @@ export function useSession(props, scopeTitle, scopeBookPath, errorMessage, scrol
   
   /** 当前活跃的会话 ID：空字符串表示在会话列表页 */
   const activeSessionId = ref('');
+  const newSessionIds = new Set();
+  const returningToSessions = ref(false);
 
   const canLeaveSession = () => {
+    if (returningToSessions.value) return false;
     if (!sending?.value) return true;
     showNotice('正在生成回答，请稍后再离开');
     return false;
@@ -87,6 +89,9 @@ const refreshSessions = async (options = {}) => {
   errorMessage.value = '';
   try {
     sessions.value = normalizeSessions(await ChatService.ListSessions(props.scopeType, scopeBookPath.value));
+    for (const item of sessions.value) {
+      if (item.message_count > 0) newSessionIds.delete(item.session_id);
+    }
     if (activeSessionId.value && !sessions.value.some((item) => item.session_id === activeSessionId.value)) {
       activeSessionId.value = '';
       messages.value = [];
@@ -135,6 +140,7 @@ const loadSession = async (sessionId, options = {}) => {
     if (!canLeaveSession()) return false;
     activeSessionId.value = detail.summary.session_id;
     messages.value = detail.messages || [];
+    if (messages.value.length) newSessionIds.delete(sessionId);
     sessionContext.value = { sessionId: detail.summary.session_id, ...detail.context };
     if (!options.keepSelection) {
       upsertSessionSummary(detail.summary);
@@ -152,17 +158,13 @@ const loadSession = async (sessionId, options = {}) => {
 /**
  * 创建新会话
  * 
- * 命名规则：
- * - 书籍级："{书名} 对话"
- * - 书架级："新会话"
- * 
  * @returns {Object|null} 创建的会话摘要，失败返回 null
  */
 const createSession = async () => {
   errorMessage.value = '';
   try {
-    const title = props.scopeType === 'book' ? `${scopeTitle.value} 对话` : '新会话';
-    const summary = await ChatService.CreateSession(props.scopeType, scopeBookPath.value, title);
+    const summary = await ChatService.CreateSession(props.scopeType, scopeBookPath.value, '');
+    newSessionIds.add(summary.session_id);
     upsertSessionSummary(summary);
     return summary;
   } catch (err) {
@@ -198,8 +200,23 @@ const createSessionAndEnter = async () => {
  * - 清空输入草稿和附件
  * - 清除错误消息
  */
-const backToSessions = () => {
-  if (!canLeaveSession()) return;
+const backToSessions = async () => {
+  if (!canLeaveSession() || loadingMessages.value) return;
+  const sessionId = activeSessionId.value;
+  if (newSessionIds.has(sessionId) && !messages.value.length) {
+    returningToSessions.value = true;
+    try {
+      const removed = await ChatService.DeleteEmptySession(props.scopeType, scopeBookPath.value, sessionId);
+      if (removed) sessions.value = sessions.value.filter(item => item.session_id !== sessionId);
+    } catch (err) {
+      errorMessage.value = `清理空会话失败：${err?.message || err}`;
+      return;
+    } finally {
+      returningToSessions.value = false;
+    }
+  }
+  newSessionIds.delete(sessionId);
+  if (activeSessionId.value !== sessionId) return;
   activeSessionId.value = '';
   messages.value = [];
   clearInput();
@@ -222,6 +239,7 @@ const deleteSession = async (sessionId) => {
   errorMessage.value = '';
   try {
     await ChatService.DeleteSession(props.scopeType, scopeBookPath.value, sessionId);
+    newSessionIds.delete(sessionId);
     sessions.value = sessions.value.filter((item) => item.session_id !== sessionId);
     if (activeSessionId.value === sessionId) {
       activeSessionId.value = '';
@@ -275,6 +293,7 @@ return {
   createSession,
   createSessionAndEnter,
   backToSessions,
+  returningToSessions,
   deleteSession,
   updateSessionTitle,
 }

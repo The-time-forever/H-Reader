@@ -1,3 +1,4 @@
+import { pdfScreenshotRegions } from '../../ChatPanel/composables/pdfScreenshotRegions.js';
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { Events } from '@wailsio/runtime';
 import { createStreamEventBuffer, newStreamRequestID } from '../../ChatPanel/composables/streamChunks.js';
@@ -83,9 +84,9 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
     active.value = createView({ ...anchor, quote, selection });
   }
 
-  async function openScreenshot(anchor, dataUrl) {
+  async function openScreenshot(anchor, dataUrl, screenshotRegion) {
     const view = createView({ ...anchor, quote: '' });
-    await view.addAttachmentFromDataUrl(dataUrl);
+    await view.addAttachmentFromDataUrl(dataUrl, { screenshotRegion });
     if (view.version === bookVersion) active.value = view;
   }
 
@@ -118,7 +119,8 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
   }
 
   async function send(view) {
-    const images = view.attachments.map(image => image.compressedDataUrl);
+    const attachments = [...view.attachments];
+    const images = attachments.map(image => image.compressedDataUrl);
     const question = view.question.trim() || defaultInlineQuestion;
     if (view.sending || view.processingPaste || !view.loaded || deletedIds.has(view.id)) return;
     view.sending = true;
@@ -157,8 +159,9 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
       });
       if (view.version !== bookVersion) return;
       let updated;
-      if (view.pdfTools || view.anchor.selection) {
-        const evidence = getPdfEvidence();
+      const evidence = getPdfEvidence();
+      const imageRegions = pdfScreenshotRegions(attachments, evidence.documentId());
+      if (view.pdfTools || view.anchor.selection || imageRegions.length) {
         const context = evidence.inlinePdfContext(view.anchor, view.path);
         const controller = new AbortController();
         const stopListening = listenForPdfTools({
@@ -167,7 +170,7 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
         });
         const request = ChatService.StreamInlinePdfQuestion({
           ...context, requestId: requestID, bookPath: view.path,
-          sessionId: view.id, message: question, images, initial: [],
+          sessionId: view.id, message: question, images, imageRegions, initial: [],
           tools: view.pdfTools, vision: view.pdfTools && view.pdfVision,
         });
         cleanupTools = () => {

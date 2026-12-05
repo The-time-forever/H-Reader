@@ -121,7 +121,7 @@ export function useScrollPage({
      * 滚动到指定页面
      * @param {number} pageNum - 目标页码
      */
-    const GoToPage = (pageNum, regionTop) => {
+    const GoToPage = (pageNum, regionTop, regionCenterX) => {
         if (pageNum < 1 || pageNum > totalPages.value) return;
         
         // 用 Vue refs 而不是 querySelector 获取页面容器
@@ -132,7 +132,13 @@ export function useScrollPage({
             if (Number.isFinite(regionTop)) {
                 const bounds = pageContainer.getBoundingClientRect();
                 const pageTop = reader.scrollTop + bounds.top - reader.getBoundingClientRect().top;
+                const readerBounds = reader.getBoundingClientRect();
+                const regionX = bounds.left + bounds.width * regionCenterX;
+                const horizontalOffset = regionX < readerBounds.left || regionX > readerBounds.right
+                    ? regionX - (readerBounds.left + reader.clientWidth / 2)
+                    : 0;
                 reader.scrollTo({
+                    left: reader.scrollLeft + horizontalOffset,
                     top: pageTop + Math.max(0, bounds.height * regionTop - reader.clientHeight / 3),
                     behavior: 'instant',
                 });

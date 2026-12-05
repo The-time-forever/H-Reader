@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRenderer, ref, watch, onBeforeUnmount } from 'vue';
+import { pdfScreenshotRegions } from './pdfScreenshotRegions.js';
 import { createStreamEventBuffer } from './streamChunks.js';
 
 // Substitute only the desktop bridge; run the production composable in a Vue scope.
 const source = readFileSync(new URL('./useChatStream.js', import.meta.url), 'utf8')
   .replace(/^import .*;\n/gm, '').replace('export function useChatStream', 'function useChatStream');
 const load = new Function('ref', 'watch', 'onBeforeUnmount', 'Events', 'ChatService',
-  'listenForPdfTools', 'createStreamEventBuffer', 'newStreamRequestID', `${source}\nreturn useChatStream;`);
+  'listenForPdfTools', 'createStreamEventBuffer', 'newStreamRequestID', 'pdfScreenshotRegions', `${source}\nreturn useChatStream;`);
 
 for (const mode of ['insert', 'ask', 'explain']) {
   for (const tools of [true, false]) {
@@ -18,7 +19,7 @@ for (const mode of ['insert', 'ask', 'explain']) {
       const useChatStream = load(ref, watch, onBeforeUnmount, { On: () => () => {} }, {
         StreamPdfSessionQuestion: async request => sent.push(request),
         CancelPdfQuestion: async () => {},
-      }, () => () => {}, createStreamEventBuffer, () => 'request');
+      }, () => () => {}, createStreamEventBuffer, () => 'request', pdfScreenshotRegions);
       const anchor = { documentId: 'document', quote: 'unique selected words', regions: [{ page: 5,
         rects: [[40, 600, 160, 612]], part: 'left', layout: 'left-right' }] };
       const messages = ref([]);
@@ -65,7 +66,7 @@ function mountSender(anchors, sendRequest = async () => {}) {
   const useChatStream = load(ref, watch, onBeforeUnmount, { On: () => () => {} }, {
     StreamPdfSessionQuestion: async request => { sent.push(request); await sendRequest(request); },
     CancelPdfQuestion: async () => {},
-  }, () => () => {}, createStreamEventBuffer, () => 'multi-request');
+  }, () => () => {}, createStreamEventBuffer, () => 'multi-request', pdfScreenshotRegions);
   const messages = ref([]);
   const sending = ref(false);
   const draft = ref('Compare these selections');
@@ -87,6 +88,20 @@ function mountSender(anchors, sendRequest = async () => {}) {
 
 const multipleAnchors = [1, 3].map(page => ({ documentId: 'document', quote: `quote ${page}`,
   regions: [{ page, coordinateSpace: 'percent', rects: [[10,20,45,30]], part: 'left' }] }));
+
+test('screenshot indices follow the outgoing image order with ordinary images between them', () => {
+  const first = { documentId: 'document', page: 1, rectPercent: [10, 20, 40, 45] };
+  const second = { documentId: 'document', page: 2, rectPercent: [30, 40, 60, 80] };
+  const attachments = [{ screenshotRegion: first }, {}, { screenshotRegion: second }];
+  assert.deepEqual(pdfScreenshotRegions(attachments, 'document'), [
+    { imageIndex: 1, page: 1, rectPercent: first.rectPercent },
+    { imageIndex: 3, page: 2, rectPercent: second.rectPercent },
+  ]);
+  assert.deepEqual(pdfScreenshotRegions(attachments.slice(1), 'document'), [
+    { imageIndex: 2, page: 2, rectPercent: second.rectPercent },
+  ]);
+  assert.throws(() => pdfScreenshotRegions(attachments, 'another-document'), /截图已失效/);
+});
 
 test('sending preserves every selection in both the request and visible message', async () => {
   const view = mountSender(multipleAnchors);
@@ -138,7 +153,7 @@ for (const outcome of ['success', 'failure', 'switched-book']) {
     let refreshes = 0;
     const useChatStream = load(ref, watch, onBeforeUnmount, { On: () => () => {} }, {
       StreamSessionQuestion: async () => {},
-    }, () => () => {}, createStreamEventBuffer, () => 'pin-request');
+    }, () => () => {}, createStreamEventBuffer, () => 'pin-request', pdfScreenshotRegions);
     const props = { scopeType: 'book', bookPath: '/test.pdf', readerRef: {
       loadAnnotations: async () => { refreshes++; },
     } };

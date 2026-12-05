@@ -886,6 +886,13 @@ export class PDFQuestion {
              */
             this["images"] = [];
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {PDFScreenshotRegion[] | undefined}
+             */
+            this["imageRegions"] = undefined;
+        }
         if (!("anchor" in $$source)) {
             /**
              * @member
@@ -932,21 +939,25 @@ export class PDFQuestion {
      */
     static createFrom($$source = {}) {
         const $$createField6_0 = $$createType0;
-        const $$createField7_0 = $$createType8;
-        const $$createField8_0 = $$createType9;
-        const $$createField9_0 = $$createType11;
+        const $$createField7_0 = $$createType21;
+        const $$createField8_0 = $$createType8;
+        const $$createField9_0 = $$createType9;
+        const $$createField10_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("images" in $$parsedSource) {
             $$parsedSource["images"] = $$createField6_0($$parsedSource["images"]);
         }
+        if ("imageRegions" in $$parsedSource) {
+            $$parsedSource["imageRegions"] = $$createField7_0($$parsedSource["imageRegions"]);
+        }
         if ("anchor" in $$parsedSource) {
-            $$parsedSource["anchor"] = $$createField7_0($$parsedSource["anchor"]);
+            $$parsedSource["anchor"] = $$createField8_0($$parsedSource["anchor"]);
         }
         if ("anchors" in $$parsedSource) {
-            $$parsedSource["anchors"] = $$createField8_0($$parsedSource["anchors"]);
+            $$parsedSource["anchors"] = $$createField9_0($$parsedSource["anchors"]);
         }
         if ("initial" in $$parsedSource) {
-            $$parsedSource["initial"] = $$createField9_0($$parsedSource["initial"]);
+            $$parsedSource["initial"] = $$createField10_0($$parsedSource["initial"]);
         }
         return new PDFQuestion(/** @type {Partial<PDFQuestion>} */($$parsedSource));
     }
@@ -1016,6 +1027,52 @@ export class PDFRegion {
             $$parsedSource["rects"] = $$createField2_0($$parsedSource["rects"]);
         }
         return new PDFRegion(/** @type {Partial<PDFRegion>} */($$parsedSource));
+    }
+}
+
+export class PDFScreenshotRegion {
+    /**
+     * Creates a new PDFScreenshotRegion instance.
+     * @param {Partial<PDFScreenshotRegion>} [$$source = {}] - The source object to create the PDFScreenshotRegion.
+     */
+    constructor($$source = {}) {
+        if (!("imageIndex" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["imageIndex"] = 0;
+        }
+        if (!("page" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["page"] = 0;
+        }
+        if (!("rectPercent" in $$source)) {
+            /**
+             * @member
+             * @type {number[]}
+             */
+            this["rectPercent"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PDFScreenshotRegion instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {PDFScreenshotRegion}
+     */
+    static createFrom($$source = {}) {
+        const $$createField2_0 = $$createType22;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("rectPercent" in $$parsedSource) {
+            $$parsedSource["rectPercent"] = $$createField2_0($$parsedSource["rectPercent"]);
+        }
+        return new PDFScreenshotRegion(/** @type {Partial<PDFScreenshotRegion>} */($$parsedSource));
     }
 }
 
@@ -1155,8 +1212,8 @@ export class PDFSource {
      */
     static createFrom($$source = {}) {
         const $$createField5_0 = $$createType19;
-        const $$createField12_0 = $$createType21;
-        const $$createField13_0 = $$createType21;
+        const $$createField12_0 = $$createType24;
+        const $$createField13_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rects" in $$parsedSource) {
             $$parsedSource["rects"] = $$createField5_0($$parsedSource["rects"]);
@@ -1317,7 +1374,7 @@ export class SessionContext {
      * @returns {SessionContext}
      */
     static createFrom($$source = {}) {
-        const $$createField8_0 = $$createType22;
+        const $$createField8_0 = $$createType25;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("budgets" in $$parsedSource) {
             $$parsedSource["budgets"] = $$createField8_0($$parsedSource["budgets"]);
@@ -1347,6 +1404,9 @@ const $$createType16 = InlineAnchor.createFrom;
 const $$createType17 = PDFRegion.createFrom;
 const $$createType18 = $Create.Array($$createType17);
 const $$createType19 = $Create.Array($Create.Any);
-const $$createType20 = PDFLocation.createFrom;
-const $$createType21 = $Create.Nullable($$createType20);
+const $$createType20 = PDFScreenshotRegion.createFrom;
+const $$createType21 = $Create.Array($$createType20);
 const $$createType22 = $Create.Array($Create.Any);
+const $$createType23 = PDFLocation.createFrom;
+const $$createType24 = $Create.Nullable($$createType23);
+const $$createType25 = $Create.Array($Create.Any);

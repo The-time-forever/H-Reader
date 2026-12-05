@@ -21,7 +21,7 @@ function setup(overrides = {}) {
     ...overrides,
   };
   const session = load(ref, bridge, message => notices.push(message))(
-    { scopeType: 'book' }, ref('Test book'), ref('/test.pdf'), ref(''),
+    { scopeType: 'book' }, ref('/test.pdf'), ref(''),
     async () => calls.push(['scroll']), () => {}, () => calls.push(['clear']), sending,
   );
   session.activeSessionId.value = 'current';
@@ -78,4 +78,28 @@ test('the first send can still create a session after marking itself as sending'
   view.sending.value = true;
   assert.equal((await view.session.createSession()).session_id, 'new');
   assert.equal(view.calls[0][0], 'create');
+});
+
+test('returning from a newly created empty session removes its summary', async () => {
+  const view = setup({
+    LoadSession: async (_scope, _path, id) => ({ summary: { session_id: id }, messages: [] }),
+    DeleteEmptySession: async (...args) => { view.calls.push(['discard', ...args]); return true; },
+  });
+  await view.session.createSessionAndEnter();
+  await view.session.backToSessions();
+  assert.deepEqual(view.calls.find(([action]) => action === 'discard'), ['discard', 'book', '/test.pdf', 'new']);
+  assert.equal(view.session.activeSessionId.value, '');
+  assert.deepEqual(view.session.sessions.value, []);
+});
+
+test('returning from a new session with messages leaves it in the list', async () => {
+  const view = setup({
+    LoadSession: async (_scope, _path, id) => ({ summary: { session_id: id }, messages: [] }),
+    DeleteEmptySession: async () => assert.fail('a nonempty session should never be discarded'),
+  });
+  await view.session.createSessionAndEnter();
+  view.session.messages.value.push({ role: 'user', content: 'saved' });
+  await view.session.backToSessions();
+  assert.equal(view.session.activeSessionId.value, '');
+  assert.equal(view.session.sessions.value[0].session_id, 'new');
 });

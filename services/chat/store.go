@@ -186,22 +186,13 @@ func extractTitleFromFirstMessage(message string) string {
 		return "新会话"
 	}
 
-	// 查找第一个句子结束符（中文/英文标点或换行）
-	endIndex := len(trimmed)
-	for i, char := range trimmed {
-		if char == '。' || char == '？' || char == '！' || char == '.' || char == '?' || char == '!' || char == '\n' {
-			endIndex = i + 1
-			break
-		}
+	firstSentence := trimmed
+	if end := strings.IndexAny(trimmed, "。？！.?!\n"); end >= 0 {
+		firstSentence = strings.TrimSpace(trimmed[:end])
 	}
-
-	// 提取第一句话
-	firstSentence := trimmed[:endIndex]
-	firstSentence = strings.TrimSpace(firstSentence)
-
-	// 限制长度不超过 30 字符
-	if len(firstSentence) > 30 {
-		firstSentence = firstSentence[:30] + "..."
+	runes := []rune(firstSentence)
+	if len(runes) > 30 {
+		firstSentence = string(runes[:30]) + "..."
 	}
 
 	// 如果结果为空，使用默认值

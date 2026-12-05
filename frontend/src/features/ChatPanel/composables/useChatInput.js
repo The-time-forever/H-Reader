@@ -319,13 +319,14 @@ export function useChatInput(sending, errorMessage) {
    * @param {string} dataUrl - 图片的 data URL（PNG 格式）
    * @returns {Promise<void>}
    */
-  const addAttachmentFromDataUrl = async (dataUrl, { onSaved, isCurrent } = {}) => {
+  const addAttachmentFromDataUrl = async (dataUrl, { onSaved, screenshotRegion, isCurrent } = {}) => {
     const response = await fetch(dataUrl);
     const blob = await response.blob();
     const file = new File([blob], `screenshot-${Date.now()}.png`, { type: blob.type });
     const attachment = await readFileAsDualFormat(file);
     if (isCurrent && !isCurrent()) throw new Error('聊天会话已切换，请重试。');
     if (onSaved) attachment.onSaved = onSaved;
+    if (screenshotRegion) attachment.screenshotRegion = screenshotRegion;
     attachments.value.push(attachment);
   };
 

@@ -63,6 +63,15 @@
               </button>
             </div>
 
+            <button @click="readerRef?.openPdfFind()" type="button" class="nav-btn screenshot-btn"
+              title="搜索 PDF（⌘ / Ctrl + F）" aria-label="搜索 PDF">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <circle cx="10.5" cy="10.5" r="6.5" />
+                <path d="m16 16 4 4" />
+              </svg>
+            </button>
+
             <div class="page-navigation">
               <button @click="goToPrevPage" title="上一页" class="nav-btn">←</button>
               <div class="page-display">
@@ -281,9 +290,9 @@ const insertSelectionIntoChat = async (content, options) => {
   return chatPanelRef.value.applyPdfSelection(content, options);
 };
 
-const addScreenshotToChat = async (imageDataUrl, onSaved) => {
+const addScreenshotToChat = async (imageDataUrl, onSaved, screenshotRegion) => {
   if (!chatPanelRef.value) throw new Error('聊天面板尚未就绪，请重试。');
-  await chatPanelRef.value.addScreenshotToDraft(imageDataUrl, onSaved);
+  await chatPanelRef.value.addScreenshotToDraft(imageDataUrl, onSaved, screenshotRegion);
 };
 
 /**
@@ -296,10 +305,10 @@ const {
   chatOpen,
   readerRef,
   addImageToChat: addScreenshotToChat,
-  openChatWithImage: async (imageDataUrl, onSaved) => {
+  openChatWithImage: async (imageDataUrl, onSaved, screenshotRegion) => {
     if (!chatOpen.value) toggleChatPanel();
     await nextTick();
-    await addScreenshotToChat(imageDataUrl, onSaved);
+    await addScreenshotToChat(imageDataUrl, onSaved, screenshotRegion);
   },
   copyImage: async (imageDataUrl) => {
     if (System.IsMac()) {
@@ -340,6 +349,13 @@ onMounted(() => {
 
 // 键盘事件处理函数（需要在 onBeforeUnmount 中引用）
 const handleKeyDown = (event) => {
+  if (view.value === 'reader' && !settingsOpen.value &&
+      (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
+      event.key.toLowerCase() === 'f' && !event.isComposing) {
+    event.preventDefault();
+    void readerRef.value?.openPdfFind();
+    return;
+  }
   // 检查是否是 Ctrl+Q（Mac 上是 Cmd+Q）
   if ((event.ctrlKey || event.metaKey) && event.key === 'q') {
     // 只有在阅读器视图时才生效

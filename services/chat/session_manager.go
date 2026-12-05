@@ -4,6 +4,7 @@
 package chat
 
 import (
+	"errors"
 	"fmt"
 	"hreader/llmkit"
 	"hreader/services/book"
@@ -171,15 +172,39 @@ func (c *ChatService) DeleteSession(scopeType, bookPath, sessionID string) error
 		return err
 	}
 
-	if err := os.Remove(scope.sessionFilePath(sessionID)); err != nil && !os.IsNotExist(err) {
-		return err
-	}
+	return c.deleteStoredSession(scope, sessionID)
+}
 
+// DeleteEmptySession discards a draft only if no messages have been saved.
+func (c *ChatService) DeleteEmptySession(scopeType, bookPath, sessionID string) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	scope, err := c.resolveScope(scopeType, bookPath)
+	if err != nil {
+		return false, err
+	}
+	stored, err := c.loadStoredSession(scope, sessionID)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	if stored != nil && (len(stored.Messages) > 0 || stored.MessageCount > 0) {
+		return false, nil
+	}
+	if err := c.deleteStoredSession(scope, sessionID); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (c *ChatService) deleteStoredSession(scope *chatScopeMeta, sessionID string) error {
 	idx, err := c.loadScopeIndex(scope)
 	if err != nil {
 		return err
 	}
-
+	if err := os.Remove(scope.sessionFilePath(sessionID)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	removeSessionSummary(idx, sessionID)
 	return c.saveScopeIndex(scope, idx)
 }
@@ -214,6 +239,7 @@ func (c *ChatService) UpdateSessionTitle(scopeType, bookPath, sessionID, title s
 	}
 
 	// 更新标题
+	stored.TitleManuallySet = true
 	stored.Title = strings.TrimSpace(title)
 	if stored.Title == "" {
 		stored.Title = "新会话"

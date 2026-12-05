@@ -62,6 +62,17 @@ export function CreateSession(scopeType, bookPath, title) {
 }
 
 /**
+ * DeleteEmptySession discards a draft only if no messages have been saved.
+ * @param {string} scopeType
+ * @param {string} bookPath
+ * @param {string} sessionID
+ * @returns {$CancellablePromise<boolean>}
+ */
+export function DeleteEmptySession(scopeType, bookPath, sessionID) {
+    return $Call.ByID(567390363, scopeType, bookPath, sessionID);
+}
+
+/**
  * @param {string} bookPath
  * @param {string} id
  * @returns {$CancellablePromise<void>}

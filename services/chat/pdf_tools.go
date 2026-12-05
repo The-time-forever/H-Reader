@@ -53,19 +53,26 @@ type PDFSource struct {
 	Notice     string       `json:"notice,omitempty"`
 }
 
+type PDFScreenshotRegion struct {
+	ImageIndex  int       `json:"imageIndex"`
+	Page        int       `json:"page"`
+	RectPercent []float64 `json:"rectPercent"`
+}
+
 type PDFQuestion struct {
-	PageCount      int         `json:"pageCount,omitempty"`
-	BookPath       string      `json:"bookPath"`
-	SessionID      string      `json:"sessionId"`
-	RequestID      string      `json:"requestId"`
-	DocumentID     string      `json:"documentId"`
-	Message        string      `json:"message"`
-	Images         []string    `json:"images"`
-	Anchor         *PDFAnchor  `json:"anchor"`
-	Anchors        []PDFAnchor `json:"anchors,omitempty"`
-	Initial        []PDFSource `json:"initial"`
-	Tools          bool        `json:"tools"`
-	Vision         bool        `json:"vision"`
+	PageCount      int                   `json:"pageCount,omitempty"`
+	BookPath       string                `json:"bookPath"`
+	SessionID      string                `json:"sessionId"`
+	RequestID      string                `json:"requestId"`
+	DocumentID     string                `json:"documentId"`
+	Message        string                `json:"message"`
+	Images         []string              `json:"images"`
+	ImageRegions   []PDFScreenshotRegion `json:"imageRegions,omitempty"`
+	Anchor         *PDFAnchor            `json:"anchor"`
+	Anchors        []PDFAnchor           `json:"anchors,omitempty"`
+	Initial        []PDFSource           `json:"initial"`
+	Tools          bool                  `json:"tools"`
+	Vision         bool                  `json:"vision"`
 	contextReading bool
 }
 
@@ -127,6 +134,9 @@ func (c *ChatService) StreamPdfSessionQuestion(request PDFQuestion) error {
 		return fmt.Errorf("PDF question is missing its document or request ID")
 	}
 	if err := request.validateSelections(); err != nil {
+		return err
+	}
+	if err := request.validateScreenshotRegions(); err != nil {
 		return err
 	}
 	request.contextReading = true

@@ -156,15 +156,20 @@ export function useScreenshot(
                     const scaleX = sourceCanvas.width / rect.width;
                     const scaleY = sourceCanvas.height / rect.height;
 
-                    const canvasX = (left - rect.left) * scaleX;
-                    const canvasY = (top - rect.top) * scaleY;
-                    const canvasWidth = width * scaleX;
-                    const canvasHeight = height * scaleY;
+                    // Use the same page intersection for the image and its location.
+                    const cropLeft = Math.max(left, rect.left);
+                    const cropTop = Math.max(top, rect.top);
+                    const cropRight = Math.min(left + width, rect.right);
+                    const cropBottom = Math.min(top + height, rect.bottom);
+                    const canvasX = (cropLeft - rect.left) * scaleX;
+                    const canvasY = (cropTop - rect.top) * scaleY;
+                    const canvasWidth = (cropRight - cropLeft) * scaleX;
+                    const canvasHeight = (cropBottom - cropTop) * scaleY;
 
                     // 创建一个新的 canvas 来裁剪选区
                     const cropCanvas = document.createElement('canvas');
-                    cropCanvas.width = canvasWidth;
-                    cropCanvas.height = canvasHeight;
+                    cropCanvas.width = Math.ceil(canvasWidth);
+                    cropCanvas.height = Math.ceil(canvasHeight);
                     const ctx = cropCanvas.getContext('2d');
 
                     // 从源 canvas 中裁剪选区
@@ -177,8 +182,8 @@ export function useScreenshot(
                             canvasHeight,
                             0,
                             0,
-                            canvasWidth,
-                            canvasHeight
+                            cropCanvas.width,
+                            cropCanvas.height
                         );
 
                     // 转换为 data URL
@@ -190,6 +195,15 @@ export function useScreenshot(
                     const centerY = top + height / 2;
                     resolve({
                         dataUrl,
+                        region: {
+                            page: pageNum,
+                            rectPercent: [
+                                (cropLeft - rect.left) / rect.width * 100,
+                                (cropTop - rect.top) / rect.height * 100,
+                                (cropRight - rect.left) / rect.width * 100,
+                                (cropBottom - rect.top) / rect.height * 100,
+                            ].map(value => Math.min(100, value)),
+                        },
                         anchor: {
                             pageNum,
                             x: (centerX - rect.left) / rect.width,
