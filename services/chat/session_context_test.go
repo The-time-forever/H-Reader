@@ -238,3 +238,25 @@ func TestSelectionPreviewMatchesPreparedUserMessage(t *testing.T) {
 		}
 	}
 }
+
+func TestPDFPreviewCountsScreenshotCoordinates(t *testing.T) {
+	isolatedAPIConfig(t)
+	service := &ChatService{}
+	session, err := service.CreateSession("library", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := PDFQuestion{DocumentID: "doc", PageCount: 2}
+	withoutCoords, err := service.PreviewSessionQuestion("library", "", session.SessionID, "", 2, &request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.ImageRegions = []PDFScreenshotRegion{{ImageIndex: 2, Page: 2, RectPercent: []float64{10, 20, 40, 60}}}
+	withCoords, err := service.PreviewSessionQuestion("library", "", session.SessionID, "", 2, &request)
+	if err != nil || withCoords.InputTokens <= withoutCoords.InputTokens {
+		t.Fatalf("preview omitted screenshot metadata: with %+v, without %+v, err=%v", withCoords, withoutCoords, err)
+	}
+	if _, err := service.PreviewSessionQuestion("library", "", session.SessionID, "", 1, &request); err == nil {
+		t.Fatal("preview accepted a screenshot region without its corresponding image")
+	}
+}

@@ -158,47 +158,47 @@ func TestPDFContextLimitsWholeSourcesAndExposesContinuation(t *testing.T) {
 	}
 }
 
-func TestSidebarUsesContextToolsWhileInlineRetainsItsTools(t *testing.T) {
-	sidebar := pdfStreamOptions(PDFQuestion{Tools: true, contextReading: true}, "")
-	inline := pdfStreamOptions(PDFQuestion{Tools: true}, "")
-	if sidebar.MaxCalls != 12 || inline.MaxCalls != 4 {
-		t.Fatalf("unexpected call limits: sidebar=%d inline=%d", sidebar.MaxCalls, inline.MaxCalls)
+func TestPDFToolsUseSharedConfiguration(t *testing.T) {
+	options := pdfStreamOptions(PDFQuestion{Tools: true}, "")
+	if options.MaxCalls != 12 || !options.RecallHistory ||
+		!slices.Equal(options.Allowed, []string{"search_pdf", "read_pdf_page"}) {
+		t.Fatalf("unexpected tool configuration: %+v", options)
 	}
 	if status := pdfToolStatus(llmkit.ToolStreamProgress{Phase: llmkit.ToolStreamFinalizing}); status != "正在整理回答" {
 		t.Fatalf("unexpected finalizing status: %s", status)
 	}
-	if !slices.Contains(sidebar.Allowed, "read_pdf_page") || slices.Contains(sidebar.Allowed, "get_pdf_structure") || slices.Contains(sidebar.Allowed, "read_pdf_blocks") || slices.Contains(sidebar.Allowed, "read_pdf_region") {
-		t.Fatal(sidebar.Allowed)
-	}
-	if !slices.Contains(inline.Allowed, "read_pdf_region") || slices.Contains(inline.Allowed, "read_pdf_blocks") {
-		t.Fatal(inline.Allowed)
-	}
-	for _, name := range []string{"get_pdf_structure", "read_pdf_blocks", "read_pdf_context"} {
+	for _, name := range []string{"get_pdf_structure", "read_pdf_blocks", "read_pdf_context", "read_pdf_pages", "read_pdf_region"} {
 		if _, exists := pdfRegistry[name]; exists {
 			t.Fatalf("retired tool remains registered: %s", name)
 		}
 	}
-	disabled := pdfStreamOptions(PDFQuestion{contextReading: true}, "selected text")
-	if len(disabled.Allowed) != 0 || disabled.Evidence != "selected text" {
+	disabled := pdfStreamOptions(PDFQuestion{Vision: true}, "selected text")
+	if len(disabled.Allowed) != 0 || disabled.RecallHistory || disabled.RecallImages || disabled.Evidence != "selected text" {
 		t.Fatal("tools off discarded selection or enabled tools")
 	}
 }
 
-func TestPDFSidebarScreenshotSchemaAndPermission(t *testing.T) {
-	sidebar := pdfStreamOptions(PDFQuestion{Tools: true, Vision: true, contextReading: true}, "")
-	inline := pdfStreamOptions(PDFQuestion{Tools: true, Vision: true}, "")
-	if !strings.Contains(string(sidebar.Registry["render_pdf_region"].Parameters), `"left"`) {
+func TestPDFScreenshotSchemaAndPermission(t *testing.T) {
+	options := pdfStreamOptions(PDFQuestion{Tools: true, Vision: true}, "")
+	if !slices.Contains(options.Allowed, "render_pdf_region") {
+		t.Fatal("missing screenshot tool with permission")
+	}
+	var schema struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if err := json.Unmarshal(options.Registry["render_pdf_region"].Parameters, &schema); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"page", "part", "rect", "rectPercent"} {
+		if _, ok := schema.Properties[field]; !ok {
+			t.Fatalf("missing screenshot argument %s", field)
+		}
+	}
+	if !strings.Contains(string(schema.Properties["part"]), `"left"`) {
 		t.Fatal("missing half-page screenshot")
 	}
-	if strings.Contains(string(inline.Registry["render_pdf_region"].Parameters), "blockIds") {
-		t.Fatal("changed inline screenshot schema")
-	}
-	disabled := pdfStreamOptions(PDFQuestion{Tools: true, contextReading: true}, "")
-	if slices.Contains(disabled.Allowed, "render_pdf_region") {
-		t.Fatal("screenshots enabled without permission")
-	}
 	for _, name := range []string{"read_pdf_page", "render_pdf_region"} {
-		if !json.Valid(sidebar.Registry[name].Parameters) {
+		if !json.Valid(options.Registry[name].Parameters) {
 			t.Fatal("invalid tool schema")
 		}
 		if !strings.Contains(pdfToolStatus(llmkit.ToolStreamProgress{Phase: llmkit.ToolStreamReading, ToolName: name, Arguments: json.RawMessage(`{"page":3}`)}), "第 3 页") {
@@ -282,7 +282,7 @@ func (r *pdfSystemPromptRecorder) SendToolStream(_ context.Context, options llmk
 func TestSidebarPDFRequestInstallsCurrentSystemInstructions(t *testing.T) {
 	service := &ChatService{}
 	recorder := &pdfSystemPromptRecorder{}
-	request := PDFQuestion{BookPath: "/test/First.pdf", DocumentID: "first", PageCount: 12, Tools: true, contextReading: true}
+	request := PDFQuestion{BookPath: "/test/First.pdf", DocumentID: "first", PageCount: 12, Tools: true}
 	if _, err := service.sendPDFQuestion(context.Background(), recorder, request, func(string) error { return nil }, nil); err != nil {
 		t.Fatal(err)
 	}

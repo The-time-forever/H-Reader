@@ -69,9 +69,9 @@ hreader/
 4. 模型请求查阅 PDF 时，Go 服务通过 Wails 事件交给当前阅读器。`usePdfEvidence.js` 在已打开的 PDF 上执行，`pdfToolEvents.js` 提交文字、来源位置或截图。
 5. llmkit 把工具结果加入本轮历史并继续请求模型，直到生成回答。聊天服务保存会话，并返回引用和用量统计。
 
-右侧栏提供 `search_pdf`、`read_pdf_page` 和按权限启用的 `render_pdf_region`。`read_pdf_page` 支持 `full`、`left`、`right`、`top`、`bottom`，较长页面通过 `nextOffset` 续读。内部的分栏与文字块用于阅读顺序和搜索定位。
+右侧栏和原地问共用 `search_pdf`、`read_pdf_page` 和按权限启用的 `render_pdf_region`。阅读工具支持整页和左右上下半页，较长页面通过 `nextOffset` 续读。截图工具默认截取整页，也接受半页、页面百分比矩形或 PDF 原始坐标矩形。内部的分栏与文字块用于阅读顺序和搜索定位。
 
-原地问保留 `search_pdf`、`read_pdf_pages`、`read_pdf_region` 和按权限启用的截图工具。开启 PDF 工具时，llmkit 还会加入 `recall_tool_history`，用于找回当前会话保存过的摘录和工具结果。右侧栏每轮最多执行 12 次工具调用，原地问为 4 次。次数用完后会要求模型根据已有内容完成回答。
+开启 PDF 查阅时，llmkit 还会加入 `recall_tool_history`，用于找回当前会话保存过的摘录和工具结果。两种聊天每轮最多执行 12 次工具调用。次数用完后会要求模型根据已有内容完成回答。右侧栏上下文预估使用同一套模型工具定义，并计入选区和截图坐标。
 
 ### llmkit 的职责
 

@@ -81,10 +81,9 @@ const normalizeSessions = (result) => (Array.isArray(result) ? result : []);
  * 
  * 用途：
  * - 组件初始化时
- * - 用户点击"刷新"按钮
  * - 发送消息后同步最新状态
  */
-const refreshSessions = async (options = {}) => {
+const refreshSessions = async () => {
   loadingSessions.value = true;
   errorMessage.value = '';
   try {

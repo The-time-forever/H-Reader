@@ -1,4 +1,5 @@
 import { ref, watch } from 'vue';
+import { pdfScreenshotRegions } from './pdfScreenshotRegions.js';
 
 function draftTokens(draft) {
   const text = draft.text.trim() || (draft.imageCount > 0 ? '请解释图片' : '');
@@ -32,11 +33,12 @@ export function useContextPreview(input, requestPreview) {
     const timer = setTimeout(async () => {
       try {
         if (!current) return;
-        const pdf = draft.documentId && (draft.tools || draft.anchors?.length) ? {
+        const imageRegions = pdfScreenshotRegions(draft.attachments || [], draft.documentId);
+        const pdf = draft.documentId && (draft.tools || draft.anchors?.length || imageRegions.length) ? {
           bookPath: draft.bookPath, documentId: draft.documentId,
           pageCount: Number(draft.reader.totalPages) || 0,
           tools: draft.tools, vision: draft.tools && draft.vision,
-          anchors: draft.anchors || [], initial: [],
+          anchors: draft.anchors || [], imageRegions, initial: [],
         } : null;
         const result = await requestPreview(draft.scopeType, draft.bookPath, draft.sessionId,
           draft.text, draft.imageCount, pdf);

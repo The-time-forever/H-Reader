@@ -17,7 +17,7 @@ import (
 
 func selectionQuestion() PDFQuestion {
 	return PDFQuestion{Message: "解释这个词", DocumentID: "document", BookPath: "/test/Paper.pdf",
-		PageCount: 8, Tools: true, contextReading: true,
+		PageCount: 8, Tools: true,
 		Anchor: &PDFAnchor{DocumentID: "document", Quote: "selected unique words", Regions: []PDFRegion{
 			{Page: 5, Rects: [][4]float64{{10, 20, 45, 30}}, CoordinateSpace: "percent", Part: "left", Layout: "left-right"},
 		}},
@@ -231,8 +231,7 @@ func TestLoadSessionKeepsQuotedTextForMessageCards(t *testing.T) {
 func TestSidebarToolSourcesPreservePercentageGeometry(t *testing.T) {
 	request := selectionQuestion()
 	source := PDFSource{PDFRegion: request.Anchor.Regions[0], Text: "context", Part: "left", Layout: "left-right"}
-	var saved []PDFSource
-	result := appendPDFSources(request, newPDFLocations(request.DocumentID), &saved, []PDFSource{source}, 6000)
+	result, saved := newPDFLocations(request.DocumentID).addSources([]PDFSource{source}, 0, pdfSourceCharacterLimit)
 	var payload struct {
 		Sources []struct {
 			ID              string       `json:"id"`

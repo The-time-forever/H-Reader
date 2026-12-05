@@ -4,10 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	"hreader/llmkit"
@@ -60,20 +58,19 @@ type PDFScreenshotRegion struct {
 }
 
 type PDFQuestion struct {
-	PageCount      int                   `json:"pageCount,omitempty"`
-	BookPath       string                `json:"bookPath"`
-	SessionID      string                `json:"sessionId"`
-	RequestID      string                `json:"requestId"`
-	DocumentID     string                `json:"documentId"`
-	Message        string                `json:"message"`
-	Images         []string              `json:"images"`
-	ImageRegions   []PDFScreenshotRegion `json:"imageRegions,omitempty"`
-	Anchor         *PDFAnchor            `json:"anchor"`
-	Anchors        []PDFAnchor           `json:"anchors,omitempty"`
-	Initial        []PDFSource           `json:"initial"`
-	Tools          bool                  `json:"tools"`
-	Vision         bool                  `json:"vision"`
-	contextReading bool
+	PageCount    int                   `json:"pageCount,omitempty"`
+	BookPath     string                `json:"bookPath"`
+	SessionID    string                `json:"sessionId"`
+	RequestID    string                `json:"requestId"`
+	DocumentID   string                `json:"documentId"`
+	Message      string                `json:"message"`
+	Images       []string              `json:"images"`
+	ImageRegions []PDFScreenshotRegion `json:"imageRegions,omitempty"`
+	Anchor       *PDFAnchor            `json:"anchor"`
+	Anchors      []PDFAnchor           `json:"anchors,omitempty"`
+	Initial      []PDFSource           `json:"initial"`
+	Tools        bool                  `json:"tools"`
+	Vision       bool                  `json:"vision"`
 }
 
 type PDFToolResult struct {
@@ -105,9 +102,7 @@ func newPDFRegistry() llmkit.ToolRegistry {
 	definitions := []struct{ name, description, properties, required string }{
 		{"search_pdf", "Search for an exact phrase in the current PDF", `"query":{"type":"string"}`, `"query"`},
 		{"read_pdf_page", "Read one PDF page or half. Defaults to full. Left/right are recommended for side-by-side columns; top/bottom for single-column pages. Results report detected layout and nextOffset when incomplete. Continue with the same page/part and that offset. Reading text is usually sufficient; request screenshots for visual content.", `"page":{"type":"integer","minimum":1},"part":{"type":"string","enum":["full","left","right","top","bottom"]},"offset":{"type":"integer","minimum":0}`, `"page"`},
-		{"read_pdf_pages", "Read up to three consecutive pages in the current PDF", `"start":{"type":"integer"},"end":{"type":"integer"}`, `"start","end"`},
-		{"read_pdf_region", "Read text in a PDF-space rectangle [x1,y1,x2,y2]", `"page":{"type":"integer"},"rect":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4}`, `"page","rect"`},
-		{"render_pdf_region", "Capture the whole page, a displayed-page percentage rectangle (rectPercent), or a PDF-space rectangle (rect). Supply only one rectangle. Requires screenshot permission.", `"page":{"type":"integer"},"rect":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4},` + screenshotPercentRect, `"page"`},
+		{"render_pdf_region", "Capture a whole PDF page by default. For a crop, supply only one of part (page half), rectPercent (displayed-page percentages), or rect (PDF coordinates). Use for figures, tables or formulas. Requires screenshot permission.", `"page":{"type":"integer","minimum":1},"part":{"type":"string","enum":["full","left","right","top","bottom"]},"rect":{"type":"array","description":"PDF-space rectangle [x1,y1,x2,y2].","items":{"type":"number"},"minItems":4,"maxItems":4},` + screenshotPercentRect, `"page"`},
 	}
 	for _, definition := range definitions {
 		err := registry.Register(llmkit.Tool{
@@ -136,10 +131,9 @@ func (c *ChatService) StreamPdfSessionQuestion(request PDFQuestion) error {
 	if err := request.validateSelections(); err != nil {
 		return err
 	}
-	if err := request.validateScreenshotRegions(); err != nil {
+	if err := request.validateScreenshotRegions(len(request.Images)); err != nil {
 		return err
 	}
-	request.contextReading = true
 	ctx, cancel := context.WithCancel(context.Background())
 	if _, exists := c.pdfRequests.LoadOrStore(request.RequestID, cancel); exists {
 		cancel()
@@ -194,28 +188,15 @@ func pdfSystemPrompt(request PDFQuestion) string {
 
 func pdfStreamOptions(request PDFQuestion, evidence string) llmkit.ToolStreamOptions {
 	var allowed []string
-	registry := pdfRegistry
-	maxCalls := 4
-	if request.contextReading {
-		maxCalls = 12
-	}
 	if request.Tools {
-		allowed = []string{"search_pdf", "read_pdf_pages", "read_pdf_region"}
-		if request.contextReading {
-			allowed = []string{"search_pdf", "read_pdf_page"}
-			registry = maps.Clone(pdfRegistry)
-			render := registry["render_pdf_region"]
-			render.Description = "Capture the whole page, a half (part), or an exact displayed-page percentage rectangle (rectPercent). Supply either part or rectPercent. Use for figures, tables or formulas. Requires screenshot permission."
-			render.Parameters = json.RawMessage(`{"type":"object","properties":{"page":{"type":"integer","minimum":1},"part":{"type":"string","enum":["full","left","right","top","bottom"]},` + screenshotPercentRect + `},"required":["page"],"additionalProperties":false}`)
-			registry["render_pdf_region"] = render
-		}
+		allowed = []string{"search_pdf", "read_pdf_page"}
 		if request.Vision {
 			allowed = append(allowed, "render_pdf_region")
 		}
 	}
 	return llmkit.ToolStreamOptions{
-		Registry: registry, Allowed: allowed, Evidence: evidence, MaxCalls: maxCalls,
-		RecallHistory: request.Tools, RecallImages: request.Vision,
+		Registry: pdfRegistry, Allowed: allowed, Evidence: evidence, MaxCalls: 12,
+		RecallHistory: request.Tools, RecallImages: request.Tools && request.Vision,
 	}
 }
 
@@ -247,26 +228,13 @@ func pdfToolStatus(progress llmkit.ToolStreamProgress) string {
 		return "正在重试"
 	case llmkit.ToolStreamReading:
 		var args struct {
-			Page  int
-			Part  string
-			Start int
-			End   int
+			Page int
+			Part string
 		}
 		_ = json.Unmarshal(progress.Arguments, &args)
 		switch progress.ToolName {
 		case "search_pdf":
 			return "正在搜索 PDF"
-		case "read_pdf_pages":
-			if args.Start > 0 && args.End > args.Start {
-				return fmt.Sprintf("正在读取第 %d–%d 页", args.Start, args.End)
-			}
-			if args.Start > 0 {
-				return fmt.Sprintf("正在读取第 %d 页", args.Start)
-			}
-		case "read_pdf_region":
-			if args.Page > 0 {
-				return fmt.Sprintf("正在读取第 %d 页", args.Page)
-			}
 		case "read_pdf_page":
 			return fmt.Sprintf("正在读取第 %d 页%s", args.Page, pdfPartLabel(args.Part))
 		case "render_pdf_region":
@@ -282,67 +250,21 @@ func pdfToolStatus(progress llmkit.ToolStreamProgress) string {
 	}
 }
 
-func appendPDFSources(request PDFQuestion, locations *pdfLocations, sources *[]PDFSource, in []PDFSource, characterLimit int) string {
-	if request.contextReading {
-		text, added := locations.addSources(in, len(*sources), characterLimit)
-		*sources = append(*sources, added...)
-		return text
-	}
-	var evidence strings.Builder
-	for _, source := range in[:min(len(in), 8)] {
-		if source.Page < 1 {
-			continue
-		}
-		source.ID = "S" + strconv.Itoa(len(*sources)+1)
-		source.DocumentID = request.DocumentID
-		source.Rects = source.Rects[:min(len(source.Rects), 64)]
-		text := []rune(source.Text)
-		if strings.TrimSpace(source.Text) == "" {
-			text = []rune("(no extractable text supplied)")
-		}
-		coordinates := "PDF coordinates"
-		if source.CoordinateSpace == "percent" {
-			coordinates = "displayed-page percentages [left,top,right,bottom]"
-		}
-		fmt.Fprintf(&evidence, "[%s] PDF page %d, %s %v:\n%s\n", source.ID, source.Page, coordinates, source.Rects, string(text[:min(len(text), 1800)]))
-		source.Text = ""
-		*sources = append(*sources, source)
-	}
-	return evidence.String()
-}
+const pdfSourceCharacterLimit = 6000
 
 func preparePDFQuestion(request PDFQuestion) (string, []PDFSource, *pdfLocations) {
-	var sources []PDFSource
 	locations := newPDFLocations(request.DocumentID)
-	initialLimit := 3000
-	if request.contextReading {
-		initialLimit = 6000
+	initial := request.Initial
+	if len(request.selectionAnchors()) > 0 {
+		initial = nil
 	}
-	initialSources := request.Initial
-	if request.contextReading && len(request.selectionAnchors()) > 0 {
-		initialSources = nil
-	}
-	initial := appendPDFSources(request, locations, &sources, initialSources, initialLimit)
-	evidence := pdfEvidenceInstruction
-	if request.Anchor != nil && !request.contextReading {
-		encoded, _ := json.Marshal(request.Anchor.Regions)
-		evidence += "\nUser's PDF location: " + string(encoded)
-		if request.Anchor.Quote != "" {
-			quote := []rune(request.Anchor.Quote)
-			evidence += "\nSelected text: " + strconv.Quote(string(quote[:min(len(quote), 2000)]))
-		}
-	}
-	evidence += "\n" + initial
-	if request.contextReading {
-		evidence += "\nSource rects marked coordinateSpace=percent use displayed-page percentages [left,top,right,bottom], with [0,0] at the top-left and [100,100] at the bottom-right. PDF text is ordered using inferred columns. Each source reports page, part and layout. left-right means side-by-side columns; top-bottom means upper/lower halves. Use supplied text first, and read_pdf_page for missing context. A truncated source is incomplete; continue with the same page/part and nextOffset. Use screenshots for visual material or ambiguous layouts."
-	}
+	excerpts, sources := locations.addSources(initial, 0, pdfSourceCharacterLimit)
+	evidence := pdfEvidenceInstruction + "\n" + excerpts + "\nSource rects marked coordinateSpace=percent use displayed-page percentages [left,top,right,bottom], with [0,0] at the top-left and [100,100] at the bottom-right. PDF text is ordered using inferred columns. Each source reports page, part and layout. left-right means side-by-side columns; top-bottom means upper/lower halves. Use supplied text first, and read_pdf_page for missing context. A truncated source is incomplete; continue with the same page/part and nextOffset. Use screenshots for visual material or ambiguous layouts."
 	return evidence, sources, locations
 }
 
 func (c *ChatService) sendPDFQuestion(ctx context.Context, conv pdfToolConversation, request PDFQuestion, callback llmkit.StreamCallback, progress func(llmkit.ToolStreamProgress)) ([]PDFSource, error) {
-	if request.contextReading {
-		conv.SetSystemPrompt(pdfSystemPrompt(request))
-	}
+	conv.SetSystemPrompt(pdfSystemPrompt(request))
 	evidence, sources, locations := preparePDFQuestion(request)
 	nextCall := 0
 	ctx = context.WithValue(ctx, pdfToolTurnKey{}, pdfToolTurn{execute: func(ctx context.Context, name string, args json.RawMessage) (llmkit.ToolResult, error) {
@@ -356,7 +278,7 @@ func (c *ChatService) sendPDFQuestion(ctx context.Context, conv pdfToolConversat
 		c.pdfCalls.Store(key, pending)
 		defer c.pdfCalls.Delete(key)
 		cancelled := application.Get().Event.Emit("chat_pdf_tool_request:"+request.RequestID, map[string]any{
-			"requestId": request.RequestID, "callId": callID, "documentId": request.DocumentID, "name": name, "args": args, "contextReading": request.contextReading,
+			"requestId": request.RequestID, "callId": callID, "documentId": request.DocumentID, "name": name, "args": args,
 		})
 		if cancelled {
 			return llmkit.ToolResult{}, fmt.Errorf("PDF tool event was cancelled")
@@ -371,18 +293,13 @@ func (c *ChatService) sendPDFQuestion(ctx context.Context, conv pdfToolConversat
 			if len(result.Image) > 2_000_000 {
 				return llmkit.ToolResult{}, fmt.Errorf("PDF image is too large")
 			}
-			characterLimit := 3000
-			if request.contextReading {
-				characterLimit = 6000
-			} else if name == "read_pdf_pages" {
-				characterLimit = 4800 // Preserve three pages of up to 1600 characters each.
-			}
 			if name == "search_pdf" {
 				for i := range result.Sources {
 					result.Sources[i].SourceType = "search"
 				}
 			}
-			text := appendPDFSources(request, locations, &sources, result.Sources, characterLimit)
+			text, added := locations.addSources(result.Sources, len(sources), pdfSourceCharacterLimit)
+			sources = append(sources, added...)
 			if text == "" {
 				text = "No matching PDF evidence."
 			}

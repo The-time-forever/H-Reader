@@ -18,15 +18,12 @@ const (
 )
 
 type SessionContext struct {
-	Budget          int   `json:"budget"`
-	InputLimit      int   `json:"inputLimit"`
-	MinInputLimit   int   `json:"minInputLimit"`
-	MaxInputLimit   int   `json:"maxInputLimit"`
-	HistoryTokens   *int  `json:"historyTokens"`
-	PDFBaseTokens   int   `json:"pdfBaseTokens"`
-	PDFTokens       int   `json:"pdfTokens"`
-	PDFVisionTokens int   `json:"pdfVisionTokens"`
-	Budgets         []int `json:"budgets"`
+	Budget        int   `json:"budget"`
+	InputLimit    int   `json:"inputLimit"`
+	MinInputLimit int   `json:"minInputLimit"`
+	MaxInputLimit int   `json:"maxInputLimit"`
+	HistoryTokens *int  `json:"historyTokens"`
+	Budgets       []int `json:"budgets"`
 }
 
 type ModelRequestUsage struct {
@@ -106,9 +103,6 @@ func (c *ChatService) sessionContext(stored *storedChatSession) SessionContext {
 	conv.SetContextBudget(budget, 4)
 	history := conv.EstimatedHistoryTokens()
 	result.HistoryTokens = &history
-	result.PDFBaseTokens, _ = conv.EstimatedToolInputTokens(pdfStreamOptions(PDFQuestion{}, pdfEvidenceInstruction))
-	result.PDFTokens, _ = conv.EstimatedToolInputTokens(pdfStreamOptions(PDFQuestion{Tools: true}, pdfEvidenceInstruction))
-	result.PDFVisionTokens, _ = conv.EstimatedToolInputTokens(pdfStreamOptions(PDFQuestion{Tools: true, Vision: true}, pdfEvidenceInstruction))
 	return result
 }
 
@@ -172,8 +166,10 @@ func (c *ChatService) PreviewSessionQuestion(scopeType, bookPath, sessionID, mes
 		if err := pdf.validateSelections(); err != nil {
 			return llmkit.ContextPreview{}, err
 		}
+		if err := pdf.validateScreenshotRegions(imageCount); err != nil {
+			return llmkit.ContextPreview{}, err
+		}
 		pdf.BookPath = bookPath
-		pdf.contextReading = true
 		pdf.Message = message
 		message = pdfSelectionMessage(*pdf)
 		conv.SetSystemPrompt(pdfSystemPrompt(*pdf))

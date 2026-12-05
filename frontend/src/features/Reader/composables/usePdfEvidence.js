@@ -25,10 +25,6 @@ export function percentRectToViewport(rect, viewport) {
   return rect.map((value, index) => value / 100 * (index % 2 === 0 ? viewport.width : viewport.height));
 }
 
-function intersects(a, b) {
-  return a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
-}
-
 function enclose(rects) {
   return rects.reduce(([x1, y1, x2, y2], rect) => [
     Math.min(x1, rect[0]), Math.min(y1, rect[1]), Math.max(x2, rect[2]), Math.max(y2, rect[3]),
@@ -211,7 +207,6 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
 
   async function executeTool(request, path, signal) {
     const result = await executeToolRaw(request, path, signal);
-    if (!request.contextReading) return result;
     const doc = activeDocument(request.documentId, path);
     result.sources = await Promise.all((result.sources ?? []).map(async source => {
       if (source.coordinateSpace === 'percent') return source;
@@ -239,32 +234,14 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
         const word = typeof args.query === 'string' && args.query.trim().toLowerCase();
         if (!word || word.length > 200) throw new Error('请输入要查找的词或短语');
         const sources = [];
-        if (request.contextReading) {
-          for (let page = 1; page <= doc.numPages && sources.length < 6; page++) {
-            ensureActive();
-            const structure = await pageStructure(doc, page);
-            const { reading, toDisplay } = await pageReading(doc, page);
-            sources.push(...searchStructure(structure, word, 6 - sources.length).map(match => ({
-              page, rects: match.rects, text: match.text, sourceType: 'search',
-              part: selectionPart(reading, match.rects.map(toDisplay)), layout: reading.layout,
-            })));
-          }
-          ensureActive();
-          return { sources };
-        }
         for (let page = 1; page <= doc.numPages && sources.length < 6; page++) {
           ensureActive();
-          const items = await pageText(doc, page);
-          const text = items.map(item => item.text).join('');
-          const index = text.toLowerCase().indexOf(word);
-          if (index < 0) continue;
-          let offset = 0;
-          const rects = items.filter(item => {
-            const start = offset;
-            offset += item.text.length;
-            return start < index + word.length && offset > index;
-          }).map(item => item.rect);
-          sources.push({ page, rects, text: text.slice(Math.max(0, index - 100), index + word.length + 160) });
+          const structure = await pageStructure(doc, page);
+          const { reading, toDisplay } = await pageReading(doc, page);
+          sources.push(...searchStructure(structure, word, 6 - sources.length).map(match => ({
+            page, rects: match.rects, text: match.text, sourceType: 'search',
+            part: selectionPart(reading, match.rects.map(toDisplay)), layout: reading.layout,
+          })));
         }
         ensureActive();
         return { sources };
@@ -276,56 +253,35 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
         ensureActive();
         return { sources: [{ ...source, rects: source.rects.map(toPDF) }] };
       }
-      case 'read_pdf_pages': {
-        const { start, end } = args;
-        if (!validPage(start) || !validPage(end) || end < start || end - start > 2) {
-          throw new Error('请输入有效页码，每次最多读取三页');
-        }
-        const sources = [];
-        for (let page = start; page <= end; page++) {
-          ensureActive();
-          const items = await pageText(doc, page);
-          const text = items.map(item => item.text).join('');
-          sources.push({ page, text: text.length > 1600 ? text.slice(0, 1600) + ' [truncated]' : text });
-        }
-        return { sources };
-      }
-      case 'read_pdf_region':
       case 'render_pdf_region': {
         if (!validPage(args.page)) throw new Error('页码超出范围');
+        if ([args.part, args.rect, args.rectPercent].filter(value => value !== undefined).length > 1) {
+          throw new Error('半页、PDF 坐标和百分比区域不能同时使用');
+        }
         const proxy = await doc.getPage(args.page);
-        const [left, bottom, right, top] = proxy.view;
-        const screenshot = request.name === 'render_pdf_region';
         const natural = proxy.getViewport({ scale: 1 });
         let source;
         let area;
-        if (screenshot && args.rectPercent !== undefined) {
-          if (args.part !== undefined || args.rect !== undefined) {
-            throw new Error('百分比区域不能与半页或 PDF 坐标同时使用');
-          }
+        if (args.rectPercent !== undefined) {
           area = percentRectToViewport(args.rectPercent, natural);
           if (area[2] <= area[0] || area[3] <= area[1]) throw new Error('截图区域必须大于零');
           source = { page: args.page, rects: [args.rectPercent], coordinateSpace: 'percent' };
-        } else {
-          const readingInfo = screenshot && request.contextReading ? await pageReading(doc, args.page) : null;
-          const part = args.part ?? 'full';
-          const input = readingInfo
-            ? readingInfo.toPDF(partBounds(readingInfo.reading, part))
-            : args.rect ?? (screenshot ? proxy.view : null);
-          if (!Array.isArray(input) || input.length !== 4 || !input.every(Number.isFinite)) {
+        } else if (args.rect !== undefined) {
+          if (!Array.isArray(args.rect) || args.rect.length !== 4 || !args.rect.every(Number.isFinite)) {
             throw new Error('请输入有效的 PDF 区域');
           }
-          const [x1, y1, x2, y2] = normalRect(input);
+          const [left, bottom, right, top] = proxy.view;
+          const [x1, y1, x2, y2] = normalRect(args.rect);
           const rect = [Math.max(x1, left), Math.max(y1, bottom), Math.min(x2, right), Math.min(y2, top)];
           if (rect[2] <= rect[0] || rect[3] <= rect[1]) throw new Error('区域超出页面范围');
-          ensureActive();
-          if (!screenshot) {
-            const items = await pageText(doc, args.page);
-            const text = items.filter(item => intersects(item.rect, rect)).map(item => item.text).join('');
-            return { sources: [{ page: args.page, rects: [rect], text }] };
-          }
           area = normalRect(natural.convertToViewportRectangle(rect));
-          source = { page: args.page, rects: [rect], ...(readingInfo ? { part, layout: readingInfo.reading.layout } : {}) };
+          source = { page: args.page, rects: [rect] };
+        } else {
+          const { reading, toPDF } = await pageReading(doc, args.page);
+          const part = args.part ?? 'full';
+          const rect = toPDF(partBounds(reading, part));
+          area = normalRect(natural.convertToViewportRectangle(rect));
+          source = { page: args.page, rects: [rect], part, layout: reading.layout };
         }
         ensureActive();
         const scale = Math.min(3, 1100 / Math.max(area[2] - area[0], area[3] - area[1]));
@@ -336,7 +292,7 @@ export function usePdfEvidence({ pdfDoc, bookPath, pageCanvasRefs, GoToPage, get
         const task = proxy.render({
           canvasContext: canvas.getContext('2d'), viewport,
           // Tool rendering must also finish while the desktop window is inactive.
-          ...(request.contextReading ? { intent: 'print' } : {}),
+          intent: 'print',
           transform: [1, 0, 0, 1, -area[0] * scale, -area[1] * scale],
         });
         const cancel = () => task.cancel();

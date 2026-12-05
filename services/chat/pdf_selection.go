@@ -26,10 +26,10 @@ func (request PDFQuestion) validateSelections() error {
 	return nil
 }
 
-func (request PDFQuestion) validateScreenshotRegions() error {
+func (request PDFQuestion) validateScreenshotRegions(imageCount int) error {
 	previousIndex := 0
 	for _, region := range request.ImageRegions {
-		if region.ImageIndex <= previousIndex || region.ImageIndex > len(request.Images) ||
+		if region.ImageIndex <= previousIndex || region.ImageIndex > imageCount ||
 			region.Page < 1 || (request.PageCount > 0 && region.Page > request.PageCount) {
 			return fmt.Errorf("invalid PDF screenshot image index or page")
 		}

@@ -42,19 +42,7 @@
         >
           返回
         </button>
-        <!-- 在会话列表页时显示"刷新"按钮 -->
-        <button
-          style="display: none;"
-          v-else
-          class="chat-header-btn"
-          type="button"
-          @click="refreshSessions"
-          :disabled="loadingSessions"
-        >
-          刷新
-        </button>
-        <!-- 仅在会话列表页时显示"新会话"按钮 -->
-        <button v-if="!activeSessionId" class="chat-header-btn primary" type="button" @click="createSessionAndEnter" @mousedown="clearErrorBeforeAction">
+        <button v-else class="chat-header-btn primary" type="button" @click="createSessionAndEnter" @mousedown="clearErrorBeforeAction">
           新会话
         </button>
       </div>
@@ -425,10 +413,11 @@ const lastModelUsage = computed(() => {
   ))?.modelUsage || [];
 });
 
+const previewAttachments = computed(() => [...attachments.value]);
 const contextPreview = useContextPreview(() => ({
   scopeType: props.scopeType, bookPath: scopeBookPath.value,
   sessionId: activeSessionId.value, text: draft.value,
-  imageCount: attachments.value.length, anchors: pdfDraftAnchors.value,
+  imageCount: previewAttachments.value.length, attachments: previewAttachments.value, anchors: pdfDraftAnchors.value,
   reader: props.readerRef, documentId: props.readerRef?.getPdfDocumentId?.(),
   tools: props.scopeType === 'book' && !!props.readerRef && pdfToolsEnabled.value,
   vision: pdfVisionEnabled.value, sending: sending.value,
@@ -658,27 +647,6 @@ defineExpose({
   background: #fff;
 }
 
-
-.chat-kicker {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 22px;
-  padding: 0 9px;
-  border-radius: 999px;
-  background: rgba(0, 122, 204, 0.1);
-  color: var(--accent-color);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-
-.chat-title {
-  margin: 8px 0 0;
-  font-size: 18px;
-  line-height: 1.2;
-}
-
 .chat-subtitle {
   margin: 6px 0 0;
   font-size: 12px;
@@ -695,8 +663,7 @@ defineExpose({
   flex-shrink: 0;
 }
 
-.chat-header-btn,
-.chat-close {
+.chat-header-btn {
   border: 1px solid rgba(0, 0, 0, 0.08);
   background: rgba(255, 255, 255, 0.9);
   color: var(--text-primary);
@@ -711,13 +678,6 @@ defineExpose({
   background: var(--accent-color);
   color: #fff;
   border-color: transparent;
-}
-
-.chat-close {
-  width: 30px;
-  padding: 0;
-  font-size: 20px;
-  line-height: 1;
 }
 
 .chat-body {

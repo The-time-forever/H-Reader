@@ -178,3 +178,24 @@ test('adding and removing selections updates the complete context estimate', asy
     assert.equal(preview.value.inputTokens, 150);
   } finally { scope.stop(); }
 });
+
+test('preview includes screenshot coordinates without PDF tool permissions', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const scope = effectScope();
+  const requests = [];
+  const rectPercent = [10, 20, 40, 60];
+  scope.run(() => useContextPreview(() => ({
+    sessionId: 'session', scopeType: 'book', bookPath: '/test.pdf', text: '', imageCount: 2,
+    documentId: 'document', tools: false, vision: false, reader: { totalPages: 2 },
+    attachments: [{}, { screenshotRegion: { documentId: 'document', page: 2, rectPercent } }],
+  }), async (...args) => { requests.push(args); return { inputTokens: 123 }; }));
+  try {
+    t.mock.timers.tick(200);
+    await flush();
+    assert.equal(requests[0][4], 2);
+    assert.equal(requests[0][5].tools, false);
+    assert.deepEqual(requests[0][5].imageRegions, [{ imageIndex: 2, page: 2, rectPercent }]);
+  } finally {
+    scope.stop();
+  }
+});

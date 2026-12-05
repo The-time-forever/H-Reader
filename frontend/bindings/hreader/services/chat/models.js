@@ -1336,27 +1336,6 @@ export class SessionContext {
              */
             this["historyTokens"] = null;
         }
-        if (!("pdfBaseTokens" in $$source)) {
-            /**
-             * @member
-             * @type {number}
-             */
-            this["pdfBaseTokens"] = 0;
-        }
-        if (!("pdfTokens" in $$source)) {
-            /**
-             * @member
-             * @type {number}
-             */
-            this["pdfTokens"] = 0;
-        }
-        if (!("pdfVisionTokens" in $$source)) {
-            /**
-             * @member
-             * @type {number}
-             */
-            this["pdfVisionTokens"] = 0;
-        }
         if (!("budgets" in $$source)) {
             /**
              * @member
@@ -1374,10 +1353,10 @@ export class SessionContext {
      * @returns {SessionContext}
      */
     static createFrom($$source = {}) {
-        const $$createField8_0 = $$createType25;
+        const $$createField5_0 = $$createType25;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("budgets" in $$parsedSource) {
-            $$parsedSource["budgets"] = $$createField8_0($$parsedSource["budgets"]);
+            $$parsedSource["budgets"] = $$createField5_0($$parsedSource["budgets"]);
         }
         return new SessionContext(/** @type {Partial<SessionContext>} */($$parsedSource));
     }
