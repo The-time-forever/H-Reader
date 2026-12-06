@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="390" viewBox="0 0 880 390" role="img" aria-labelledby="title description">
+  <title id="title">PDF 划词菜单</title>
+  <desc id="description">主菜单从左到右依次是高亮、笔记、原地问、右侧聊天。右侧聊天下有插入聊天、提问和解释三个操作。</desc>
+  <defs>
+    <!-- Icons from SelectionActionIcon.vue, in toolbar order. -->
+    <g id="highlight">
+      <path d="m4 16 3 3 3-1 10-10-5-5L5 13zM12 6l5 5"/>
+      <path d="M3 22h18" stroke="#b98712" stroke-width="2.5"/>
+    </g>
+    <path id="note" d="M5 3h14a1 1 0 0 1 1 1v11l-6 6H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 21v-5a1 1 0 0 1 1-1h5M8 8h8M8 12h5"/>
+    <g id="ask">
+      <path d="M21 11a7 7 0 0 1-7 7H9l-5 3v-5a7 7 0 0 1 5-12h5a7 7 0 0 1 7 7Z"/>
+      <path d="M10 9a2 2 0 0 1 4 0c0 1.5-2 1.5-2 3m0 2.5h.01"/>
+    </g>
+    <g id="sidebar">
+      <rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/>
+      <path d="M13 5v14M16 9h3M16 12h3M16 15h2M6 12h3m-1.5-1.5L9 12l-1.5 1.5"/>
+    </g>
+  </defs>
+  <rect x="1" y="1" width="878" height="388" rx="22" fill="#f4f7fb" stroke="#dce5ee"/>
+  <rect x="228" y="29" width="424" height="61" rx="10" fill="#fff" stroke="#e0e7ef"/>
+  <rect x="277" y="44" width="326" height="27" rx="4" fill="#cde7ff"/>
+  <text x="440" y="64" fill="#23374d" font-family="Georgia, serif" font-size="18" text-anchor="middle">A model is a simplified view of a system.</text>
+
+  <path d="M440 90v13M380 157v14l-240 30v10m280-54v14l-80 30v10m120-54v14l80 30v10m-40-54v14l240 30v10"
+    fill="none" stroke="#9cb1c8" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="351" y="108" width="178" height="52" rx="13" fill="#c5d4e3" opacity=".35"/>
+  <rect x="351" y="103" width="178" height="54" rx="13" fill="#fff" stroke="#d1dde9"/>
+  <rect x="483" y="112" width="34" height="36" rx="8" fill="#e7f1fa"/>
+  <g fill="none" stroke="#304559" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+    <use href="#highlight" x="368" y="118"/>
+    <use href="#note" x="408" y="118"/>
+    <use href="#ask" x="448" y="118"/>
+    <use href="#sidebar" x="488" y="118" stroke="#12638f"/>
+  </g>
+
+  <g font-family="PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" text-anchor="middle">
+    <g fill="#20354a" font-size="20" font-weight="600">
+      <text x="140" y="234">高亮</text>
+      <text x="340" y="234">笔记</text>
+      <text x="540" y="234">原地问</text>
+      <text x="740" y="234" fill="#12638f">右侧聊天</text>
+    </g>
+    <g fill="#48617a" font-size="16">
+      <text x="140" y="260">给选中文字加高亮</text>
+      <text x="340" y="260">在选区旁添加页内笔记</text>
+      <text x="540" y="260">在选区旁打开问答气泡</text>
+      <text x="740" y="260">展开三个聊天操作</text>
+    </g>
+    <path d="M740 274v8q0 9-9 9H440v10" fill="none" stroke="#9cb1c8" stroke-width="1.4"/>
+    <rect x="140" y="301" width="600" height="65" rx="12" fill="#fff" stroke="#d1dde9"/>
+    <path d="M340 314v39m200-39v39" fill="none" stroke="#e0e7ef"/>
+    <g fill="#20354a" font-size="17" font-weight="600">
+      <text x="240" y="327">插入聊天</text>
+      <text x="440" y="327">提问</text>
+      <text x="640" y="327">解释</text>
+    </g>
+    <g fill="#48617a" font-size="15">
+      <text x="240" y="351">把选区加入草稿</text>
+      <text x="440" y="351">输入问题后发送</text>
+      <text x="640" y="351">直接请 AI 解释选文</text>
+    </g>
+  </g>
+</svg>
