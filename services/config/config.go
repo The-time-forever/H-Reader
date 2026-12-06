@@ -13,8 +13,14 @@ import (
 
 // Config holds the settings stored in the user's config.json.
 type Config struct {
-	DefaultFolder string       `json:"default_folder"`
-	API           *APISettings `json:"api,omitempty"`
+	LibrarySettings
+	API *APISettings `json:"api,omitempty"`
+}
+
+type LibrarySettings struct {
+	Folder    string `json:"default_folder"`
+	ZoteroDir string `json:"zotero_dir,omitempty"`
+	Source    string `json:"library_source,omitempty"`
 }
 
 var (
@@ -181,19 +187,23 @@ func (c *Config) save(path string) error {
 }
 
 func (c *Config) ReadDefaultFolder() string {
-	dataMutex.Lock()
-	defer dataMutex.Unlock()
-	return c.DefaultFolder
+	return c.ReadLibrarySettings().Folder
 }
 
-func (c *Config) SetDefaultFolder(path string) error {
+func (c *Config) ReadLibrarySettings() LibrarySettings {
+	dataMutex.Lock()
+	defer dataMutex.Unlock()
+	return c.LibrarySettings
+}
+
+func (c *Config) UpdateLibrarySettings(update func(*LibrarySettings)) error {
 	dataMutex.Lock()
 	defer dataMutex.Unlock()
 	next := *c
-	next.DefaultFolder = path
+	update(&next.LibrarySettings)
 	if err := next.saveToFileLocked(); err != nil {
 		return err
 	}
-	c.DefaultFolder = path
+	c.LibrarySettings = next.LibrarySettings
 	return nil
 }

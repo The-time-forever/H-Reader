@@ -127,7 +127,6 @@
       <main class="main-content content-pane">
         <Bookshelf 
           v-show="view === 'library'" 
-          ref="bookshelfRef"
           :has-api-key="hasAnyApiKey"
           @select="openBook" 
           @settings-opened="toggleSettings"
@@ -232,7 +231,6 @@ const chatPanelWidth = ref(0);
 const hasCustomChatWidth = ref(false);
 
 // Bookshelf 组件引用
-const bookshelfRef = ref(null);
 
 const currentPage = ref(1); // 在连续模式下，这个值主要用于显示“当前可视区域大致页码”，实际滚动由浏览器原生处理
 const totalPages = ref(0);
@@ -261,7 +259,7 @@ const {
   saveApiProfile,
   saveApiSelections,
   saveSidebarModel,
-} = useAppSettings({ bookshelfRef, chatService: ChatService });
+} = useAppSettings({ chatService: ChatService });
 
 /**
  * 聊天面板管理

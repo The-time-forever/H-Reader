@@ -20,6 +20,7 @@ export {
     HighlightRect,
     Note,
     ZoteroCollection,
+    ZoteroConnection,
     ZoteroLibrary,
     ZoteroPDF
 } from "./models.js";

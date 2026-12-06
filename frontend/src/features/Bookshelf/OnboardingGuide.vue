@@ -14,27 +14,12 @@
         <div class="step-card" :class="{ completed: hasDefaultFolder, active: !hasDefaultFolder }">
           <div class="step-number">1</div>
           <div class="step-content">
-            <h3>选择书籍文件夹</h3>
-            <p v-if="!hasDefaultFolder" class="step-desc">
-              选择包含 PDF 文件的文件夹作为默认书库
-            </p>
-            <p v-else class="step-desc success">
-              ✓ 已选择文件夹：{{ folderPath }}
-            </p>
-            <button 
-              v-if="!hasDefaultFolder"
-              class="step-btn primary" 
-              @click="chooseFolder"
-            >
-              选择文件夹
+            <h3>选择书库</h3>
+            <p v-if="hasDefaultFolder" class="step-desc success">{{ defaultFolder }}</p>
+            <button type="button" class="step-btn secondary" :disabled="sourceBusy" @click="$emit('choose-folder')">
+              {{ hasDefaultFolder ? '更改文件夹' : '选择文件夹' }}
             </button>
-            <button 
-              v-else
-              class="step-btn secondary" 
-              @click="chooseFolder"
-            >
-              更改文件夹
-            </button>
+            <slot />
           </div>
         </div>
 
@@ -59,7 +44,7 @@
           <div class="step-content">
             <h3>开始阅读</h3>
             <p v-if="!isReady" class="step-desc">
-              选择书籍文件夹后即可进入书架
+              选择文件夹或连接 Zotero 后即可进入书架
             </p>
             <p v-else class="step-desc success">
               ✓ 一切就绪，享受阅读吧！
@@ -86,81 +71,19 @@
 </template>
 
 <script setup>
-/**
- * OnboardingGuide - 首次启动使用指南组件
- * 
- * 功能说明：
- * - 提供可选的 AI 模型设置入口
- * - 引导用户选择默认文件夹
- * - 检测配置状态并显示相应提示
- */
-
 import { computed } from 'vue';
-import { BookService } from '../../../bindings/hreader/services/book';
 
 const props = defineProps({
-  /** API Key 是否已设置 */
-  hasApiKey: {
-    type: Boolean,
-    required: true
-  },
-  /** 默认文件夹路径 */
-  defaultFolder: {
-    type: String,
-    default: ''
-  }
+  hasApiKey: { type: Boolean, required: true },
+  defaultFolder: { type: String, default: '' },
+  sourceBusy: Boolean,
 });
+const emit = defineEmits(['settings-opened', 'choose-folder', 'ready']);
 
-const emit = defineEmits(['settings-opened', 'folder-chosen', 'ready']);
-
-/** 是否有默认文件夹 */
-const hasDefaultFolder = computed(() => {
-  return props.defaultFolder && props.defaultFolder.length > 0;
-});
-
-/** 文件夹显示路径（截断过长路径） */
-const folderPath = computed(() => {
-  if (!props.defaultFolder) return '';
-  const path = props.defaultFolder;
-  if (path.length > 50) {
-    return '...' + path.slice(-47);
-  }
-  return path;
-});
-
-/** 是否可以开始使用（只需选择文件夹即可） */
-const isReady = computed(() => {
-  return hasDefaultFolder.value;
-});
-
-/**
- * 打开设置面板
- */
-const openSettings = () => {
-  emit('settings-opened');
-};
-
-/**
- * 选择文件夹
- */
-const chooseFolder = async () => {
-  try {
-    const selectedDir = await BookService.ChooseDir();
-    if (selectedDir) {
-      emit('folder-chosen', selectedDir);
-    }
-  } catch (err) {
-    console.error('选择文件夹失败:', err);
-    alert('选择文件夹失败: ' + err.message);
-  }
-};
-
-/**
- * 开始使用（关闭引导界面）
- */
-const startUsing = () => {
-  emit('ready');
-};
+const hasDefaultFolder = computed(() => Boolean(props.defaultFolder));
+const isReady = hasDefaultFolder;
+const openSettings = () => emit('settings-opened');
+const startUsing = () => emit('ready');
 </script>
 
 <style scoped>

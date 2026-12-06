@@ -40,7 +40,7 @@ hreader/
 | 模块 | 主要入口和职责 |
 | --- | --- |
 | `services/book/` | `bookservice.go` 管理书籍目录与 PDF 文件访问，`zotero.go` 检测 Zotero 数据目录并只读查询 SQLite，`zotero_local_api.go` 在数据库锁定时通过 Zotero 本地 API 读取文库。`reading_progress.go` 保存阅读位置，`annotation_service.go` 保存关联侧栏消息的大头针，`note_service.go` 管理页内笔记。截图相关文件提供 Go 端剪贴板接口。 |
-| `services/chat/` | `service.go` 提供 Wails 聊天接口。侧栏会话由 `session_manager.go`、`global_session.go`、`message_handler.go` 和 `store.go` 协作处理。`inline_conversation.go` 管理页内对话。`pdf_tools.go` 定义 PDF 工具并转发前端执行请求，`pdf_context.go` 生成引用和限制返回文本量，`session_context.go` 管理每会话输入上限、草稿估算和缓存用量。`config_manager.go` 负责聊天服务的模型配置。 |
+| `services/chat/` | `service.go` 提供 Wails 聊天接口。侧栏会话由 `session_manager.go`、`message_handler.go` 和 `store.go` 协作处理。`inline_conversation.go` 管理页内对话。`pdf_tools.go` 定义 PDF 工具并转发前端执行请求，`pdf_context.go` 生成引用和限制返回文本量，`session_context.go` 管理每会话输入上限、草稿估算和缓存用量。`config_manager.go` 负责聊天服务的模型配置。 |
 | `services/config/` | `config.go` 负责应用配置的读取与写入，`api_profiles.go` 定义 API 供应商、模型、侧栏与页内模型选择及旧配置迁移。 |
 | `services/dictionary/` | `dictionary.go` 读取嵌入的 `ecdict.csv`，为 PDF 选文提供离线英文查词。 |
 | `llmkit/` | `client.go` 封装 OpenAI 兼容客户端，`conversation.go` 和 `traced_conversation.go` 管理对话。`context_window.go` 管理最近轮次窗口，`context_budget.go` 管理预算和摘要，`stream_timeout.go` 管理流式超时。工具和历史的具体分工见下文。 |
@@ -104,7 +104,7 @@ hreader/
 ## 书架数据流
 
 - **文件夹模式**递归扫描所选目录中的 PDF。前端根据相对路径构建目录树，并按文件名筛选。
-- **Zotero 模式**在所选目录含有 `zotero.sqlite` 时自动启用，也可手动切回文件夹模式。Go 服务读取个人文库的集合、父子关系和附件归属，并定位 `storage/` 中已下载的 PDF。数据库锁定时，服务改用 Zotero 的本机 API。API 未启用或无法连接时，书架显示设置引导，并允许重试或切回文件夹模式。
+- **Zotero 模式**优先恢复已连接的有效文库。发现新文库时，根据 Zotero 的 `profiles.ini` 找到默认配置，在 `prefs.js` 中读取已启用的自定义数据目录，再检查用户主目录下的 `Zotero`。首次连接需要确认，普通文件夹与 Zotero 路径分别保存。Go 服务读取个人文库的集合、父子关系和附件归属，并定位 `storage/` 中已下载的 PDF。数据库锁定时改用 Zotero 的本机 API。API 未启用或无法连接时，书架提供设置引导和重试入口。
 - 两种模式都将本地 PDF 路径交给现有阅读器。网格按需读取 PDF 首页，并在内存中缓存缩略图。
 
 ## 本地数据
@@ -112,25 +112,29 @@ hreader/
 | 默认位置 | 用途 |
 | --- | --- |
 | `~/.hreader/` | 阅读进度 `reading_progress.json`、按书籍存储的 `annotations_<book_hash>.json` 和 `notes_<book_hash>.json`。 |
-| `<用户配置目录>/hreader/config.json` | 应用设置、书架路径、API 供应商凭据及模型选择。 |
+| Windows 和 macOS 的 `<用户配置目录>/hreader/config.json`，Linux 的 `<工作目录>/config.json` | 应用设置、书架路径、API 供应商凭据及模型选择。 |
 | `<用户配置目录>/hreader/chat_store/scopes/` | `library/` 存放书架侧栏会话，`books/<book_hash>/` 存放单本书的侧栏会话和 `inline_sessions/` 页内对话。 |
 
 用户配置目录由 Go 的 `os.UserConfigDir()` 决定。PDF 保留在原位置。Zotero 的数据库和附件由 Zotero 管理，H-Reader 以只读方式访问。
 
 ## 回归测试与构建
 
-在仓库根目录运行前端回归测试和 Go 测试。
+使用 [README 的开发环境](README.md#从源码构建)，在仓库根目录运行。首次运行先安装依赖。
 
 ```sh
-node --test $(rg --files frontend/src -g '*.test.js')
-go test ./...
+npm --prefix frontend ci
+node --test "frontend/src/**/*.test.js"
+go test ./services/... ./llmkit/...
 ```
+
+部分前端测试读取源码并按 LF 匹配 `import` 行。若在 Windows 的 CRLF 工作区遇到 `Cannot use import statement outside a module`，请在保留 LF 的工作副本中测试待验证的改动。
 
 前端测试覆盖分栏、整页与半页读取、搜索、引用定位、上下文估算和状态显示。Go 测试通过本地模拟接口检查工具循环、历史保存、摘要、调用上限与缓存统计。
 
-```sh
-wails3 generate bindings -clean=true
-npm --prefix frontend run build
-```
+修改前端调用的 Go 方法或传输类型后，运行 `wails3 task common:generate:bindings`。运行 `go test ./...` 前，先用 `npm --prefix frontend run build` 生成根包需要嵌入的 `frontend/dist/`。
 
-需要启动 macOS 应用验证时，按 `AGENTS.md` 使用独立的 `HReaderQA.app` 和测试数据目录。发布打包流程见 [PACKAGING.md](PACKAGING.md)。
+## 桌面验证
+
+纯前端交互优先在 Codex 内置浏览器的本地预览中由人验收。依赖 Wails 或系统集成的行为在目标平台的桌面应用中由人操作。例如截图写入剪贴板时，macOS 使用 AppKit，Windows 和 Linux 使用 WebView 的剪贴板接口。
+
+验证发布产物时，按 [Windows 打包](PACKAGING.md#windows)、[macOS 打包](PACKAGING.md#macos) 或 [Linux 打包](PACKAGING.md#linux) 选择目标平台的流程。macOS 需要验证 Finder 启动、剪贴板或重启恢复时，使用 [独立测试应用](docs/macos-qa.md) 和隔离的数据目录。

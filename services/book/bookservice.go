@@ -19,35 +19,29 @@ type BookInfo struct {
 }
 
 // BookService 书籍服务
-type BookService struct {
-	scanDir string
-}
+type BookService struct{}
 
 func (a *BookService) GetScanDir() string {
-	if a.scanDir != "" {
-		return a.scanDir
-	}
 	return config.GetConfig().ReadDefaultFolder()
 }
 
 func (a *BookService) ChooseDir() (string, error) {
-	path, err := application.Get().Dialog.OpenFile().
-		SetTitle("Select Folder").
+	path, err := chooseLibraryDir("选择书籍文件夹")
+	if err != nil || path == "" {
+		return "", err
+	}
+	if err := a.selectFolderLibrary(path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func chooseLibraryDir(title string) (string, error) {
+	return application.Get().Dialog.OpenFile().
+		SetTitle(title).
 		CanChooseDirectories(true).
 		CanChooseFiles(false).
 		PromptForSingleSelection()
-	if err != nil {
-		return "", err
-	}
-	a.scanDir = path
-
-	// 将选择的文件夹保存到 Config
-	if err := config.GetConfig().SetDefaultFolder(path); err != nil {
-		// 保存失败不影响选择结果，只记录错误
-		println("保存默认文件夹失败:", err.Error())
-	}
-
-	return path, nil
 }
 
 // ScanBooks: 扫描文件夹

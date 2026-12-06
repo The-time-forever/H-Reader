@@ -374,6 +374,48 @@ export class ZoteroCollection {
     }
 }
 
+export class ZoteroConnection {
+    /**
+     * Creates a new ZoteroConnection instance.
+     * @param {Partial<ZoteroConnection>} [$$source = {}] - The source object to create the ZoteroConnection.
+     */
+    constructor($$source = {}) {
+        if (!("path" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["path"] = "";
+        }
+        if (!("active" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["active"] = false;
+        }
+        if (!("missingPath" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["missingPath"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ZoteroConnection instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {ZoteroConnection}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ZoteroConnection(/** @type {Partial<ZoteroConnection>} */($$parsedSource));
+    }
+}
+
 export class ZoteroLibrary {
     /**
      * Creates a new ZoteroLibrary instance.

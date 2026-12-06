@@ -1,17 +1,21 @@
 <template>
   <div class="library-view">
+    <p v-if="sourceError" role="alert">{{ sourceError }}</p>
     <!-- 首次启动引导界面 -->
     <OnboardingGuide
       v-if="showOnboarding"
       :has-api-key="hasApiKey"
       :default-folder="scanDir"
+      :source-busy="sourceBusy"
       @settings-opened="openSettings"
-      @folder-chosen="handleFolderChosen"
+      @choose-folder="chooseDir"
       @ready="hideOnboarding"
-    />
+    >
+      <ZoteroConnect v-bind="zoteroConnection" @connect="handleConnectZotero" @choose="chooseZoteroDir" />
+    </OnboardingGuide>
 
     <!-- 正常书架界面 -->
-    <template v-else>
+    <template v-else-if="initialized">
       <!-- API Key 未设置提示 -->
       <div v-if="!hasApiKey" class="api-key-warning">
         <span class="warning-icon">⚠️</span>
@@ -23,23 +27,19 @@
       </div>
 
       <div class="folder-bar">
-        <div class="folder-path" :title="scanDir || '未选择文件夹'">
-          {{ scanDir || '未选择文件夹' }}
+        <div class="folder-path" :title="sourcePath">
+          {{ zoteroMode ? 'Zotero · ' : '' }}{{ sourcePath }}
         </div>
-        <div v-if="hasZotero" class="library-tools" role="group" aria-label="书架模式">
-          <button type="button" :aria-pressed="!zoteroMode" @click="setZoteroMode(false)">文件夹</button>
-          <button type="button" :aria-pressed="zoteroMode" @click="setZoteroMode(true)">Zotero</button>
-          <button v-if="zoteroMode" type="button" :disabled="zoteroLoading" @click="refreshZotero">刷新</button>
+        <div v-if="zoteroMode" class="library-tools" role="group" aria-label="Zotero 书架">
+          <button type="button" :disabled="sourceBusy" @click="useFolderLibrary">返回文件夹</button>
+          <button type="button" :disabled="zoteroLoading || sourceBusy" @click="refreshZotero">刷新</button>
         </div>
-        <button class="folder-btn" @click="chooseDir">选择文件夹</button>
+        <button v-else class="folder-btn" type="button" :disabled="sourceBusy" @click="chooseDir">选择文件夹</button>
       </div>
 
-      <div v-if="hasZotero && !zoteroMode" class="zotero-notice" aria-live="polite">
-        <p><strong>已检测到 Zotero 文库</strong>，可以按 Zotero 的集合浏览本地 PDF。</p>
-        <button type="button" class="folder-btn" @click="setZoteroMode(true)">切换到 Zotero 模式</button>
-      </div>
+      <ZoteroConnect v-bind="zoteroConnection" @connect="handleConnectZotero" @choose="chooseZoteroDir" />
 
-      <div v-if="loading" class="loading-state">正在扫描书籍…</div>
+      <div v-if="!zoteroMode && loading" class="loading-state">正在扫描书籍…</div>
 
       <div v-else-if="zoteroMode && zoteroLoading" class="loading-state">正在读取 Zotero 文库…</div>
       <section v-else-if="zoteroMode && zoteroLibrary?.localApiSetup" class="zotero-setup"
@@ -53,8 +53,8 @@
           <li>回到 H-Reader 点击「重新读取」。</li>
         </ol>
         <div class="zotero-setup-actions">
-          <button type="button" class="folder-btn" @click="refreshZotero">重新读取</button>
-          <button type="button" class="btn-link" @click="setZoteroMode(false)">返回文件夹模式</button>
+          <button type="button" class="folder-btn" :disabled="sourceBusy" @click="refreshZotero">重新读取</button>
+          <button type="button" class="btn-link" :disabled="sourceBusy" @click="useFolderLibrary">返回文件夹模式</button>
         </div>
       </section>
       <p v-else-if="zoteroMode && zoteroError" class="empty-msg" role="alert">{{ zoteroError }}</p>
@@ -94,6 +94,7 @@
         </section>
       </div>
     </template>
+    <div v-else class="loading-state">正在加载书架…</div>
   </div>
 </template>
 
@@ -111,13 +112,24 @@ import { computed, ref, shallowRef, watch } from 'vue';
 import { useLibrary } from './composables';
 import { BookService } from '../../../bindings/hreader/services/book';
 import { BookGrid } from './components';
+import ZoteroConnect from './components/ZoteroConnect.vue';
 import OnboardingGuide from './OnboardingGuide.vue';
 
 // 使用图书库管理 composable
 const {
-  books, loading, scanDir, chooseDir, loadLibrary, hasZotero, zoteroMode, zoteroLibrary,
-  zoteroLoading, zoteroError, setZoteroMode, refreshZotero,
+  initialized, books, loading, scanDir, chooseDir,
+  zoteroDir, zoteroCandidate, missingZoteroDir, zoteroLibrary, zoteroLoading, zoteroError,
+  sourceBusy, sourceError, chooseZoteroDir, connectZotero, useFolderLibrary, refreshZotero,
 } = useLibrary(BookService);
+
+const zoteroMode = computed(() => Boolean(zoteroDir.value));
+const sourcePath = computed(() => zoteroDir.value || scanDir.value || '未选择文件夹');
+const zoteroConnection = computed(() => ({
+  candidate: zoteroCandidate.value,
+  activePath: zoteroDir.value,
+  missingPath: missingZoteroDir.value,
+  busy: sourceBusy.value,
+}));
 
 const previewCache = shallowRef(new Map());
 watch([books, zoteroLibrary], () => {
@@ -134,7 +146,7 @@ const searchingEverywhere = computed(() => Boolean(searchTerm.value && searchAll
 
 const searchLabel = computed(() => zoteroMode.value ? '搜索 Zotero 标题或文件名' : '搜索 PDF 文件名');
 
-watch([scanDir, zoteroMode], () => {
+watch([scanDir, zoteroDir], () => {
   activeFolder.value = '';
   expandedFolders.value = new Set();
   query.value = '';
@@ -238,23 +250,10 @@ const props = defineProps({
 
 const emit = defineEmits(['select', 'settings-opened']);
 
-// 是否显示引导界面（首次启动且未完成配置时显示）
 const showOnboarding = ref(false);
-
-/**
- * 检查是否需要显示引导界面
- * 
- * 策略：
- * - 只有当文件夹也未设置时，才显示完整引导界面
- * - 如果只缺少 API Key，显示书架但给出提示（允许使用阅读功能）
- * 
- * @param {string} status - 'has-key' 表示有 API Key，空字符串表示没有
- */
-const checkOnboarding = (status) => {
-  // 只有当文件夹也未设置时，才显示引导界面
-  const needsOnboarding = !scanDir.value;
-  showOnboarding.value = needsOnboarding;
-};
+watch(initialized, ready => {
+  if (ready) showOnboarding.value = !scanDir.value && !zoteroDir.value;
+});
 
 /**
  * 隐藏引导界面
@@ -270,14 +269,8 @@ const openSettings = () => {
   emit('settings-opened');
 };
 
-/**
- * 处理文件夹选择完成
- */
-const handleFolderChosen = (folderPath) => {
-  // 更新 scanDir（确保 OnboardingGuide 能实时显示）
-  scanDir.value = folderPath;
-  // 刷新图书列表
-  loadLibrary(folderPath);
+const handleConnectZotero = async () => {
+  if (await connectZotero()) hideOnboarding();
 };
 
 /**
@@ -288,12 +281,6 @@ const selectBook = (book) => {
   emit('select', book);
 };
 
-// 暴露方法供外部调用
-defineExpose({
-  chooseDir,
-  checkOnboarding,  // 暴露检查引导状态的方法
-  loadLibrary       // 暴露加载图书的方法
-});
 </script>
 
 <style scoped>
@@ -414,7 +401,7 @@ defineExpose({
   transform: translateY(0);
 }
 
-.zotero-notice, .zotero-setup {
+.zotero-setup {
   border: 1px solid var(--accent-color);
   border-radius: 12px;
   padding: 14px 16px;
@@ -424,21 +411,20 @@ defineExpose({
   font-size: 14px;
   line-height: 1.6;
 }
-.zotero-notice, .zotero-setup-actions {
+.zotero-setup-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
 }
-.zotero-notice { justify-content: space-between; }
-.zotero-notice p, .zotero-setup p { margin: 0; }
+.zotero-setup p { margin: 0; }
 .zotero-setup { max-width: 640px; }
 .zotero-setup h2 { font-size: 16px; margin: 0 0 6px; }
 .zotero-setup ol { margin: 10px 0 14px; padding-inline-start: 24px; }
 
 .library-layout { display: grid; grid-template-columns: minmax(130px, 23%) minmax(0, 1fr); gap: 20px; }
 .folder-nav { border-inline-end: 1px solid #ddd; padding-inline-end: 12px; }
-.folder-row { display: flex; align-items: center; }
+.folder-row { display: flex; align-items: center; margin-block-start: 4px; }
 .folder-nav button, .library-tools button {
   border: 1px solid transparent;
   border-radius: 6px;
