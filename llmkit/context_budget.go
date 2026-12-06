@@ -112,19 +112,18 @@ func (t *TracedConversation) planContext(extra int) (contextPlan, error) {
 		start := end
 		// Leave headroom for several subsequent turns and for summary growth.
 		target := inputLimit * 3 / 4
-		for _, keep := range []int{t.protected, 1, 0} {
-			for end < len(t.turns)-keep && size > target {
-				size -= t.estimateHistory(end, end+1)
-				end++
-			}
-			if size <= inputLimit {
-				break
-			}
+		for end < len(t.turns)-t.protected && size > target {
+			size -= t.estimateHistory(end, end+1)
+			end++
+		}
+		// Compact protected turns only as needed to fit the input limit.
+		for end < len(t.turns) && size > inputLimit {
+			size -= t.estimateHistory(end, end+1)
+			end++
 		}
 		if end == start {
 			return plan, fmt.Errorf("conversation exceeds the context budget; shorten the message")
 		}
-
 	}
 	plan.end, plan.size = end, size
 	plan.WillCompact = end > t.covered

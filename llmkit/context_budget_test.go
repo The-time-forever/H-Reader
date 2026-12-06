@@ -157,6 +157,35 @@ func TestBudgetCompactionAndRollback(t *testing.T) {
 	}
 }
 
+func TestBudgetCompactionPreservesProtectedTurnsThatFit(t *testing.T) {
+	conv := (&Client{}).NewTracedConversation(nil)
+	const outputReserve = 400
+	conv.SetMaxTokens(outputReserve)
+	for i := 0; i < 6; i++ {
+		conv.commitTurn(conversationTurn{
+			User:      openai.ChatCompletionMessage{Role: "user", Content: strings.Repeat("q", 600)},
+			Assistant: openai.ChatCompletionMessage{Role: "assistant", Content: strings.Repeat("a", 600)},
+		})
+	}
+	conv.AddText("continue")
+	fixed := estimateMessage(conv.CurrentMsg.Build()) + 8 + conv.systemPromptSize(conv.trace)
+	for _, keep := range []int{3, 2} {
+		t.Run(fmt.Sprintf("keep %d turns", keep), func(t *testing.T) {
+			wantEnd := len(conv.turns) - keep
+			inputLimit := fixed + conv.estimateHistory(wantEnd, len(conv.turns))
+			conv.SetContextBudget(inputLimit+outputReserve, 4)
+
+			plan, err := conv.planContext(0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !plan.WillCompact || plan.end != wantEnd || plan.size != inputLimit {
+				t.Fatalf("expected to compact %d turns and use %d tokens, got %+v", wantEnd, inputLimit, plan)
+			}
+		})
+	}
+}
+
 func TestContextPreviewMatchesCompactionPlanWithoutChangingHistory(t *testing.T) {
 	conv := (&Client{}).NewTracedConversation(nil)
 	conv.SetContextBudget(4000, 4)
