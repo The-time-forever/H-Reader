@@ -6,7 +6,9 @@
 
 [下载安装](#下载安装) · [核心功能](#核心功能) · [快速开始](#快速开始) · [快捷键](#快捷键) · [从源码构建](#从源码构建)
 
-<img title="" src="docs/images/hero-overview.png" alt="H-Reader 主界面预览" width="572" data-align="center" />
+<p align="center">
+  <img src="docs/images/hero-overview.png" alt="H-Reader 主界面预览" width="572" />
+</p>
 
 ---
 
@@ -14,17 +16,25 @@
 
 ### 1. 划词即用，一栏完成高频操作
 
-在 PDF 中选中文字即可唤起浮动菜单，不仅划词还能划句哦。
+在 PDF 中选中文字即可唤起浮动菜单，不仅划词还能划句。
 
-| 划词菜单操作一览                                                                                | 离线词典（支持跨行断词）                                |
-| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| <img title="" src="docs/images/selection-menu-guide.png" alt="划词菜单操作一览" width="1026" /> | ![离线英汉查词实拍](docs/images/offline-dictionary.png) |
+<p align="center">
+  <img src="docs/images/selection-menu-guide.png" alt="划词菜单操作一览" width="600" />
+</p>
+
+选中英文单词时，菜单下方还会直接显示内置 ECDICT 词典的音标与中文释义（支持跨行断词）：
+
+<p align="center">
+  <img src="docs/images/offline-dictionary.png" alt="离线英汉查词实拍" width="460" />
+</p>
 
 ### 2. 引用与公式点哪跳哪，看完一键返回
 
 自动高亮论文中的参考文献编号与公式编号，点击即可直达对应参考文献或公式位置，核对完点「返回原位」无缝回到刚才读的那一行，不用手动翻页来回找。
 
-<img title="" src="docs/images/ref-formula-jump.gif" alt="引用编号跳转与返回原位演示" width="572" data-align="center" />
+<p align="center">
+  <img src="docs/images/ref-formula-jump.gif" alt="引用编号跳转与返回原位演示" width="572" />
+</p>
 
 ### 3. 两种 AI 伴读方式，不打断阅读节奏
 
@@ -35,27 +45,35 @@
 | **原地问**     | 遇到难懂的段落或公式，就地快速搞懂       | 选中文字直接弹出气泡提问，问答留在当前页面位置，随时点开追问    |
 | **右侧栏对话** | 跨段落对比、全文梳理、图表分析与持续深聊 | 支持同时引用多段选文、框选/粘贴截图，按会话预算管理长对话上下文 |
 
-<img title="" src="docs/images/inline-qa-dict.gif" alt="划词查词与原地问演示" width="580" data-align="center" />
+<p align="center">
+  <img src="docs/images/inline-qa-dict.gif" alt="划词查词与原地问演示" width="580" />
+</p>
 
 ### 4. AI 自己「翻书」，每条回答都有出处
 
 - **按需精读**：开启「允许 AI 查阅 PDF」后，AI 会**自主搜索**全文，按需读取整页。
 - **看懂图表与公式**：支持**整页截图**、**框选截图**或直接**粘贴图片**；开启截图权限后，AI 也能按需**自主截图**（需支持视觉输入的模型）。
 
-<img title="" src="docs/images/snip-chart.gif" alt="框选截图解析图表" width="572" data-align="center" />
+<p align="center">
+  <img src="docs/images/snip-chart.gif" alt="框选截图解析图表" width="572" />
+</p>
 
 ### 5. 把思考和笔记钉在论文原处
 
 - **页内笔记 & 原地问答**：划词或右键即可**记录笔记**或发起原地提问，批注直接锚定在段落旁。
 - **📌 大头针关联**：右侧栏消息自动在PDF页面上与大头针关联，双击即可跳转至该消息。（也可手动放置大头针）
 
-<img title="" src="docs/images/pin-and-notes.png" alt="页内笔记与大头针关联" width="558" data-align="center" />
+<p align="center">
+  <img src="docs/images/pin-and-notes.png" alt="页内笔记与大头针关联" width="558" />
+</p>
 
 ### 6. 文件夹 & Zotero 双模式书架
 
 支持本地文件夹（缩略图/列表视图、自动保存阅读进度）或者 Zotero 数据目录直连，按集合树浏览并检索本地 PDF。
 
-<img title="" src="docs/images/library-zotero.png" alt="Zotero 与文件夹双模式书架" width="572" data-align="center" />
+<p align="center">
+  <img src="docs/images/library-zotero.png" alt="Zotero 与文件夹双模式书架" width="572" />
+</p>
 
 ### 7. 上下文可控，数据留在本地
 
