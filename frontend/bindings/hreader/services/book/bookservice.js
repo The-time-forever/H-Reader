@@ -31,6 +31,13 @@ export function CopyScreenshotPNG(dataURL) {
 }
 
 /**
+ * @returns {$CancellablePromise<string>}
+ */
+export function FindZoteroLibrary() {
+    return $Call.ByID(3981945792);
+}
+
+/**
  * GetReadingProgress: 获取阅读进度（对外 API）
  * 
  * 工作流程：
