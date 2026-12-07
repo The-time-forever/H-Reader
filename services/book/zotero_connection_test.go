@@ -1,0 +1,141 @@
+package book
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"hreader/services/config"
+)
+
+func TestLibraryMigrationPreservesUnreadableConfig(t *testing.T) {
+	home := isolateLibrarySettings(t)
+	dir := home
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		base, err := os.UserConfigDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir = filepath.Join(base, "hreader")
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "config.json")
+	original := []byte(`{"default_folder":"papers",}`)
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	service := &BookService{}
+	if _, err := service.GetLibraryList(); err == nil {
+		t.Error("library startup should report the configuration load error")
+	}
+	if _, err := service.AddLibrary(folderSource, home); err == nil {
+		t.Error("adding a library should report the configuration load error")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, original) {
+		t.Fatalf("original configuration was not preserved: %v", err)
+	}
+}
+
+func TestSavedLibrariesPersistIndependently(t *testing.T) {
+	home := isolateLibrarySettings(t)
+	service := &BookService{}
+	if err := os.Mkdir(filepath.Join(home, "Papers"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(home, "Zotero Backup")
+	createZoteroCandidate(t, backup)
+	defaultRoot := filepath.Join(home, "Zotero")
+	storage := createZoteroCandidate(t, defaultRoot)
+
+	ordinary, err := service.AddLibrary(folderSource, backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	papers, err := service.AddLibrary("auto", filepath.Join(home, "Papers"))
+	if err != nil || papers.Kind != folderSource {
+		t.Fatalf("adding a PDF folder: %+v, %v", papers, err)
+	}
+	zotero, err := service.AddLibrary("auto", storage)
+	if err != nil || zotero.Path != defaultRoot || zotero.Kind != zoteroSource {
+		t.Fatalf("adding Zotero via storage: %+v, %v", zotero, err)
+	}
+	duplicate, err := service.AddLibrary(zoteroSource, defaultRoot)
+	if err != nil || duplicate.ID != zotero.ID {
+		t.Fatalf("duplicate record: %+v, %v", duplicate, err)
+	}
+	if path := service.FindZoteroLibrary(); path != defaultRoot {
+		t.Fatalf("saved ordinary folder affected Zotero discovery: %q", path)
+	}
+	if initial, err := service.GetLibraryList(); err != nil || initial.LastID != "" || !initial.NeedsOnboarding {
+		t.Fatalf("adding should not update last opened: %+v, %v", initial, err)
+	}
+	if err := service.RememberLibrary(zotero.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.RemoveLibrary(ordinary.ID); err != nil {
+		t.Fatal(err)
+	}
+	config.InvalidateConfigCache()
+	state, err := service.GetLibraryList()
+	if err != nil || len(state.Entries) != 2 || state.Entries[0].ID != papers.ID || state.LastID != zotero.ID {
+		t.Fatalf("unexpected state after restart: %+v, %v", state, err)
+	}
+	if _, err := os.Stat(filepath.Join(backup, "zotero.sqlite")); err != nil {
+		t.Fatalf("removed record affected its files: %v", err)
+	}
+	if err := service.RemoveLibrary(zotero.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.RememberLibrary(zotero.ID); err == nil {
+		t.Fatal("remembered a removed entry")
+	}
+	if state, err := service.GetLibraryList(); err != nil || state.LastID != "" || state.NeedsOnboarding {
+		t.Fatalf("removing last book should clear the record: %+v, %v", state, err)
+	}
+}
+
+func TestMigrateSavedLibrarySettings(t *testing.T) {
+	for _, source := range []string{folderSource, zoteroSource, ""} {
+		t.Run(source, func(t *testing.T) {
+			home := isolateLibrarySettings(t)
+			folder := filepath.Join(home, "Old Folder")
+			zotero := filepath.Join(home, "Old Zotero")
+			createZoteroCandidate(t, zotero)
+			if source == "" {
+				folder = zotero
+				zotero = ""
+			}
+			if err := config.GetConfig().UpdateLibrarySettings(func(settings *config.LibrarySettings) error {
+				settings.Folder, settings.ZoteroDir, settings.Source = folder, zotero, source
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			a := &BookService{}
+			state, err := a.GetLibraryList()
+			if err != nil {
+				t.Fatal(err)
+			}
+			index, kind, count := 0, folderSource, 2
+			switch source {
+			case zoteroSource:
+				index, kind = 1, zoteroSource
+			case "":
+				kind, count = zoteroSource, 1
+			}
+			if len(state.Entries) != count || state.Entries[index].ID != state.LastID || state.Entries[index].Kind != kind || state.NeedsOnboarding {
+				t.Fatalf("unexpected migrated state: %+v", state)
+			}
+			config.InvalidateConfigCache()
+			reopened, err := a.GetLibraryList()
+			if err != nil || reopened.LastID != state.LastID {
+				t.Fatalf("migration should persist once: %+v, %v", reopened, err)
+			}
+		})
+	}
+}

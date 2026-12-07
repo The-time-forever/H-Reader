@@ -1,134 +1,142 @@
-import { ref, onMounted } from 'vue';
+import { onMounted, ref } from 'vue';
 
-/**
- * useLibrary - 图书库管理 Composable
- * 
- * 负责管理 PDF 图书库，包括：
- * - 扫描目录中的 PDF 文件
- * - 选择扫描目录
- * - 加载和刷新图书列表
- */
 export function useLibrary(bookService) {
-    const books = ref([]);        // 图书列表
-    const loading = ref(false);   // 加载状态
-    const scanDir = ref("");      // 当前扫描目录
+  const initialized = ref(false);
+  const showOnboarding = ref(false);
+  const libraries = ref([]);
+  const activeLibrary = ref(null);
+  const onboardingZotero = ref('');
+  const books = ref([]);
+  const zoteroLibrary = ref(null);
+  const loading = ref(false);
+  const sourceBusy = ref(false);
+  const sourceError = ref('');
+  let lastID = '';
+  let request = 0;
 
-    const hasZotero = ref(false);
-    const zoteroMode = ref(false);
-    const zoteroLibrary = ref(null);
-    const zoteroError = ref('');
-    const zoteroLoading = ref(false);
-    let zoteroRequest = 0;
-    let scanRequest = 0;
+  async function changeSource(action) {
+    if (sourceBusy.value) return;
+    sourceBusy.value = true;
+    sourceError.value = '';
+    try {
+      return await action();
+    } catch (error) {
+      sourceError.value = error?.message || String(error);
+    } finally {
+      sourceBusy.value = false;
+    }
+  }
 
-    const refreshZotero = async () => {
-        const request = ++zoteroRequest;
-        zoteroLoading.value = true;
-        zoteroError.value = '';
+  function closeLibrary() {
+    if (sourceBusy.value) return;
+    ++request;
+    activeLibrary.value = null;
+    loading.value = false;
+    sourceError.value = '';
+  }
+
+  async function openLibrary(entry) {
+    if (sourceBusy.value) return;
+    const current = ++request;
+    sourceError.value = '';
+    if (activeLibrary.value?.id !== entry.id) {
+      books.value = [];
+      zoteroLibrary.value = null;
+    }
+    activeLibrary.value = entry;
+    onboardingZotero.value = '';
+    loading.value = true;
+    try {
+      if (entry.kind === 'zotero') {
+        const result = await bookService.ReadZoteroLibrary(entry.path);
+        if (current !== request) return;
+        zoteroLibrary.value = result;
+        if (result.localApiSetup) return;
+      } else {
+        const result = await bookService.ScanBooks(entry.path);
+        if (current !== request) return;
+        books.value = result || [];
+      }
+
+      if (lastID !== entry.id) {
+        sourceBusy.value = true;
         try {
-            const result = await bookService.ReadZoteroLibrary(scanDir.value);
-            if (request === zoteroRequest) zoteroLibrary.value = result;
-        } catch (error) {
-            if (request === zoteroRequest) {
-                zoteroLibrary.value = null;
-                zoteroError.value = error?.message || String(error);
-            }
+          await bookService.RememberLibrary(entry.id);
+          lastID = entry.id;
+          showOnboarding.value = false;
         } finally {
-            if (request === zoteroRequest) zoteroLoading.value = false;
+          sourceBusy.value = false;
         }
-    };
+      }
+    } catch (error) {
+      if (current !== request) return;
+      closeLibrary();
+      sourceError.value = '无法打开书库「' + entry.name + '」：' + (error?.message || String(error));
+    } finally {
+      if (current === request) loading.value = false;
+    }
+  }
 
-    const setZoteroMode = async (enabled) => {
-        zoteroMode.value = enabled && hasZotero.value;
-        if (zoteroMode.value) await refreshZotero();
-    };
+  async function addLibrary(kind, path) {
+    const entry = await bookService.AddLibrary(kind, path);
+    if (!libraries.value.some(item => item.id === entry.id)) libraries.value.push(entry);
+    return entry;
+  }
 
-    /**
-     * 初始化：获取扫描目录并加载图书
-     */
-    const initLibrary = async () => {
-        try {
-            scanDir.value = await bookService.GetScanDir();
-            console.log("扫描目录:", scanDir.value);
-            await loadLibrary();
-        } catch (err) {
-            console.error("初始化图书库失败", err);
-        }
-    };
+  async function answerZoteroOffer(confirmed) {
+    const path = onboardingZotero.value;
+    onboardingZotero.value = '';
+    if (confirmed && path && showOnboarding.value && !activeLibrary.value) {
+      const selected = await changeSource(() => addLibrary('zotero', path));
+      if (selected) await openLibrary(selected);
+    }
+  }
 
-    /**
-     * 选择扫描目录
-     * @returns {Promise<void>}
-     */
-    const chooseDir = async () => {
-        try {
-            const selectedDir = await bookService.ChooseDir();
-            if (selectedDir) {
-                scanDir.value = selectedDir;
-                console.log("选择的文件夹:", scanDir.value);
-                await loadLibrary(scanDir.value);
-            }
-        } catch (err) {
-            console.error("选择文件夹失败", err);
-            throw err;
-        }
-    };
+  async function openOnboardingFolder() {
+    const selected = await chooseFolder();
+    if (selected) await openLibrary(selected);
+  }
 
-    /**
-     * 加载图书列表
-     * @param {string} dir - 可选的目录路径，不传则使用当前 scanDir
-     * @returns {Promise<void>}
-     */
-    const loadLibrary = async (dir) => {
-        const request = ++scanRequest;
-        ++zoteroRequest;
-        zoteroMode.value = false;
-        hasZotero.value = false;
-        zoteroLibrary.value = null;
-        zoteroError.value = '';
-        zoteroLoading.value = false;
-        loading.value = true;
-        const root = dir || scanDir.value;
-        scanDir.value = root;
-        try {
-            const [result, detected] = await Promise.all([
-                bookService.ScanBooks(root),
-                root ? bookService.HasZoteroLibrary(root).catch(() => false) : false,
-            ]);
-            if (request !== scanRequest) return;
-            books.value = result || [];
-            hasZotero.value = detected;
-            await setZoteroMode(detected);
-        } catch (err) {
-            if (request !== scanRequest) return;
-            console.error("扫描失败", err);
-            books.value = [];
-            throw err;
-        } finally {
-            if (request === scanRequest) loading.value = false;
-        }
-    };
+  async function discoverOnboardingZotero() {
+    const path = await bookService.FindZoteroLibrary().catch(() => '') ||
+      libraries.value.find(entry => entry.kind === 'zotero')?.path;
+    if (path && showOnboarding.value && !activeLibrary.value && !sourceBusy.value) {
+      onboardingZotero.value = path;
+    }
+  }
 
-    /**
-     * 刷新图书列表（重新扫描当前目录）
-     * @returns {Promise<void>}
-     */
-    const refreshLibrary = async () => {
-        await loadLibrary(scanDir.value);
-    };
+  const chooseFolder = () => changeSource(async () => {
+    const path = await bookService.ChooseDir();
+    if (path) return addLibrary('auto', path);
+  });
 
-    // 组件挂载时自动初始化
-    onMounted(() => {
-        initLibrary();
-    });
+  const removeLibrary = id => changeSource(async () => {
+    await bookService.RemoveLibrary(id);
+    libraries.value = libraries.value.filter(entry => entry.id !== id);
+    if (lastID === id) lastID = '';
+  });
 
-    return {
-        hasZotero, zoteroMode, zoteroLibrary, zoteroError, zoteroLoading, setZoteroMode, refreshZotero,
-        books,          // 图书列表
-        loading,        // 加载状态
-        scanDir,        // 扫描目录
-        chooseDir,      // 选择目录方法
-        loadLibrary,    // 加载图书方法
-        refreshLibrary, // 刷新图书方法
-    };
+  onMounted(async () => {
+    try {
+      const saved = await bookService.GetLibraryList();
+      libraries.value = saved.entries || [];
+      lastID = saved.lastId;
+      showOnboarding.value = Boolean(saved.needsOnboarding);
+      const previous = libraries.value.find(entry => entry.id === lastID);
+      if (previous) void openLibrary(previous);
+      else if (showOnboarding.value) {
+        void discoverOnboardingZotero();
+      }
+    } catch (error) {
+      sourceError.value = error?.message || String(error);
+    } finally {
+      initialized.value = true;
+    }
+  });
+
+  return {
+    initialized, showOnboarding, libraries, activeLibrary, books, zoteroLibrary,
+    loading, sourceBusy, sourceError, chooseFolder, openLibrary, closeLibrary, removeLibrary,
+    onboardingZotero, answerZoteroOffer, openOnboardingFolder,
+  };
 }
