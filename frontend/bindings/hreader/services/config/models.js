@@ -40,3 +40,52 @@ export class APISelection {
         return new APISelection(/** @type {Partial<APISelection>} */($$parsedSource));
     }
 }
+
+export class LibraryEntry {
+    /**
+     * Creates a new LibraryEntry instance.
+     * @param {Partial<LibraryEntry>} [$$source = {}] - The source object to create the LibraryEntry.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+        if (!("kind" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["kind"] = "";
+        }
+        if (!("path" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["path"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LibraryEntry instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {LibraryEntry}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new LibraryEntry(/** @type {Partial<LibraryEntry>} */($$parsedSource));
+    }
+}

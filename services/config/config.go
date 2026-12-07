@@ -8,13 +8,31 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 )
 
 // Config holds the settings stored in the user's config.json.
 type Config struct {
-	DefaultFolder string       `json:"default_folder"`
-	API           *APISettings `json:"api,omitempty"`
+	LibrarySettings
+	API     *APISettings `json:"api,omitempty"`
+	loadErr error
+}
+
+type LibrarySettings struct {
+	Folder        string         `json:"default_folder,omitempty"`
+	ZoteroDir     string         `json:"zotero_dir,omitempty"`
+	Source        string         `json:"library_source,omitempty"`
+	Libraries     []LibraryEntry `json:"libraries"`
+	LastLibraryID string         `json:"last_library_id,omitempty"`
+	Onboarded     bool           `json:"library_onboarded,omitempty"`
+}
+
+type LibraryEntry struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	Path string `json:"path"`
 }
 
 var (
@@ -36,9 +54,8 @@ func GetConfig() *Config {
 	if err := cfg.LoadFromFile(); err == nil {
 		globalConfig = cfg
 	} else {
-		// 文件不存在或加载失败，创建空配置
 		log.Printf("load config: %v", err)
-		globalConfig = &Config{}
+		globalConfig = &Config{loadErr: err}
 	}
 	return globalConfig
 }
@@ -149,6 +166,9 @@ func (c *Config) SaveToFile() error {
 }
 
 func (c *Config) saveToFileLocked() error {
+	if c.loadErr != nil {
+		return fmt.Errorf("配置读取失败，已保留原文件。修复配置后请重启 H-Reader：%w", c.loadErr)
+	}
 	path, err := configFilePath()
 	if err != nil {
 		return err
@@ -181,19 +201,32 @@ func (c *Config) save(path string) error {
 }
 
 func (c *Config) ReadDefaultFolder() string {
-	dataMutex.Lock()
-	defer dataMutex.Unlock()
-	return c.DefaultFolder
+	return c.ReadLibrarySettings().Folder
 }
 
-func (c *Config) SetDefaultFolder(path string) error {
+func (c *Config) ReadLibrarySettings() LibrarySettings {
+	dataMutex.Lock()
+	defer dataMutex.Unlock()
+	return c.copyLibrarySettings()
+}
+
+func (c *Config) copyLibrarySettings() LibrarySettings {
+	settings := c.LibrarySettings
+	settings.Libraries = slices.Clone(settings.Libraries)
+	return settings
+}
+
+func (c *Config) UpdateLibrarySettings(update func(*LibrarySettings) error) error {
 	dataMutex.Lock()
 	defer dataMutex.Unlock()
 	next := *c
-	next.DefaultFolder = path
+	next.LibrarySettings = c.copyLibrarySettings()
+	if err := update(&next.LibrarySettings); err != nil {
+		return err
+	}
 	if err := next.saveToFileLocked(); err != nil {
 		return err
 	}
-	c.DefaultFolder = path
+	c.LibrarySettings = next.LibrarySettings
 	return nil
 }

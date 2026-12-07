@@ -1,6 +1,6 @@
 import { ref } from 'vue';
 
-export function useAppSettings({ bookshelfRef, chatService }) {
+export function useAppSettings({ chatService }) {
   const apiSettings = ref({ profiles: [], selections: { sidebar: { profileId: '', model: '' }, inline: { profileId: '', model: '' } } });
   const settingsOpen = ref(false);
   const settingsLoading = ref(false);
@@ -9,8 +9,6 @@ export function useAppSettings({ bookshelfRef, chatService }) {
 
   const applySettings = (settings) => {
     apiSettings.value = settings;
-    const hasKey = settings.profiles.some(profile => profile.hasKey);
-    bookshelfRef.value?.checkOnboarding(hasKey ? 'has-key' : '');
   };
 
   const loadApiSettings = async () => {

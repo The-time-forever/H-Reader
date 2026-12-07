@@ -1,0 +1,115 @@
+# H-Reader 的 macOS 打包版测试
+
+需要验证 macOS 双击启动、PDF 交互、系统剪贴板或重启恢复时，使用独立的测试应用。由人操作 Wails 桌面窗口，需要时在终端核对隔离目录中的文件。
+
+## 隔离方式
+
+- 每次创建一个临时目录，里面放本次构建、测试 PDF 和独立的 `home`。只使用合成数据或明确用于测试的文件。
+- 保留正常的 `hreader.app`，另复制一份 `HReaderQA.app`。测试副本使用不同的 bundle ID，避免 macOS 把启动请求交给已经打开的正式 H-Reader。
+- 测试副本的入口是一个很小的启动器。它只在自己的进程中设置 `HOME` 和工作目录，再通过 `execv` 换成刚编译的 H-Reader。只给终端命令设置 `HOME`，再通过 Finder 或 Launch Services 打开应用，无法可靠地把该环境传给应用。
+- H-Reader 的测试配置和聊天记录位于 `home/Library/Application Support/hreader/`。笔记、阅读进度等位于 `home/.hreader/`。WebView 和系统剪贴板仍使用 macOS 的服务。测试截图会更新当前系统剪贴板，因此只复制测试图片。
+
+## 构建并启动
+
+从仓库根目录执行。需要已安装项目的前端依赖、Go、Wails CLI 和 macOS 命令行编译工具。若本次修改了 Go 暴露给前端的方法，先按项目流程更新 Wails bindings。
+
+下面的例子生成一页测试 PDF，并预置一个有历史消息的「原地问」会话。测试启动和回读历史时无需配置真实 API Key。
+
+```sh
+set -e
+qa_root="$(mktemp -d /tmp/hreader-qa.XXXXXX)"
+qa_bundle="$qa_root/HReaderQA.app"
+qa_suffix="${qa_root##*.}"
+
+python3 - "$qa_root" <<'PY'
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+books = root / "books"
+books.mkdir()
+config_dir = root / "home" / "Library" / "Application Support" / "hreader"
+config_dir.mkdir(parents=True)
+(config_dir / "config.json").write_text(json.dumps({"default_folder": str(books)}))
+
+content = b"BT /F1 18 Tf 50 730 Td (H-Reader test paragraph) Tj ET"
+objects = [
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+    b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    f"<< /Length {len(content)} >>\nstream\n".encode() + content + b"\nendstream",
+]
+pdf = bytearray(b"%PDF-1.4\n")
+offsets = []
+for index, obj in enumerate(objects, 1):
+    offsets.append(len(pdf))
+    pdf.extend(f"{index} 0 obj\n".encode() + obj + b"\nendobj\n")
+xref = len(pdf)
+pdf.extend(f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode())
+for offset in offsets:
+    pdf.extend(f"{offset:010d} 00000 n \n".encode())
+pdf.extend(
+    f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
+    f"startxref\n{xref}\n%%EOF\n".encode()
+)
+(books / "QA sample.pdf").write_bytes(pdf)
+
+book_hash = hashlib.sha1(pdf).hexdigest()
+sessions = config_dir / "chat_store" / "scopes" / "books" / book_hash / "inline_sessions"
+sessions.mkdir(parents=True)
+thread_id = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+(sessions / f"{thread_id}.json").write_text(json.dumps({
+    "version": 1,
+    "id": thread_id,
+    "anchor": {"pageNum": 1, "x": 0.3, "y": 0.2, "quote": "H-Reader test paragraph"},
+    "messages": [
+        {"role": "user", "content": "Saved QA question", "created_at": "2026-01-01T00:00:00Z"},
+        {"role": "assistant", "content": "Saved QA answer", "created_at": "2026-01-01T00:00:00Z"},
+    ],
+}))
+PY
+
+npm --prefix frontend run build
+go build -tags production -o "$qa_root/hreader" .
+wails3 task darwin:create:app:bundle BIN_DIR="$qa_root"
+ditto "$qa_root/hreader.app" "$qa_bundle"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier site.kaede.hreader.qa.$qa_suffix" \
+  "$qa_bundle/Contents/Info.plist"
+
+cat > "$qa_root/launch.c" <<'C'
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+int main(int argc, char **argv) {
+    char home[1024], executable[1024];
+    snprintf(home, sizeof(home), "%s/home", QA_ROOT);
+    snprintf(executable, sizeof(executable), "%s/hreader", QA_ROOT);
+    if (setenv("HOME", home, 1) != 0 || chdir(QA_ROOT) != 0) {
+        perror("set up H-Reader QA environment");
+        return 1;
+    }
+    execv(executable, argv);
+    perror("launch H-Reader QA");
+    return 1;
+}
+C
+
+cc -DQA_ROOT="\"$qa_root\"" "$qa_root/launch.c" -o "$qa_bundle/Contents/MacOS/hreader"
+codesign --force --deep --sign - "$qa_bundle"
+codesign --verify --deep --strict "$qa_bundle"
+printf '%s\n' "$qa_bundle"
+```
+
+## 操作与核对
+
+1. 在 Finder 中打开构建输出的 `HReaderQA.app`，在独立测试窗口中操作。
+2. 跳过 API Key 引导，进入书架并打开 `QA sample.pdf`。例如，单击 💬 后检查弹窗是否显示 `Saved QA question` 和 `Saved QA answer`。收起弹窗后右键同一个标记，检查「删除原地问」是否出现。只检查菜单时无需执行删除。
+3. 测截图时可先看右侧栏是否新增图片，再用 `⌘V` 检查系统剪贴板能否粘贴。也可以切到 macOS「预览」，用 `⌘N` 从剪贴板新建图像。整页和框选分别测一次。
+4. 测重启时，从测试应用自己的菜单退出，然后重新打开同一个测试包，保留同一个临时目录。回到同一份 PDF，复核界面和磁盘。例如删除问答后，在测试 `inline_sessions` 里确认对应 JSON 已消失，再确认笔记文本还在、入口已解除关联。
+5. 涉及实际模型请求时，优先将测试供应商指向 `127.0.0.1` 的模拟接口，使用合成 Key 和示例消息。模拟服务可记录请求并按需发送流式分片。后端已有测试可参考 `services/chat/api_profiles_test.go` 和 `llmkit/stream_timeout_test.go`。测试完成后可停止本次启动的模拟服务，正式包仍使用项目的正常构建方式。
+6. 记录实际操作、观察结果和已完成的构建。人工验收待办应写明操作步骤与预期结果。

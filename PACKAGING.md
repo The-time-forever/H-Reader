@@ -214,7 +214,7 @@ hdiutil verify bin/H-Reader-macOS-arm64.dmg
 
 两个单架构 DMG 均通过 `hdiutil verify`。打包前确认了架构和应用签名，ZIP 解压后也通过了同样的校验，且可执行文件与打包前逐字节一致。GitHub 上四份单架构附件的 SHA-256 与本地一致，两站均保留通用 DMG。此次未从这些新附件安装并启动应用。[GitHub 发行页](https://github.com/YxMingY/H-Reader/releases/tag/v1.0.1-beta.20261129.1) · [Gitee 发行页](https://gitee.com/xming-kaede/hreader/releases/tag/v1.0.1-beta.20261129.1)
 
-本次应用使用 ad-hoc 临时签名，未经 Apple 公证。公开分发所需的 Developer ID 签名和公证须另行配置。需要验证 Finder 启动和 PDF 交互时，按仓库 `AGENTS.md` 使用隔离的 QA 应用。[Apple 公证指南](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+本次应用使用 ad-hoc 临时签名，未经 Apple 公证。公开分发所需的 Developer ID 签名和公证须另行配置。需要验证 Finder 启动和 PDF 交互时，按 [macOS 打包版测试](docs/macos-qa.md) 使用隔离的 QA 应用。[Apple 公证指南](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
 
 ## Linux
 

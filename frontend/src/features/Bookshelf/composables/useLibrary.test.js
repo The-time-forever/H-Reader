@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { createRenderer } from 'vue';
 import { useLibrary } from './useLibrary.js';
 
-const flush = async () => {
-  for (let index = 0; index < 20; index++) await Promise.resolve();
-};
+const folder = { id: 'papers', kind: 'folder', name: 'Papers', path: '/papers' };
+const zotero = { id: 'zotero', kind: 'zotero', name: 'Zotero', path: '/Zotero' };
+const flush = () => new Promise(resolve => setImmediate(resolve));
 
-function mountLibrary(service) {
+function mountLibrary(t, service) {
   let library;
   const renderer = createRenderer({
     createComment: () => ({}), insert() {}, remove() {},
@@ -20,69 +20,193 @@ function mountLibrary(service) {
     },
   });
   app.mount({});
-  return { library, app };
+  t.after(() => app.unmount());
+  return library;
 }
 
-function mockService(root = '/Zotero') {
+function mockService(entries = [folder, zotero], lastId = '') {
   const reads = [];
+  const remembered = [];
+  const removed = [];
+  const discovered = [];
   return {
-    reads,
-    GetScanDir: async () => root,
-    ChooseDir: async () => '/papers',
-    ScanBooks: async dir => [{ path: `${dir}/paper.pdf` }],
-    HasZoteroLibrary: async dir => dir === '/Zotero',
-    ReadZoteroLibrary: async dir => {
-      reads.push(dir);
-      return { collections: [{ id: 1, name: 'Papers' }], pdfs: [] };
+    reads, remembered, removed, discovered,
+    GetLibraryList: async () => ({ entries, lastId }),
+    FindZoteroLibrary: async () => { discovered.push(true); return '/detected-Zotero'; },
+    ChooseDir: async () => '',
+    AddLibrary: async (kind, path) => ({ id: path, name: path, path, kind }),
+    RememberLibrary: async id => { remembered.push(id); },
+    RemoveLibrary: async id => { removed.push(id); },
+    ScanBooks: async path => [{ path: path + '/paper.pdf' }],
+    ReadZoteroLibrary: async path => {
+      reads.push(path);
+      return { collections: [], pdfs: [] };
     },
   };
 }
 
-test('startup automatically opens detected Zotero library and permits manual folder mode', async t => {
-  const service = mockService();
-  const { library, app } = mountLibrary(service);
-  t.after(() => app.unmount());
+test('startup opens the recorded library without consulting Zotero discovery', async t => {
+  const service = mockService([folder, zotero], folder.id);
+  const library = mountLibrary(t, service);
   await flush();
-  assert.equal(library.hasZotero.value, true);
-  assert.equal(library.zoteroMode.value, true);
-  assert.deepEqual(service.reads, ['/Zotero']);
-  assert.equal(library.zoteroLibrary.value.collections[0].name, 'Papers');
-  await library.setZoteroMode(false);
-  assert.equal(library.zoteroMode.value, false);
-  assert.equal(library.hasZotero.value, true);
-  await library.setZoteroMode(true);
-  assert.equal(library.zoteroMode.value, true);
+  assert.equal(library.activeLibrary.value.id, folder.id);
+  assert.equal(library.books.value[0].path, '/papers/paper.pdf');
+  assert.deepEqual(service.discovered, []);
+  assert.deepEqual(service.remembered, []);
 });
 
-test('folder selection and explicit reload select mode for the current directory', async t => {
-  const service = mockService();
-  const { library, app } = mountLibrary(service);
-  t.after(() => app.unmount());
+test('adding opens the folder picker directly and saves the identified type without opening', async t => {
+  const service = mockService([folder]);
+  service.ChooseDir = async () => '/custom-Zotero';
+  service.AddLibrary = async (kind, path) => {
+    assert.equal(kind, 'auto');
+    return { ...zotero, path };
+  };
+  const library = mountLibrary(t, service);
   await flush();
-  await library.chooseDir();
-  assert.equal(library.scanDir.value, '/papers');
-  assert.equal(library.zoteroMode.value, false);
-  assert.equal(library.zoteroLibrary.value, null);
-  await library.loadLibrary('/Zotero');
-  assert.equal(library.scanDir.value, '/Zotero');
-  assert.equal(library.zoteroMode.value, true);
-  assert.equal(service.reads.at(-1), '/Zotero');
+  assert.deepEqual(service.discovered, []);
+  await library.chooseFolder();
+  assert.deepEqual(library.libraries.value.map(entry => entry.path), ['/papers', '/custom-Zotero']);
+  assert.deepEqual(service.discovered, []);
+  assert.equal(library.activeLibrary.value, null);
+  assert.deepEqual(service.remembered, []);
 });
 
-test('late Zotero read cannot restore the mode or data after changing folders', async t => {
-  const service = mockService('/papers');
-  const { library, app } = mountLibrary(service);
-  t.after(() => app.unmount());
+test('reselecting an old library updates its type in the list without opening it', async t => {
+  const pending = { ...zotero, kind: 'pending' };
+  const service = mockService([pending, folder]);
+  service.ChooseDir = async () => pending.path;
+  service.AddLibrary = async () => zotero;
+  const library = mountLibrary(t, service);
   await flush();
+
+  await library.chooseFolder();
+
+  assert.deepEqual(library.libraries.value, [zotero, folder]);
+  assert.equal(library.activeLibrary.value, null);
+  assert.deepEqual(service.reads, []);
+});
+
+test('first-run guide completes only after opening a library successfully', async t => {
+  const service = mockService();
+  service.GetLibraryList = async () => ({ entries: [folder], lastId: '', needsOnboarding: true });
+  const library = mountLibrary(t, service);
+  await flush();
+  assert.equal(library.showOnboarding.value, true);
+  await library.openOnboardingFolder();
+  assert.equal(library.showOnboarding.value, true);
+  await library.openLibrary(folder);
+  library.closeLibrary();
+  assert.equal(library.showOnboarding.value, false);
+});
+
+test('first-run Zotero confirmation saves and opens the library directly', async t => {
+  const service = mockService([]);
+  service.GetLibraryList = async () => ({ entries: [], lastId: '', needsOnboarding: true });
+  const library = mountLibrary(t, service);
+  await flush();
+  assert.equal(library.onboardingZotero.value, '/detected-Zotero');
+  assert.deepEqual(service.reads, []);
+  await library.answerZoteroOffer(true);
+  assert.equal(library.libraries.value[0].kind, 'zotero');
+  assert.equal(library.activeLibrary.value.path, '/detected-Zotero');
+  assert.deepEqual(service.reads, ['/detected-Zotero']);
+  assert.equal(library.showOnboarding.value, false);
+  assert.deepEqual(service.remembered, ['/detected-Zotero']);
+});
+
+test('declining the offer and cancelling the directory picker leave the guide open', async t => {
+  const service = mockService([]);
+  service.GetLibraryList = async () => ({ entries: [], lastId: '', needsOnboarding: true });
+  const library = mountLibrary(t, service);
+  await flush();
+  await library.answerZoteroOffer(false);
+  assert.equal(library.onboardingZotero.value, '');
+  assert.deepEqual(service.reads, []);
+  await library.openOnboardingFolder();
+  assert.equal(library.showOnboarding.value, true);
+  assert.deepEqual(library.libraries.value, []);
+  assert.deepEqual(service.remembered, []);
+  service.ChooseDir = async () => '/my-papers';
+  service.AddLibrary = async (kind, path) => {
+    assert.equal(kind, 'auto');
+    return { ...folder, path };
+  };
+  await library.openOnboardingFolder();
+  assert.equal(library.activeLibrary.value.path, '/my-papers');
+  assert.deepEqual(service.remembered, [folder.id]);
+});
+
+test('returning to the list and cancelling addition preserve the last successful library', async t => {
+  const service = mockService();
+  const library = mountLibrary(t, service);
+  await flush();
+  await library.openLibrary(zotero);
+  library.closeLibrary();
+  await library.chooseFolder();
+  assert.equal(library.activeLibrary.value, null);
+  assert.equal(library.libraries.value.length, 2);
+  assert.deepEqual(service.remembered, [zotero.id]);
+  await library.openLibrary(folder);
+  assert.deepEqual(service.remembered, [zotero.id, folder.id]);
+});
+
+test('a failed restore shows the list and leaves saved records available', async t => {
+  const service = mockService([folder, zotero], folder.id);
+  service.ScanBooks = async () => { throw Error('Missing directory'); };
+  const library = mountLibrary(t, service);
+  await flush();
+  assert.equal(library.activeLibrary.value, null);
+  assert.match(library.sourceError.value, /Missing directory/);
+  assert.equal(library.libraries.value.length, 2);
+  assert.deepEqual(service.remembered, []);
+  await library.removeLibrary(folder.id);
+  assert.deepEqual(service.removed, [folder.id]);
+  assert.deepEqual(library.libraries.value.map(entry => entry.id), [zotero.id]);
+});
+
+test('an unavailable legacy record can be retried as Zotero after reconnecting', async t => {
+  const pending = { ...zotero, kind: 'pending' };
+  const service = mockService([pending], pending.id);
+  service.ResolveLibraryType = async () => { throw Error('Offline'); };
+  const library = mountLibrary(t, service);
+  await flush();
+  assert.equal(library.activeLibrary.value, null);
+  assert.equal(library.libraries.value[0].kind, 'pending');
+  assert.deepEqual(service.reads, []);
+
+  service.ResolveLibraryType = async () => zotero;
+  await library.openLibrary(library.libraries.value[0]);
+  assert.equal(library.activeLibrary.value.kind, 'zotero');
+  assert.equal(library.libraries.value[0].kind, 'zotero');
+  assert.deepEqual(service.reads, [zotero.path]);
+});
+
+test('Zotero local API setup only remembers the library after a successful retry', async t => {
+  const service = mockService();
+  service.ReadZoteroLibrary = async () => ({ localApiSetup: 'disabled' });
+  const library = mountLibrary(t, service);
+  await flush();
+  await library.openLibrary(zotero);
+  assert.equal(library.activeLibrary.value.id, zotero.id);
+  assert.equal(library.zoteroLibrary.value.localApiSetup, 'disabled');
+  assert.deepEqual(service.remembered, []);
+  service.ReadZoteroLibrary = async () => ({ collections: [], pdfs: [] });
+  await library.openLibrary(zotero);
+  assert.deepEqual(service.remembered, [zotero.id]);
+});
+
+test('returning to the list discards a late read and does not remember it', async t => {
+  const service = mockService();
   let finishRead;
   service.ReadZoteroLibrary = () => new Promise(resolve => { finishRead = resolve; });
-  const firstLoad = library.loadLibrary('/Zotero');
+  const library = mountLibrary(t, service);
   await flush();
-  assert.equal(library.zoteroMode.value, true);
-  await library.loadLibrary('/papers');
-  finishRead({ collections: [{ name: 'Stale' }] });
-  await firstLoad;
-  assert.equal(library.zoteroMode.value, false);
-  assert.equal(library.zoteroLibrary.value, null);
+  const pending = library.openLibrary(zotero);
+  library.closeLibrary();
+  finishRead({ collections: [], pdfs: [] });
+  await pending;
+  assert.equal(library.activeLibrary.value, null);
   assert.equal(library.loading.value, false);
+  assert.deepEqual(service.remembered, []);
 });
