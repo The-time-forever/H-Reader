@@ -24,3 +24,17 @@ H-Reader 是基于 Go、Wails v3、Vue 3 和 PDF.js 的本地 PDF 阅读器。�
 - 前端改动优先在 Codex 内置浏览器打开可交互的本地预览，使用实际项目组件和热更新。需要 Wails 接口时，可用合成数据和模拟接口覆盖待验收的界面状态。
 - 界面交互由人手动验收，尽量少用 Computer Use。准备好预览或可直接打开的测试应用，并为待验收项列出操作与预期结果。
 - 涉及安装包、原生剪贴板或配置迁移时，按 [桌面验证](PROJECT_STRUCTURE.md#桌面验证) 准备受影响平台的验证环境。交付时写明已执行的构建和自动测试，以及人工验收状态。
+
+## Agent skills
+
+### Issue tracker
+
+开发工单使用 `The-time-forever/H-Reader` 的 GitHub Issues。见 [工单跟踪](docs/agents/issue-tracker.md)。
+
+### Triage labels
+
+分诊使用五个默认标签。见 [分诊标签](docs/agents/triage-labels.md)。
+
+### Domain docs
+
+采用单一领域上下文，使用根目录的 `GLOSSARY.md` 和 `docs/adr/`。见 [领域文档](docs/agents/domain.md)。
