@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	folderSource = "folder"
-	zoteroSource = "zotero"
+	folderSource  = "folder"
+	zoteroSource  = "zotero"
+	pendingSource = "pending"
 )
 
 type LibraryList struct {
@@ -44,8 +45,12 @@ func (a *BookService) librarySettings() (config.LibrarySettings, error) {
 	var folderID, zoteroID string
 	if legacy.Folder != "" {
 		kind := folderSource
-		if legacy.Source == "" && a.HasZoteroLibrary(legacy.Folder) {
-			kind = zoteroSource
+		if legacy.Source == "" {
+			var err error
+			kind, err = detectLegacyLibraryType(legacy.Folder)
+			if err != nil {
+				kind = pendingSource
+			}
 		}
 		entry := newLibraryEntry(kind, legacy.Folder)
 		entries = append(entries, entry)
@@ -112,12 +117,62 @@ func (a *BookService) AddLibrary(kind, path string) (config.LibraryEntry, error)
 	err = config.GetConfig().UpdateLibrarySettings(func(settings *config.LibrarySettings) error {
 		if index := libraryIndex(settings.Libraries, kind, root); index >= 0 {
 			entry = settings.Libraries[index]
+		} else if index := libraryIndex(settings.Libraries, pendingSource, root); index >= 0 {
+			settings.Libraries[index].Kind = kind
+			entry = settings.Libraries[index]
 		} else {
 			settings.Libraries = append(settings.Libraries, entry)
 		}
 		return nil
 	})
 	return entry, err
+}
+
+func (a *BookService) ResolveLibraryType(id string) (config.LibraryEntry, error) {
+	settings, err := a.librarySettings()
+	if err != nil {
+		return config.LibraryEntry{}, err
+	}
+	byID := func(entry config.LibraryEntry) bool { return entry.ID == id }
+	index := slices.IndexFunc(settings.Libraries, byID)
+	if index < 0 {
+		return config.LibraryEntry{}, errors.New("书库记录已移除")
+	}
+	entry := settings.Libraries[index]
+	if entry.Kind != pendingSource {
+		return entry, nil
+	}
+	// Probe the directory before taking the configuration write lock.
+	kind, err := detectLegacyLibraryType(entry.Path)
+	if err != nil {
+		return config.LibraryEntry{}, err
+	}
+	err = config.GetConfig().UpdateLibrarySettings(func(latest *config.LibrarySettings) error {
+		index := slices.IndexFunc(latest.Libraries, byID)
+		if index < 0 {
+			return errors.New("书库记录已移除")
+		}
+		if latest.Libraries[index].Kind == pendingSource {
+			latest.Libraries[index].Kind = kind
+		}
+		entry = latest.Libraries[index]
+		return nil
+	})
+	return entry, err
+}
+
+func detectLegacyLibraryType(path string) (string, error) {
+	info, err := os.Stat(filepath.Join(path, "zotero.sqlite"))
+	if err == nil && info.Mode().IsRegular() {
+		return zoteroSource, nil
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("无法识别书库类型：%w", err)
+	}
+	if err := checkLibraryFolder(path); err != nil {
+		return "", err
+	}
+	return folderSource, nil
 }
 
 func (a *BookService) RememberLibrary(id string) error {

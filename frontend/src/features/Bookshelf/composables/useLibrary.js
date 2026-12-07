@@ -47,6 +47,13 @@ export function useLibrary(bookService) {
     onboardingZotero.value = '';
     loading.value = true;
     try {
+      if (entry.kind === 'pending') {
+        const resolved = await bookService.ResolveLibraryType(entry.id);
+        if (current !== request) return;
+        libraries.value = libraries.value.map(item => item.id === resolved.id ? resolved : item);
+        activeLibrary.value = resolved;
+        entry = resolved;
+      }
       if (entry.kind === 'zotero') {
         const result = await bookService.ReadZoteroLibrary(entry.path);
         if (current !== request) return;

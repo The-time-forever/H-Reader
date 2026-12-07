@@ -12,7 +12,7 @@
       <li v-for="entry in entries" :key="entry.id">
         <button type="button" class="entry" :disabled="busy" @click="$emit('open', entry)">
           <strong>{{ entry.name }}</strong>
-          <span>{{ entry.kind === 'zotero' ? 'Zotero' : 'PDF 文件夹' }} · {{ entry.path }}</span>
+          <span>{{ kindLabels[entry.kind] }} · {{ entry.path }}</span>
         </button>
         <button type="button" :aria-label="'移除书库记录：' + entry.name" :disabled="busy"
           @click="$emit('remove', entry.id)">移除</button>
@@ -24,6 +24,7 @@
 <script setup>
 defineProps({ entries: Array, busy: Boolean });
 defineEmits(['add', 'open', 'remove']);
+const kindLabels = { zotero: 'Zotero', folder: 'PDF 文件夹', pending: '类型待识别' };
 </script>
 
 <style scoped>

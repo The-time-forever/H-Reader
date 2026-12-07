@@ -169,3 +169,45 @@ func TestMigrateSavedLibrarySettings(t *testing.T) {
 		})
 	}
 }
+
+func TestOfflineLegacyLibraryTypeResolvesAfterReconnect(t *testing.T) {
+	for _, kind := range []string{folderSource, zoteroSource} {
+		t.Run(kind, func(t *testing.T) {
+			home := isolateLibrarySettings(t)
+			path := filepath.Join(home, "offline-library")
+			if err := config.GetConfig().UpdateLibrarySettings(func(settings *config.LibrarySettings) error {
+				settings.Folder = path
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			service := &BookService{}
+			state, err := service.GetLibraryList()
+			if err != nil || len(state.Entries) != 1 {
+				t.Fatalf("expected one migrated library: %+v, %v", state, err)
+			}
+			entry := state.Entries[0]
+			if entry.Kind != pendingSource || entry.ID != state.LastID || entry.Path != path {
+				t.Fatalf("expected retained path and unknown type: %+v", state)
+			}
+			if _, err := service.ResolveLibraryType(entry.ID); err == nil {
+				t.Fatal("resolved a still unavailable folder")
+			}
+			if kind == zoteroSource {
+				createZoteroCandidate(t, path)
+			} else if err := os.Mkdir(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+			resolved, err := service.ResolveLibraryType(entry.ID)
+			if err != nil || resolved.ID != entry.ID || resolved.Kind != kind {
+				t.Fatalf("unexpected resolved record: %+v, %v", resolved, err)
+			}
+			config.InvalidateConfigCache()
+			state, err = service.GetLibraryList()
+			if err != nil || len(state.Entries) != 1 || state.LastID != entry.ID || state.Entries[0] != resolved {
+				t.Fatalf("expected the resolved kind to persist: %+v, %v", state, err)
+			}
+		})
+	}
+}

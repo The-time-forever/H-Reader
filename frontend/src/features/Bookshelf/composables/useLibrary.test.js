@@ -150,6 +150,23 @@ test('a failed restore shows the list and leaves saved records available', async
   assert.deepEqual(library.libraries.value.map(entry => entry.id), [zotero.id]);
 });
 
+test('an unavailable legacy record can be retried as Zotero after reconnecting', async t => {
+  const pending = { ...zotero, kind: 'pending' };
+  const service = mockService([pending], pending.id);
+  service.ResolveLibraryType = async () => { throw Error('Offline'); };
+  const library = mountLibrary(t, service);
+  await flush();
+  assert.equal(library.activeLibrary.value, null);
+  assert.equal(library.libraries.value[0].kind, 'pending');
+  assert.deepEqual(service.reads, []);
+
+  service.ResolveLibraryType = async () => zotero;
+  await library.openLibrary(library.libraries.value[0]);
+  assert.equal(library.activeLibrary.value.kind, 'zotero');
+  assert.equal(library.libraries.value[0].kind, 'zotero');
+  assert.deepEqual(service.reads, [zotero.path]);
+});
+
 test('Zotero local API setup only remembers the library after a successful retry', async t => {
   const service = mockService();
   service.ReadZoteroLibrary = async () => ({ localApiSetup: 'disabled' });
