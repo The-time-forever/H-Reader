@@ -127,8 +127,6 @@ node --test "frontend/src/**/*.test.js"
 go test ./services/... ./llmkit/...
 ```
 
-部分前端测试读取源码并按 LF 匹配 `import` 行。若在 Windows 的 CRLF 工作区遇到 `Cannot use import statement outside a module`，请在保留 LF 的工作副本中测试待验证的改动。
-
 前端测试覆盖分栏、整页与半页读取、搜索、引用定位、上下文估算和状态显示。Go 测试通过本地模拟接口检查工具循环、历史保存、摘要、调用上限与缓存统计。
 
 修改前端调用的 Go 方法或传输类型后，运行 `wails3 task common:generate:bindings`。运行 `go test ./...` 前，先用 `npm --prefix frontend run build` 生成根包需要嵌入的 `frontend/dist/`。

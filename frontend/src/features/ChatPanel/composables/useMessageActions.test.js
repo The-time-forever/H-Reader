@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const source = readFileSync(new URL('./useMessageActions.js', import.meta.url), 'utf8')
-  .replace(/^import .*;\n/gm, '').replace('export function useMessageActions', 'function useMessageActions');
+  .replace(/^import .*;\r?\n/gm, '').replace('export function useMessageActions', 'function useMessageActions');
 const load = new Function('ChatService', `${source}\nreturn useMessageActions;`);
 
 function setup(overrides = {}) {

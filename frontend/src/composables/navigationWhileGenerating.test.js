@@ -53,7 +53,7 @@ test('return to bookshelf rechecks generation after an asynchronous note save', 
 });
 
 const annotationSource = readFileSync(new URL('./useAnnotationNavigation.js', import.meta.url), 'utf8')
-  .replace(/^import .*;\n/gm, '').replace('export function useAnnotationNavigation', 'function useAnnotationNavigation');
+  .replace(/^import .*;\r?\n/gm, '').replace('export function useAnnotationNavigation', 'function useAnnotationNavigation');
 const loadAnnotationNavigation = new Function('nextTick', 'setTimeout', `${annotationSource}\nreturn useAnnotationNavigation;`);
 
 for (const scenario of ['generating', 'load-blocked', 'idle']) {
@@ -77,7 +77,7 @@ for (const scenario of ['generating', 'load-blocked', 'idle']) {
 
 test('the sidebar can still be hidden and shown while an answer is generating', async () => {
   const source = readFileSync(new URL('./useChatPanel.js', import.meta.url), 'utf8')
-    .replace(/^import .*;\n/gm, '').replace('export function useChatPanel', 'function useChatPanel');
+    .replace(/^import .*;\r?\n/gm, '').replace('export function useChatPanel', 'function useChatPanel');
   const load = new Function('ref', 'nextTick', 'window', 'document', `${source}\nreturn useChatPanel;`);
   const chatOpen = ref(true);
   const panel = load(ref, callback => callback(), { innerWidth: 1200 }, { documentElement: { style: { setProperty() {} } } })({
