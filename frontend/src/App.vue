@@ -6,7 +6,7 @@
         <button v-if="view === 'reader'" class="btn-icon" @click="goBack" title="返回书架">
           ←
         </button>
-        <h2 class="app-title">{{ view === 'library' ? 'H-Reader' : currentBookTitle }}</h2>
+        <h2 class="app-title" :class="{ 'reader-book-title': view === 'reader' }">{{ view === 'library' ? 'H-Reader' : currentBookTitle }}</h2>
       </div>
 
       <div class="header-right">
@@ -599,6 +599,11 @@ body {
   stroke: #66717d;
   stroke-width: 1.65;
   stroke-linejoin: round;
+}
+
+.reader-book-title {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .app-title {

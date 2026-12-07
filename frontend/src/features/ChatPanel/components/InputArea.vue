@@ -574,6 +574,8 @@ defineExpose({ focusAtEnd });
 }
 
 .chat-error {
+  -webkit-user-select: text;
+  user-select: text;
   margin: 0 10px 10px;
   padding: 8px 12px;
   font-size: 13px;

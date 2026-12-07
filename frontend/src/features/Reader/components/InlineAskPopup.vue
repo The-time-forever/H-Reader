@@ -202,7 +202,7 @@ function handleKeydown(event) {
                   <img :src="src" :alt="`已发送图片 ${index + 1}`" />
                 </button>
               </div>
-              {{ message.content }}
+              <div v-if="message.content" class="inline-question-text">{{ message.content }}</div>
             </template>
             <div v-if="message.content" class="inline-message-actions">
               <button
@@ -404,6 +404,13 @@ blockquote {
 
 .inline-answer {
   background: #f5f7fa;
+}
+
+.inline-question-text,
+.inline-markdown,
+.inline-markdown :deep(*) {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .inline-markdown :deep(p) {
