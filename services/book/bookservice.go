@@ -27,6 +27,10 @@ func (a *BookService) GetScanDir() string {
 
 func (a *BookService) ChooseDir() (string, error) {
 	path, err := chooseLibraryDir("选择书籍文件夹")
+	// Wails returns a private Windows dialog error when the user cancels.
+	if err != nil && err.Error() == "cancelled by user" {
+		return "", nil
+	}
 	if err != nil || path == "" {
 		return "", err
 	}
