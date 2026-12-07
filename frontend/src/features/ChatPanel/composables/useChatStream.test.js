@@ -7,7 +7,7 @@ import { applyStreamChunks, createStreamEventBuffer } from './streamChunks.js';
 
 // Substitute only the desktop bridge; run the production composable in a Vue scope.
 const source = readFileSync(new URL('./useChatStream.js', import.meta.url), 'utf8')
-  .replace(/^import .*;\r?\n/gm, '').replace('export function useChatStream', 'function useChatStream');
+  .replace(/^import .*;\n/gm, '').replace('export function useChatStream', 'function useChatStream');
 const load = new Function('ref', 'watch', 'onBeforeUnmount', 'Events', 'ChatService',
   'listenForPdfTools', 'createStreamEventBuffer', 'newStreamRequestID', 'pdfScreenshotRegions', 'applyStreamChunks', `${source}\nreturn useChatStream;`);
 

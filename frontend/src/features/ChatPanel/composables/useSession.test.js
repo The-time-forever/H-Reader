@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { ref } from 'vue';
 
 const source = readFileSync(new URL('./useSession.js', import.meta.url), 'utf8')
-  .replace(/^import .*;\r?\n/gm, '').replace('export function useSession', 'function useSession');
+  .replace(/^import .*;\n/gm, '').replace('export function useSession', 'function useSession');
 const load = new Function('ref', 'ChatService', 'showNotice', `${source}\nreturn useSession;`);
 
 function setup(overrides = {}) {
