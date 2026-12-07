@@ -15,7 +15,8 @@ import (
 // Config holds the settings stored in the user's config.json.
 type Config struct {
 	LibrarySettings
-	API *APISettings `json:"api,omitempty"`
+	API     *APISettings `json:"api,omitempty"`
+	loadErr error
 }
 
 type LibrarySettings struct {
@@ -53,9 +54,8 @@ func GetConfig() *Config {
 	if err := cfg.LoadFromFile(); err == nil {
 		globalConfig = cfg
 	} else {
-		// 文件不存在或加载失败，创建空配置
 		log.Printf("load config: %v", err)
-		globalConfig = &Config{}
+		globalConfig = &Config{loadErr: err}
 	}
 	return globalConfig
 }
@@ -166,6 +166,9 @@ func (c *Config) SaveToFile() error {
 }
 
 func (c *Config) saveToFileLocked() error {
+	if c.loadErr != nil {
+		return fmt.Errorf("配置读取失败，已保留原文件。修复配置后请重启 H-Reader：%w", c.loadErr)
+	}
 	path, err := configFilePath()
 	if err != nil {
 		return err
