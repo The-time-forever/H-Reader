@@ -134,6 +134,6 @@ go test ./services/... ./llmkit/...
 
 ## 桌面验证
 
-纯前端交互优先在 Codex 内置浏览器的本地预览中由人验收。依赖 Wails 或系统集成的行为在目标平台的桌面应用中由人操作。例如截图写入剪贴板时，macOS 使用 AppKit，Windows 和 Linux 使用 WebView 的剪贴板接口。
+修改前端时，用 Codex 内置浏览器做本地开发预览。界面交互的人工验收从目标平台的桌面应用启动。Windows 用 `wails3 task build` 构建并打开 `bin/hreader.exe`，各场景共用该文件。验收时按交付说明执行操作并核对预期结果。例如截图写入剪贴板时，macOS 使用 AppKit，Windows 和 Linux 使用 WebView 的剪贴板接口。
 
 验证发布产物时，按 [Windows 打包](PACKAGING.md#windows)、[macOS 打包](PACKAGING.md#macos) 或 [Linux 打包](PACKAGING.md#linux) 选择目标平台的流程。macOS 需要验证 Finder 启动、剪贴板或重启恢复时，使用 [独立测试应用](docs/macos-qa.md) 和隔离的数据目录。
