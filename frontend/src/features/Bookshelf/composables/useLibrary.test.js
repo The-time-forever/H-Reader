@@ -72,6 +72,21 @@ test('adding opens the folder picker directly and saves the identified type with
   assert.deepEqual(service.remembered, []);
 });
 
+test('reselecting an old library updates its type in the list without opening it', async t => {
+  const pending = { ...zotero, kind: 'pending' };
+  const service = mockService([pending, folder]);
+  service.ChooseDir = async () => pending.path;
+  service.AddLibrary = async () => zotero;
+  const library = mountLibrary(t, service);
+  await flush();
+
+  await library.chooseFolder();
+
+  assert.deepEqual(library.libraries.value, [zotero, folder]);
+  assert.equal(library.activeLibrary.value, null);
+  assert.deepEqual(service.reads, []);
+});
+
 test('first-run guide completes only after opening a library successfully', async t => {
   const service = mockService();
   service.GetLibraryList = async () => ({ entries: [folder], lastId: '', needsOnboarding: true });
@@ -148,6 +163,23 @@ test('a failed restore shows the list and leaves saved records available', async
   await library.removeLibrary(folder.id);
   assert.deepEqual(service.removed, [folder.id]);
   assert.deepEqual(library.libraries.value.map(entry => entry.id), [zotero.id]);
+});
+
+test('an unavailable legacy record can be retried as Zotero after reconnecting', async t => {
+  const pending = { ...zotero, kind: 'pending' };
+  const service = mockService([pending], pending.id);
+  service.ResolveLibraryType = async () => { throw Error('Offline'); };
+  const library = mountLibrary(t, service);
+  await flush();
+  assert.equal(library.activeLibrary.value, null);
+  assert.equal(library.libraries.value[0].kind, 'pending');
+  assert.deepEqual(service.reads, []);
+
+  service.ResolveLibraryType = async () => zotero;
+  await library.openLibrary(library.libraries.value[0]);
+  assert.equal(library.activeLibrary.value.kind, 'zotero');
+  assert.equal(library.libraries.value[0].kind, 'zotero');
+  assert.deepEqual(service.reads, [zotero.path]);
 });
 
 test('Zotero local API setup only remembers the library after a successful retry', async t => {

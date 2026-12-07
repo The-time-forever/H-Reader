@@ -139,6 +139,16 @@ export function RemoveLibrary(id) {
 }
 
 /**
+ * @param {string} id
+ * @returns {$CancellablePromise<config$0.LibraryEntry>}
+ */
+export function ResolveLibraryType(id) {
+    return $Call.ByID(2884802134, id).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType0($result);
+    }));
+}
+
+/**
  * SaveReadingProgress: 保存阅读进度（对外 API）
  * 
  * 工作流程：

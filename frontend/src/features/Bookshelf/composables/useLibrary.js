@@ -47,6 +47,13 @@ export function useLibrary(bookService) {
     onboardingZotero.value = '';
     loading.value = true;
     try {
+      if (entry.kind === 'pending') {
+        const resolved = await bookService.ResolveLibraryType(entry.id);
+        if (current !== request) return;
+        libraries.value = libraries.value.map(item => item.id === resolved.id ? resolved : item);
+        activeLibrary.value = resolved;
+        entry = resolved;
+      }
       if (entry.kind === 'zotero') {
         const result = await bookService.ReadZoteroLibrary(entry.path);
         if (current !== request) return;
@@ -79,7 +86,12 @@ export function useLibrary(bookService) {
 
   async function addLibrary(kind, path) {
     const entry = await bookService.AddLibrary(kind, path);
-    if (!libraries.value.some(item => item.id === entry.id)) libraries.value.push(entry);
+    const index = libraries.value.findIndex(item => item.id === entry.id);
+    if (index === -1) {
+      libraries.value.push(entry);
+    } else {
+      libraries.value[index] = entry;
+    }
     return entry;
   }
 
