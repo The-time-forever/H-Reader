@@ -19,7 +19,7 @@
       </div>
 
       <div class="folder-bar">
-        <button type="button" class="folder-btn" :disabled="sourceBusy" @click="closeLibrary">书库列表</button>
+        <button type="button" class="folder-btn" :disabled="sourceBusy" @click="closeLibrary">{{ returnLabel }}</button>
         <div class="folder-path" :title="activeLibrary.path">{{ activeLibrary.name }} · {{ activeLibrary.path }}</div>
         <div class="library-tools">
           <button type="button" :disabled="loading || sourceBusy" @click="openLibrary(activeLibrary)">刷新</button>
@@ -35,11 +35,11 @@
         <ol>
           <li>在 Zotero 中打开「设置 → 高级」。</li>
           <li>勾选「允许此计算机上的其他应用与 Zotero 通信」。</li>
-          <li>回到 H-Reader 点击「重新读取」。</li>
+          <li>回到 H-Reader 点击「重试」。</li>
         </ol>
         <div class="zotero-setup-actions">
-          <button type="button" class="folder-btn" :disabled="sourceBusy" @click="openLibrary(activeLibrary)">重新读取</button>
-          <button type="button" class="btn-link" :disabled="sourceBusy" @click="closeLibrary">返回书库列表</button>
+          <button type="button" class="folder-btn" :disabled="sourceBusy" @click="openLibrary(activeLibrary)">重试</button>
+          <button type="button" class="btn-link" :disabled="sourceBusy" @click="closeLibrary">{{ returnLabel }}</button>
         </div>
       </section>
 
@@ -110,6 +110,7 @@ watch(onboardingZotero, async path => {
 });
 
 const zoteroMode = computed(() => activeLibrary.value?.kind === 'zotero');
+const returnLabel = computed(() => showOnboarding.value ? '返回导览' : '返回书库列表');
 const scanDir = computed(() => activeLibrary.value?.path || '');
 
 const previewCache = shallowRef(new Map());
