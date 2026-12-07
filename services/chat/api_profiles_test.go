@@ -256,6 +256,7 @@ func isolatedAPIConfig(t *testing.T) (dir, path string) {
 	t.Helper()
 	dir = t.TempDir()
 	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
 	t.Setenv("APPDATA", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Chdir(dir)
