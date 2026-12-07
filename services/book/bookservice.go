@@ -36,7 +36,11 @@ func (a *BookService) ChooseDir() (string, error) {
 		CanChooseDirectories(true).
 		CanChooseFiles(false).
 		PromptForSingleSelection()
-	if err != nil {
+	// Wails returns an internal error when the Windows dialog is cancelled.
+	if err != nil && err.Error() == "cancelled by user" {
+		return "", nil
+	}
+	if err != nil || path == "" {
 		return "", err
 	}
 	a.scanDir = path
