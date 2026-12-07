@@ -39,16 +39,16 @@ func TestFindZoteroUsingConfiguredDataDirectory(t *testing.T) {
 	writeZoteroProfileFile(t, prefs, dataDirPref+`user_pref("extensions.zotero.useDataDir", true);`)
 
 	service := &BookService{}
-	if got := service.FindZoteroLibrary(); got != (ZoteroConnection{Path: customDir}) {
+	if got := service.FindZoteroLibrary(); got != customDir {
 		t.Fatalf("custom location should be offered before the default, without activating: %+v", got)
 	}
 	writeZoteroProfileFile(t, prefs, dataDirPref+`user_pref("extensions.zotero.useDataDir", false);`)
-	if got := service.FindZoteroLibrary(); got != (ZoteroConnection{Path: defaultDir}) {
+	if got := service.FindZoteroLibrary(); got != defaultDir {
 		t.Fatalf("disabled custom location should not override the default: %+v", got)
 	}
 	writeZoteroProfileFile(t, prefs,
 		`user_pref("extensions.zotero.dataDir", "missing");`+"\n"+`user_pref("extensions.zotero.useDataDir", true);`)
-	if got := service.FindZoteroLibrary(); got != (ZoteroConnection{Path: defaultDir}) {
+	if got := service.FindZoteroLibrary(); got != defaultDir {
 		t.Fatalf("an invalid custom location should fall back to the default: %+v", got)
 	}
 }

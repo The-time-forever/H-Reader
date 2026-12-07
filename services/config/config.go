@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 )
 
@@ -18,9 +19,19 @@ type Config struct {
 }
 
 type LibrarySettings struct {
-	Folder    string `json:"default_folder"`
-	ZoteroDir string `json:"zotero_dir,omitempty"`
-	Source    string `json:"library_source,omitempty"`
+	Folder        string         `json:"default_folder,omitempty"`
+	ZoteroDir     string         `json:"zotero_dir,omitempty"`
+	Source        string         `json:"library_source,omitempty"`
+	Libraries     []LibraryEntry `json:"libraries"`
+	LastLibraryID string         `json:"last_library_id,omitempty"`
+	Onboarded     bool           `json:"library_onboarded,omitempty"`
+}
+
+type LibraryEntry struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	Path string `json:"path"`
 }
 
 var (
@@ -193,14 +204,23 @@ func (c *Config) ReadDefaultFolder() string {
 func (c *Config) ReadLibrarySettings() LibrarySettings {
 	dataMutex.Lock()
 	defer dataMutex.Unlock()
-	return c.LibrarySettings
+	return c.copyLibrarySettings()
 }
 
-func (c *Config) UpdateLibrarySettings(update func(*LibrarySettings)) error {
+func (c *Config) copyLibrarySettings() LibrarySettings {
+	settings := c.LibrarySettings
+	settings.Libraries = slices.Clone(settings.Libraries)
+	return settings
+}
+
+func (c *Config) UpdateLibrarySettings(update func(*LibrarySettings) error) error {
 	dataMutex.Lock()
 	defer dataMutex.Unlock()
 	next := *c
-	update(&next.LibrarySettings)
+	next.LibrarySettings = c.copyLibrarySettings()
+	if err := update(&next.LibrarySettings); err != nil {
+		return err
+	}
 	if err := next.saveToFileLocked(); err != nil {
 		return err
 	}

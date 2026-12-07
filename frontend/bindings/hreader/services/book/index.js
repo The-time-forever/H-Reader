@@ -18,9 +18,9 @@ export {
     BookInfo,
     Highlight,
     HighlightRect,
+    LibraryList,
     Note,
     ZoteroCollection,
-    ZoteroConnection,
     ZoteroLibrary,
     ZoteroPDF
 } from "./models.js";

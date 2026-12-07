@@ -33,73 +33,101 @@ func createZoteroCandidate(t *testing.T, root string) string {
 	return storage
 }
 
-func TestFindAndConnectZotero(t *testing.T) {
+func TestSavedLibrariesPersistIndependently(t *testing.T) {
 	home := isolateLibrarySettings(t)
 	service := &BookService{}
-	if found := service.FindZoteroLibrary(); found != (ZoteroConnection{}) {
-		t.Fatalf("unexpected initial connection: %+v", found)
+	if err := os.Mkdir(filepath.Join(home, "Papers"), 0700); err != nil {
+		t.Fatal(err)
 	}
-
+	backup := filepath.Join(home, "Zotero Backup")
+	createZoteroCandidate(t, backup)
 	defaultRoot := filepath.Join(home, "Zotero")
-	createZoteroCandidate(t, defaultRoot)
-	if found := service.FindZoteroLibrary(); found != (ZoteroConnection{Path: defaultRoot}) {
-		t.Fatalf("default location should be offered without activating: %+v", found)
-	}
+	storage := createZoteroCandidate(t, defaultRoot)
 
-	ordinary := t.TempDir()
-	if err := service.selectFolderLibrary(ordinary); err != nil {
+	ordinary, err := service.AddLibrary(folderSource, backup)
+	if err != nil {
 		t.Fatal(err)
 	}
-	customRoot := filepath.Join(home, "Custom Zotero")
-	storage := createZoteroCandidate(t, customRoot)
-	if path, err := service.ConnectZotero(storage); err != nil || path != customRoot {
-		t.Fatalf("connecting via storage: %q, %v", path, err)
+	papers, err := service.AddLibrary("auto", filepath.Join(home, "Papers"))
+	if err != nil || papers.Kind != folderSource {
+		t.Fatalf("adding a PDF folder: %+v, %v", papers, err)
 	}
-	if _, err := service.ConnectZotero(ordinary); err == nil {
-		t.Fatal("accepted a folder without a Zotero database")
+	zotero, err := service.AddLibrary("auto", storage)
+	if err != nil || zotero.Path != defaultRoot || zotero.Kind != zoteroSource {
+		t.Fatalf("adding Zotero via storage: %+v, %v", zotero, err)
+	}
+	duplicate, err := service.AddLibrary(zoteroSource, defaultRoot)
+	if err != nil || duplicate.ID != zotero.ID {
+		t.Fatalf("duplicate record: %+v, %v", duplicate, err)
+	}
+	if path := service.FindZoteroLibrary(); path != defaultRoot {
+		t.Fatalf("saved ordinary folder affected Zotero discovery: %q", path)
+	}
+	if initial, err := service.GetLibraryList(); err != nil || initial.LastID != "" || !initial.NeedsOnboarding {
+		t.Fatalf("adding should not update last opened: %+v, %v", initial, err)
+	}
+	if err := service.RememberLibrary(zotero.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.RemoveLibrary(ordinary.ID); err != nil {
+		t.Fatal(err)
 	}
 	config.InvalidateConfigCache()
-	if found := service.FindZoteroLibrary(); found != (ZoteroConnection{Path: customRoot, Active: true}) {
-		t.Fatalf("custom location should take priority and resume after restart: %+v", found)
+	state, err := service.GetLibraryList()
+	if err != nil || len(state.Entries) != 2 || state.Entries[0].ID != papers.ID || state.LastID != zotero.ID {
+		t.Fatalf("unexpected state after restart: %+v, %v", state, err)
 	}
-	if got := service.GetScanDir(); got != ordinary {
-		t.Fatalf("folder source was overwritten: %q", got)
+	if _, err := os.Stat(filepath.Join(backup, "zotero.sqlite")); err != nil {
+		t.Fatalf("removed record affected its files: %v", err)
 	}
-	if err := service.UseFolderLibrary(); err != nil {
+	if err := service.RemoveLibrary(zotero.ID); err != nil {
 		t.Fatal(err)
 	}
-	config.InvalidateConfigCache()
-	if found := service.FindZoteroLibrary(); found != (ZoteroConnection{Path: customRoot}) {
-		t.Fatalf("folder mode should retain the connection for later: %+v", found)
+	if err := service.RememberLibrary(zotero.ID); err == nil {
+		t.Fatal("remembered a removed entry")
 	}
-	if err := os.Rename(customRoot, filepath.Join(home, "Moved Zotero")); err != nil {
-		t.Fatal(err)
-	}
-	if found := service.FindZoteroLibrary(); found != (ZoteroConnection{Path: defaultRoot, MissingPath: customRoot}) {
-		t.Fatalf("missing path should be reported and default offered: %+v", found)
+	if state, err := service.GetLibraryList(); err != nil || state.LastID != "" || state.NeedsOnboarding {
+		t.Fatalf("removing last book should clear the record: %+v, %v", state, err)
 	}
 }
 
-func TestLegacyZoteroFolderRemainsAvailable(t *testing.T) {
-	home := isolateLibrarySettings(t)
-	legacy := filepath.Join(home, "Old Zotero")
-	createZoteroCandidate(t, legacy)
-	if err := config.GetConfig().UpdateLibrarySettings(func(settings *config.LibrarySettings) {
-		settings.Folder = legacy
-	}); err != nil {
-		t.Fatal(err)
-	}
-	config.InvalidateConfigCache()
-	service := &BookService{}
-	if found := service.FindZoteroLibrary(); found != (ZoteroConnection{Path: legacy, Active: true}) {
-		t.Fatalf("old selected Zotero root should still open: %+v", found)
-	}
-	folder := t.TempDir()
-	if err := service.selectFolderLibrary(folder); err != nil {
-		t.Fatal(err)
-	}
-	config.InvalidateConfigCache()
-	if found := service.FindZoteroLibrary(); found != (ZoteroConnection{Path: legacy}) || service.GetScanDir() != folder {
-		t.Fatalf("switching should preserve both library directories: %+v", found)
+func TestMigrateSavedLibrarySettings(t *testing.T) {
+	for _, source := range []string{folderSource, zoteroSource, ""} {
+		t.Run(source, func(t *testing.T) {
+			home := isolateLibrarySettings(t)
+			folder := filepath.Join(home, "Old Folder")
+			zotero := filepath.Join(home, "Old Zotero")
+			createZoteroCandidate(t, zotero)
+			if source == "" {
+				folder = zotero
+				zotero = ""
+			}
+			if err := config.GetConfig().UpdateLibrarySettings(func(settings *config.LibrarySettings) error {
+				settings.Folder, settings.ZoteroDir, settings.Source = folder, zotero, source
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			a := &BookService{}
+			state, err := a.GetLibraryList()
+			if err != nil {
+				t.Fatal(err)
+			}
+			index, kind, count := 0, folderSource, 2
+			switch source {
+			case zoteroSource:
+				index, kind = 1, zoteroSource
+			case "":
+				kind, count = zoteroSource, 1
+			}
+			if len(state.Entries) != count || state.Entries[index].ID != state.LastID || state.Entries[index].Kind != kind || state.NeedsOnboarding {
+				t.Fatalf("unexpected migrated state: %+v", state)
+			}
+			config.InvalidateConfigCache()
+			reopened, err := a.GetLibraryList()
+			if err != nil || reopened.LastID != state.LastID {
+				t.Fatalf("migration should persist once: %+v, %v", reopened, err)
+			}
+		})
 	}
 }

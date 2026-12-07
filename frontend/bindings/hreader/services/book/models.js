@@ -6,6 +6,10 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as config$0 from "../config/models.js";
+
 /**
  * Annotation 大头针数据结构
  */
@@ -248,6 +252,52 @@ export class HighlightRect {
     }
 }
 
+export class LibraryList {
+    /**
+     * Creates a new LibraryList instance.
+     * @param {Partial<LibraryList>} [$$source = {}] - The source object to create the LibraryList.
+     */
+    constructor($$source = {}) {
+        if (!("entries" in $$source)) {
+            /**
+             * @member
+             * @type {config$0.LibraryEntry[]}
+             */
+            this["entries"] = [];
+        }
+        if (!("lastId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["lastId"] = "";
+        }
+        if (!("needsOnboarding" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["needsOnboarding"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LibraryList instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {LibraryList}
+     */
+    static createFrom($$source = {}) {
+        const $$createField0_0 = $$createType3;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("entries" in $$parsedSource) {
+            $$parsedSource["entries"] = $$createField0_0($$parsedSource["entries"]);
+        }
+        return new LibraryList(/** @type {Partial<LibraryList>} */($$parsedSource));
+    }
+}
+
 export class Note {
     /**
      * Creates a new Note instance.
@@ -374,48 +424,6 @@ export class ZoteroCollection {
     }
 }
 
-export class ZoteroConnection {
-    /**
-     * Creates a new ZoteroConnection instance.
-     * @param {Partial<ZoteroConnection>} [$$source = {}] - The source object to create the ZoteroConnection.
-     */
-    constructor($$source = {}) {
-        if (!("path" in $$source)) {
-            /**
-             * @member
-             * @type {string}
-             */
-            this["path"] = "";
-        }
-        if (!("active" in $$source)) {
-            /**
-             * @member
-             * @type {boolean}
-             */
-            this["active"] = false;
-        }
-        if (!("missingPath" in $$source)) {
-            /**
-             * @member
-             * @type {string}
-             */
-            this["missingPath"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ZoteroConnection instance from a string or object.
-     * @param {any} [$$source = {}]
-     * @returns {ZoteroConnection}
-     */
-    static createFrom($$source = {}) {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new ZoteroConnection(/** @type {Partial<ZoteroConnection>} */($$parsedSource));
-    }
-}
-
 export class ZoteroLibrary {
     /**
      * Creates a new ZoteroLibrary instance.
@@ -460,8 +468,8 @@ export class ZoteroLibrary {
      * @returns {ZoteroLibrary}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType3;
-        const $$createField1_0 = $$createType5;
+        const $$createField0_0 = $$createType5;
+        const $$createField1_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("collections" in $$parsedSource) {
             $$parsedSource["collections"] = $$createField0_0($$parsedSource["collections"]);
@@ -510,8 +518,8 @@ export class ZoteroPDF {
      * @returns {ZoteroPDF}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType6;
-        const $$createField2_0 = $$createType7;
+        const $$createField0_0 = $$createType8;
+        const $$createField2_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("book" in $$parsedSource) {
             $$parsedSource["book"] = $$createField0_0($$parsedSource["book"]);
@@ -526,9 +534,11 @@ export class ZoteroPDF {
 // Private type creation functions
 const $$createType0 = HighlightRect.createFrom;
 const $$createType1 = $Create.Array($$createType0);
-const $$createType2 = ZoteroCollection.createFrom;
+const $$createType2 = config$0.LibraryEntry.createFrom;
 const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = ZoteroPDF.createFrom;
+const $$createType4 = ZoteroCollection.createFrom;
 const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = BookInfo.createFrom;
-const $$createType7 = $Create.Array($Create.Any);
+const $$createType6 = ZoteroPDF.createFrom;
+const $$createType7 = $Create.Array($$createType6);
+const $$createType8 = BookInfo.createFrom;
+const $$createType9 = $Create.Array($Create.Any);
