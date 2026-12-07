@@ -86,7 +86,12 @@ export function useLibrary(bookService) {
 
   async function addLibrary(kind, path) {
     const entry = await bookService.AddLibrary(kind, path);
-    if (!libraries.value.some(item => item.id === entry.id)) libraries.value.push(entry);
+    const index = libraries.value.findIndex(item => item.id === entry.id);
+    if (index === -1) {
+      libraries.value.push(entry);
+    } else {
+      libraries.value[index] = entry;
+    }
     return entry;
   }
 

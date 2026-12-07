@@ -72,6 +72,21 @@ test('adding opens the folder picker directly and saves the identified type with
   assert.deepEqual(service.remembered, []);
 });
 
+test('reselecting an old library updates its type in the list without opening it', async t => {
+  const pending = { ...zotero, kind: 'pending' };
+  const service = mockService([pending, folder]);
+  service.ChooseDir = async () => pending.path;
+  service.AddLibrary = async () => zotero;
+  const library = mountLibrary(t, service);
+  await flush();
+
+  await library.chooseFolder();
+
+  assert.deepEqual(library.libraries.value, [zotero, folder]);
+  assert.equal(library.activeLibrary.value, null);
+  assert.deepEqual(service.reads, []);
+});
+
 test('first-run guide completes only after opening a library successfully', async t => {
   const service = mockService();
   service.GetLibraryList = async () => ({ entries: [folder], lastId: '', needsOnboarding: true });
