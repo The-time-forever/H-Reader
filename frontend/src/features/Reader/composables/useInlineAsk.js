@@ -1,3 +1,4 @@
+import { noticePdfMarkerShortcut } from './noticePdfMarkerShortcut.js';
 import { pdfScreenshotRegions } from '../../ChatPanel/composables/pdfScreenshotRegions.js';
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { Events } from '@wailsio/runtime';
@@ -137,6 +138,7 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
         sessions.set(view.id, view);
         const { pageNum, x, y } = created.anchor;
         markers.value = [...markers.value, { id: view.id, pageNum, x, y }];
+        noticePdfMarkerShortcut();
       }
     }
     if (view.stopping || view.version !== bookVersion) return false;

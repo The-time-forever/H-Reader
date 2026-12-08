@@ -119,6 +119,7 @@
  */
 
 import { computed, nextTick, ref, watch } from 'vue';
+import { sidebarShortcutLabel } from '../../../composables/keyboardPlatform.js';
 import { sidebarSendShortcut } from '../../../composables/useChatShortcut';
 import { previewImage } from '../../../composables/useImagePreview';
 
@@ -230,9 +231,7 @@ const modelOptions = ref(null);
 const modelPickerOpen = ref(false);
 const expandedModelGroups = ref(new Set());
 const modelGroups = computed(() => props.modelProfiles.filter(profile => profile.hasKey && profile.models.length));
-const shortcutLabel = computed(() => sidebarSendShortcut.value === 'enter'
-  ? 'Enter 发送 · ⌘ / Ctrl + Enter 换行'
-  : '⌘ / Ctrl + Enter 发送 · Enter 换行');
+const shortcutLabel = computed(() => sidebarShortcutLabel(sidebarSendShortcut.value));
 
 const isSelectedModel = (profileId, model) =>
   props.modelSelection.profileId === profileId && props.modelSelection.model === model;

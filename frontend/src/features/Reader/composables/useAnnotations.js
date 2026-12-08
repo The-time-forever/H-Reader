@@ -1,3 +1,4 @@
+import { noticePdfMarkerShortcut } from './noticePdfMarkerShortcut.js';
 import { ref } from 'vue';
 import { BookService, AnnotationService } from '../../../../bindings/hreader/services/book';
 import { v4 as uuidv4 } from 'uuid';
@@ -71,7 +72,10 @@ export function useAnnotations(bookPathRef, emitNavigateToMessage) {
 
         try {
             await AnnotationService.AddAnnotation(bookPath, annotation);
-            if (bookPath === bookPathRef.value) annotations.value.push(annotation);
+            if (bookPath === bookPathRef.value) {
+                annotations.value.push(annotation);
+                noticePdfMarkerShortcut();
+            }
             console.log('大头针添加成功:', annotation.id);
             return annotation;
         } catch (err) {

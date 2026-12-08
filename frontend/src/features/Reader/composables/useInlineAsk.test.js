@@ -9,7 +9,7 @@ const source = readFileSync(new URL('./useInlineAsk.js', import.meta.url), 'utf8
   .replace(/^import .*;\n|^export /gm, '');
 const load = new Function('computed', 'onBeforeUnmount', 'reactive', 'ref', 'watch', 'Events', 'ChatService',
   'applyStreamChunks', 'createStreamEventBuffer', 'newStreamRequestID', 'pdfScreenshotRegions', 'useChatInput',
-  'listenForPdfTools', `${source}\nreturn useInlineAsk;`);
+  'listenForPdfTools', 'noticePdfMarkerShortcut', `${source}\nreturn useInlineAsk;`);
 
 test('stopping inline answers preserves the composer and ignores callbacks after retry', async () => {
   const handlers = new Map();
@@ -17,6 +17,7 @@ test('stopping inline answers preserves the composer and ignores callbacks after
   const cancelled = [];
   const controllers = [];
   let id = 0;
+  let notices = 0;
   const useInlineAsk = load(computed, onBeforeUnmount, reactive, ref, watch, {
     On(name, callback) {
       handlers.set(name, callback);
@@ -28,7 +29,7 @@ test('stopping inline answers preserves the composer and ignores callbacks after
     StartInlineQuestion: async (...args) => sent.push(args),
     CancelChatQuestion: async requestID => { cancelled.push(requestID); return true; },
   }, applyStreamChunks, createStreamEventBuffer, () => `request-${++id}`, pdfScreenshotRegions,
-  () => ({ attachments: ref([]) }), ({ signal }) => { controllers.push(signal); return () => {}; });
+  () => ({ attachments: ref([]) }), ({ signal }) => { controllers.push(signal); return () => {}; }, () => { notices++; });
   let inline;
   const renderer = createRenderer({ createComment: () => ({}), insert() {}, remove() {},
     parentNode: () => null, nextSibling: () => null });
@@ -74,6 +75,7 @@ test('stopping inline answers preserves the composer and ignores callbacks after
       'request-2', { documentId: 'pdf', anchors: [selection], imageRegions: [], tools: true, vision: false }]);
     handlers.get('inline_chat_done:request-2')({ data: { messages: [{ content: 'new reply' }] } });
     assert.equal(view.messages[0].content, 'new reply');
+    assert.equal(notices, 1);
     assert.equal(view.question, '');
   } finally { app.unmount(); }
 });
