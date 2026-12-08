@@ -11,7 +11,7 @@ const props = defineProps({
   conversation: { type: Object, required: true },
   pageCanvas: { type: Object, default: null },
 });
-const emit = defineEmits(['close', 'send', 'update:question', 'retry', 'save-note']);
+const emit = defineEmits(['close', 'send', 'stop', 'update:question', 'retry', 'save-note']);
 const { renderMarkdown } = useTools();
 
 const dialog = ref(null);
@@ -259,7 +259,7 @@ function handleKeydown(event) {
           <label><input v-model="conversation.pdfTools" type="checkbox" :disabled="conversation.sending"> 允许 AI 查阅 PDF</label>
           <label v-if="conversation.pdfTools"><input v-model="conversation.pdfVision" type="checkbox" :disabled="conversation.sending"> 允许 AI 自行截图</label>
         </div>
-        <form @submit.prevent="emit('send')">
+        <form @submit.prevent="conversation.sending ? emit('stop') : emit('send')">
           <textarea
             ref="input"
             :value="conversation.question"
@@ -270,8 +270,8 @@ function handleKeydown(event) {
             @input="emit('update:question', $event.target.value)"
             @paste="conversation.pasteImage"
           />
-          <button class="inline-send" type="submit" :disabled="conversation.sending || conversation.processingPaste">
-            {{ conversation.sending ? '发送中…' : '发送' }}
+          <button class="inline-send" type="submit" :disabled="conversation.sending ? conversation.stopping : conversation.processingPaste">
+            {{ conversation.sending ? '停止' : '发送' }}
           </button>
         </form>
       </template>

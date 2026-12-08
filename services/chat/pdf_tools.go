@@ -132,26 +132,11 @@ func (c *ChatService) StreamPdfSessionQuestion(request PDFQuestion) error {
 	if err := request.validateScreenshotRegions(len(request.Images)); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	if _, exists := c.pdfRequests.LoadOrStore(request.RequestID, cancel); exists {
-		cancel()
-		return fmt.Errorf("PDF request is already active")
-	}
-	done := func() {
-		c.pdfRequests.Delete(request.RequestID)
-		cancel()
-	}
-	err := c.streamSessionQuestion("book", request.BookPath, request.SessionID, request.Message, request.Images, request.RequestID, &request, ctx, done)
-	if err != nil {
-		done()
-	}
-	return err
+	return c.streamSessionQuestion("book", request.BookPath, request.SessionID, request.Message, request.Images, request.RequestID, &request)
 }
 
 func (c *ChatService) CancelPdfQuestion(requestID string) {
-	if cancel, ok := c.pdfRequests.Load(requestID); ok {
-		cancel.(context.CancelFunc)()
-	}
+	c.CancelChatQuestion(requestID)
 }
 
 func (c *ChatService) SubmitPdfToolResult(result PDFToolResult) {

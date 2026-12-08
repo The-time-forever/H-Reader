@@ -15,6 +15,16 @@ import * as llmkit$0 from "../../llmkit/models.js";
 import * as $models from "./models.js";
 
 /**
+ * CancelChatQuestion stops an active stream and waits for it to release its
+ * session. Once saving starts, the completed round wins the race.
+ * @param {string} id
+ * @returns {$CancellablePromise<boolean>}
+ */
+export function CancelChatQuestion(id) {
+    return $Call.ByID(717409399, id);
+}
+
+/**
  * @param {string} requestID
  * @returns {$CancellablePromise<void>}
  */
@@ -326,6 +336,21 @@ export function SetSessionContextBudget(scopeType, bookPath, sessionID, budget) 
     return $Call.ByID(965985315, scopeType, bookPath, sessionID, budget).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType9($result);
     }));
+}
+
+/**
+ * StartInlineQuestion acknowledges registration before the frontend can
+ * request cancellation and reports the result on request-specific events.
+ * @param {string} bookPath
+ * @param {string} id
+ * @param {string} question
+ * @param {string[]} images
+ * @param {string} requestID
+ * @param {$models.PDFQuestion | null} pdf
+ * @returns {$CancellablePromise<void>}
+ */
+export function StartInlineQuestion(bookPath, id, question, images, requestID, pdf) {
+    return $Call.ByID(2670678516, bookPath, id, question, images, requestID, pdf);
 }
 
 /**

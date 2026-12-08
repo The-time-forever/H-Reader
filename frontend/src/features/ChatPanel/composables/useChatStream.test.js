@@ -18,7 +18,7 @@ for (const mode of ['insert', 'ask', 'explain']) {
       let reads = 0;
       const useChatStream = load(ref, watch, onBeforeUnmount, { On: () => () => {} }, {
         StreamPdfSessionQuestion: async request => sent.push(request),
-        CancelPdfQuestion: async () => {},
+        CancelChatQuestion: async () => true,
       }, () => () => {}, createStreamEventBuffer, () => 'request', pdfScreenshotRegions, applyStreamChunks);
       const anchor = { documentId: 'document', quote: 'unique selected words', regions: [{ page: 5,
         rects: [[40, 600, 160, 612]], part: 'left', layout: 'left-right' }] };
@@ -63,10 +63,16 @@ for (const mode of ['insert', 'ask', 'explain']) {
 
 function mountSender(anchors, sendRequest = async () => {}, initialAttachments = []) {
   const sent = [];
-  const useChatStream = load(ref, watch, onBeforeUnmount, { On: () => () => {} }, {
+  const cancelled = [];
+  const events = new Map();
+  let requestNumber = 0;
+  const useChatStream = load(ref, watch, onBeforeUnmount, { On(name, handler) {
+    events.set(name, handler);
+    return () => events.delete(name);
+  } }, {
     StreamPdfSessionQuestion: async request => { sent.push(request); await sendRequest(request); },
-    CancelPdfQuestion: async () => {},
-  }, () => () => {}, createStreamEventBuffer, () => 'multi-request', pdfScreenshotRegions, applyStreamChunks);
+    CancelChatQuestion: async id => { cancelled.push(id); return true; },
+  }, () => () => {}, createStreamEventBuffer, () => `request-${++requestNumber}`, pdfScreenshotRegions, applyStreamChunks);
   const messages = ref([]);
   const sending = ref(false);
   const draft = ref('Compare these selections');
@@ -84,7 +90,7 @@ function mountSender(anchors, sendRequest = async () => {}, initialAttachments =
     return () => null;
   } });
   app.mount({});
-  return { app, chat, sent, messages, draft, attachments, selections, error, sending };
+  return { app, chat, sent, cancelled, events, messages, draft, attachments, selections, error, sending };
 }
 
 const multipleAnchors = [1, 3].map(page => ({ documentId: 'document', quote: `quote ${page}`,
@@ -182,6 +188,7 @@ for (const outcome of ['success', 'failure', 'switched-book']) {
     let refreshes = 0;
     const useChatStream = load(ref, watch, onBeforeUnmount, { On: () => () => {} }, {
       StreamSessionQuestion: async () => {},
+      CancelChatQuestion: async () => true,
     }, () => () => {}, createStreamEventBuffer, () => 'pin-request', pdfScreenshotRegions, applyStreamChunks);
     const props = { scopeType: 'book', bookPath: '/test.pdf', readerRef: {
       loadAnnotations: async () => { refreshes++; },
@@ -237,4 +244,36 @@ test('shared stream processing replaces retry text and clears status when ordere
   assert.deepEqual(answer, { content: 'partial', status: '' });
   applyStreamChunks(answer, accept({ sequence: 1, text: '', status: '正在重试', reset: true }));
   assert.deepEqual(answer, { content: 'final', status: '' });
+});
+
+
+test('stopping restores text, attachments and selections and ignores callbacks from the previous attempt', async () => {
+  const image = { compressedDataUrl: 'data:image/png;base64,picture' };
+  const view = mountSender(multipleAnchors, undefined, [image]);
+  try {
+    await view.chat.sendMessage();
+    const lateChunk = view.events.get('chat_chunk:request-1');
+    const lateDone = view.events.get('chat_done:request-1');
+    const lateError = view.events.get('chat_stream_error:request-1');
+    await lateChunk({ data: { sequence: 0, text: 'partial' } });
+    assert.equal(view.messages.value.at(-1).content, 'partial');
+
+    await view.chat.stopMessage();
+    assert.deepEqual(view.cancelled, ['request-1']);
+    assert.deepEqual(view.messages.value, []);
+    assert.equal(view.draft.value, 'Compare these selections');
+    assert.deepEqual(view.attachments.value, [image]);
+    assert.deepEqual(view.selections.value, multipleAnchors);
+    assert.equal(view.sending.value, false);
+
+    await view.chat.sendMessage();
+    await lateChunk({ data: { sequence: 0, text: 'stopped reply' } });
+    await lateDone({ data: 'stopped reply' });
+    await lateError({ data: 'stopped error' });
+    assert.equal(view.messages.value.at(-1).content, '');
+    assert.equal(view.sending.value, true);
+    assert.equal(view.error.value, '');
+    assert.deepEqual(view.sent[1], { ...view.sent[0], requestId: 'request-2' });
+    await view.chat.stopMessage();
+  } finally { view.app.unmount(); }
 });

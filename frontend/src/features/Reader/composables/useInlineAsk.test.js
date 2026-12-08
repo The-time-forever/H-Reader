@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { computed, createRenderer, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { applyStreamChunks, createStreamEventBuffer } from '../../ChatPanel/composables/streamChunks.js';
+import { pdfScreenshotRegions } from '../../ChatPanel/composables/pdfScreenshotRegions.js';
+
+const source = readFileSync(new URL('./useInlineAsk.js', import.meta.url), 'utf8')
+  .replace(/^import .*;\n|^export /gm, '');
+const load = new Function('computed', 'onBeforeUnmount', 'reactive', 'ref', 'watch', 'Events', 'ChatService',
+  'applyStreamChunks', 'createStreamEventBuffer', 'newStreamRequestID', 'pdfScreenshotRegions', 'useChatInput',
+  'listenForPdfTools', `${source}\nreturn useInlineAsk;`);
+
+test('stopping inline answers preserves the composer and ignores callbacks after retry', async () => {
+  const handlers = new Map();
+  const sent = [];
+  const cancelled = [];
+  const controllers = [];
+  let id = 0;
+  const useInlineAsk = load(computed, onBeforeUnmount, reactive, ref, watch, {
+    On(name, callback) {
+      handlers.set(name, callback);
+      return () => handlers.delete(name);
+    },
+  }, {
+    ListInlineConversations: async () => [],
+    CreateInlineConversation: async (path, anchor) => ({ id: 'thread', anchor }),
+    StartInlineQuestion: async (...args) => sent.push(args),
+    CancelChatQuestion: async requestID => { cancelled.push(requestID); return true; },
+  }, applyStreamChunks, createStreamEventBuffer, () => `request-${++id}`, pdfScreenshotRegions,
+  () => ({ attachments: ref([]) }), ({ signal }) => { controllers.push(signal); return () => {}; });
+  let inline;
+  const renderer = createRenderer({ createComment: () => ({}), insert() {}, remove() {},
+    parentNode: () => null, nextSibling: () => null });
+  const app = renderer.createApp({ setup() {
+    inline = useInlineAsk(ref('/test.pdf'), () => ({
+      documentId: () => 'pdf',
+      inlinePdfContext: anchor => ({ documentId: 'pdf', anchors: [anchor.selection] }),
+    }));
+    return () => null;
+  } });
+  app.mount({});
+  try {
+    const selection = { quote: 'Selected passage' };
+    const image = { compressedDataUrl: 'data:image/jpeg;base64,image' };
+    inline.openNew({ pageNum: 1, x: 0.5, y: 0.5 }, selection.quote, selection);
+    const view = inline.active.value;
+    view.question = '  Original question  ';
+    view.attachments = [image];
+    await inline.send(view);
+    const lateChunk = handlers.get('inline_chat_chunk:request-1');
+    const lateDone = handlers.get('inline_chat_done:request-1');
+    const lateError = handlers.get('inline_chat_error:request-1');
+    lateChunk({ data: { sequence: 0, text: 'partial' } });
+    assert.equal(view.pending.answer.content, 'partial');
+    await inline.stop(view);
+
+    assert.deepEqual(cancelled, ['request-1']);
+    assert.equal(controllers[0].aborted, true);
+    assert.equal(view.pending, null);
+    assert.equal(view.sending, false);
+    assert.equal(view.question, '  Original question  ');
+    assert.deepEqual(view.attachments, [image]);
+    assert.deepEqual(view.anchor.selection, selection);
+    assert.deepEqual(view.messages, []);
+
+    await inline.send(view);
+    lateChunk({ data: { sequence: 0, text: 'stopped answer' } });
+    lateDone({ data: { messages: [{ content: 'stopped answer' }] } });
+    lateError({ data: 'stopped error' });
+    assert.equal(view.pending.answer.content, '');
+    assert.equal(view.error, '');
+    assert.deepEqual(sent[1], ['/test.pdf', 'thread', 'Original question', [image.compressedDataUrl],
+      'request-2', { documentId: 'pdf', anchors: [selection], imageRegions: [], tools: true, vision: false }]);
+    handlers.get('inline_chat_done:request-2')({ data: { messages: [{ content: 'new reply' }] } });
+    assert.equal(view.messages[0].content, 'new reply');
+    assert.equal(view.question, '');
+  } finally { app.unmount(); }
+});

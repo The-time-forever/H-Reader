@@ -16,16 +16,16 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
   const deletedIds = new Set();
   let bookVersion = 0;
   let nextViewKey = 0;
-  const pendingTools = new Set();
+  const requests = new Map();
 
-  function cancelPendingTools() {
-    for (const cancel of pendingTools) cancel();
+  function cancelPendingRequests() {
+    for (const { view } of requests.values()) void stop(view);
   }
 
-  onBeforeUnmount(cancelPendingTools);
+  onBeforeUnmount(cancelPendingRequests);
 
   watch(bookPath, async (path) => {
-    cancelPendingTools();
+    cancelPendingRequests();
     const version = ++bookVersion;
     active.value = null;
     markers.value = [];
@@ -75,7 +75,7 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
     return reactive({
       key: ++nextViewKey, id, anchor, messages: [], question: '', error: '',
       path: bookPath.value, version: bookVersion, pdfTools: true, pdfVision: false,
-      loading: false, loaded: !id, sending,
+      loading: false, loaded: !id, sending, stopping: false,
       attachments, addAttachmentFromDataUrl, pasteImage, removeAttachment, pasteFeedback, processingPaste, pending: null,
     });
   }
@@ -118,79 +118,104 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
     void load(view);
   }
 
-  async function send(view) {
-    const attachments = [...view.attachments];
+  function finish(attempt) {
+    const { view } = attempt;
+    if (requests.get(view.key) !== attempt) return;
+    requests.delete(view.key);
+    for (const dispose of attempt.disposers) dispose();
+    view.pending = null;
+    view.stopping = false;
+    view.sending = false;
+  }
+
+  async function start(attempt, attachments, question) {
+    const { view, requestID, disposers } = attempt;
+    if (!view.id) {
+      const created = await ChatService.CreateInlineConversation(view.path, view.anchor);
+      view.id = created.id;
+      if (view.version === bookVersion) {
+        sessions.set(view.id, view);
+        const { pageNum, x, y } = created.anchor;
+        markers.value = [...markers.value, { id: view.id, pageNum, x, y }];
+      }
+    }
+    if (view.stopping || view.version !== bookVersion) return false;
+
     const images = attachments.map(image => image.compressedDataUrl);
-    const question = view.question.trim() || defaultInlineQuestion;
+    const acceptEvent = createStreamEventBuffer();
+    const onCurrent = (handler) => ({ data }) => {
+      if (requests.get(view.key) === attempt) handler(data);
+    };
+    view.pending = {
+      question: { role: 'user', content: question, attachments: images },
+      answer: { role: 'assistant', content: '', status: '思考中', streaming: true },
+    };
+    disposers.push(
+      Events.On(`inline_chat_chunk:${requestID}`, onCurrent(data => {
+        if (!view.stopping) applyStreamChunks(view.pending.answer, acceptEvent(data));
+      })),
+      Events.On(`inline_chat_done:${requestID}`, onCurrent(updated => {
+        view.messages = updated.messages;
+        view.question = '';
+        view.attachments = [];
+        finish(attempt);
+      })),
+      Events.On(`inline_chat_error:${requestID}`, onCurrent(error => {
+        view.error = `原地问失败：${error}`;
+        finish(attempt);
+      })),
+    );
+    const evidence = getPdfEvidence();
+    const imageRegions = pdfScreenshotRegions(attachments, evidence.documentId());
+    let pdf = null;
+    if (view.pdfTools || view.anchor.selection || imageRegions.length) {
+      const context = evidence.inlinePdfContext(view.anchor, view.path);
+      const controller = new AbortController();
+      const stopListening = listenForPdfTools({
+        requestID, documentId: context.documentId, bookPath: view.path,
+        execute: evidence.executeTool, signal: controller.signal,
+      });
+      disposers.push(() => {
+        controller.abort();
+        stopListening();
+      });
+      pdf = { ...context, imageRegions, tools: view.pdfTools, vision: view.pdfTools && view.pdfVision };
+    }
+    await ChatService.StartInlineQuestion(view.path, view.id, question, images, requestID, pdf);
+    return true;
+  }
+
+  async function send(view) {
     if (view.sending || view.processingPaste || !view.loaded || deletedIds.has(view.id)) return;
+    const attachments = [...view.attachments];
+    const question = view.question.trim() || defaultInlineQuestion;
     view.sending = true;
     view.error = '';
     view.pasteFeedback = '';
-    let unsubscribe;
-    let cleanupTools;
-
+    const attempt = { view, requestID: newStreamRequestID(), disposers: [] };
+    requests.set(view.key, attempt);
+    attempt.started = start(attempt, attachments, question);
     try {
-      if (!view.id) {
-        const created = await ChatService.CreateInlineConversation(view.path, view.anchor);
-        view.id = created.id;
-        if (view.version === bookVersion) {
-          sessions.set(view.id, view);
-          const { pageNum, x, y } = created.anchor;
-          markers.value = [...markers.value, { id: view.id, pageNum, x, y }];
-        }
-      }
-      const requestID = newStreamRequestID();
-      const acceptEvent = createStreamEventBuffer();
-      view.pending = {
-        question: { role: 'user', content: question, attachments: images },
-        answer: { role: 'assistant', content: '', status: '思考中', streaming: true },
-      };
-      unsubscribe = Events.On(`inline_chat_chunk:${requestID}`, event => {
-        const answer = view.pending?.answer;
-        if (!answer) return;
-        applyStreamChunks(answer, acceptEvent(event.data));
-      });
-      if (view.version !== bookVersion) return;
-      let updated;
-      const evidence = getPdfEvidence();
-      const imageRegions = pdfScreenshotRegions(attachments, evidence.documentId());
-      if (view.pdfTools || view.anchor.selection || imageRegions.length) {
-        const context = evidence.inlinePdfContext(view.anchor, view.path);
-        const controller = new AbortController();
-        const stopListening = listenForPdfTools({
-          requestID, documentId: context.documentId, bookPath: view.path,
-          execute: evidence.executeTool, signal: controller.signal,
-        });
-        const request = ChatService.StreamInlinePdfQuestion({
-          ...context, requestId: requestID, bookPath: view.path,
-          sessionId: view.id, message: question, images, imageRegions,
-          tools: view.pdfTools, vision: view.pdfTools && view.pdfVision,
-        });
-        cleanupTools = () => {
-          controller.abort();
-          stopListening();
-          pendingTools.delete(cancel);
-        };
-        const cancel = () => {
-          cleanupTools();
-          request.cancel();
-        };
-        pendingTools.add(cancel);
-        updated = await request;
-      } else {
-        updated = await ChatService.StreamInlineQuestion(view.path, view.id, question, images, requestID);
-      }
-      if (view.version !== bookVersion) return;
-      view.messages = updated.messages;
-      view.question = '';
-      view.attachments = [];
+      if (!await attempt.started && !view.stopping) finish(attempt);
     } catch (error) {
+      if (requests.get(view.key) !== attempt) return;
       view.error = `原地问失败：${error?.message || error}`;
+      finish(attempt);
+    }
+  }
+
+  async function stop(view) {
+    const attempt = requests.get(view.key);
+    if (!attempt || view.stopping) return;
+    view.stopping = true;
+    try {
+      const started = await attempt.started;
+      if (requests.get(view.key) !== attempt) return;
+      if (!started || await ChatService.CancelChatQuestion(attempt.requestID)) finish(attempt);
+    } catch (error) {
+      if (requests.get(view.key) === attempt) view.error = `停止失败：${error?.message || error}`;
     } finally {
-      cleanupTools?.();
-      unsubscribe?.();
-      view.pending = null;
-      view.sending = false;
+      if (requests.get(view.key) === attempt) view.stopping = false;
     }
   }
 
@@ -210,5 +235,5 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
     active.value = null;
   }
 
-  return { active, markersByPage, loadError, openNew, openScreenshot, openSaved, close, send, load, remove };
+  return { active, markersByPage, loadError, openNew, openScreenshot, openSaved, close, send, stop, load, remove };
 }

@@ -14,7 +14,7 @@ type ChatService struct {
 	sidebar        apiRoute
 	inline         apiRoute
 	notes          *book.NoteService
-	pdfRequests    sync.Map
+	streamRequests sync.Map
 	pdfCalls       sync.Map
 	inlineRequests sync.Map // Absolute session path -> active request.
 }

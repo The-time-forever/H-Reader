@@ -96,9 +96,9 @@
         </div>
       </div>
       <span class="composer-shortcut" :title="shortcutLabel">{{ shortcutLabel }}</span>
-      <!-- 发送按钮：发送中时禁用 -->
-      <button class="chat-header-btn primary" type="button" @click="sendMessage" :disabled="sending || sendDisabled">
-        {{ sending ? '发送中…' : '发送' }}
+      <!-- 发送和停止共用一个按钮 -->
+      <button class="chat-header-btn primary" type="button" @click="sending ? emit('stop-message') : sendMessage()" :disabled="sending ? stopping : sendDisabled">
+        {{ sending ? '停止' : '发送' }}
       </button>
     </div>
 
@@ -141,6 +141,7 @@ const props = defineProps({
     type: Array,
     required: true
   },
+  stopping: Boolean,
   /** 是否正在发送消息 */
   sending: {
     type: Boolean,
@@ -218,6 +219,7 @@ const formatFileSize = (bytes) => {
 const emit = defineEmits([
   /** 用户点击发送按钮时触发 */
   'send-message',
+  'stop-message',
   /** 输入内容变化时触发（用于 v-model 双向绑定） */
   'update:draft',
   'select-model',

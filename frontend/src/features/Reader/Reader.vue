@@ -141,6 +141,7 @@ const {
   openSaved: openSavedInlineAsk,
   close: closeInlineAsk,
   send: sendInlineQuestion,
+  stop: stopInlineQuestion,
   load: loadInlineConversation,
   remove: removeInlineConversation,
 } = useInlineAsk(bookPathRef, () => pdfEvidence);
@@ -828,6 +829,7 @@ defineExpose({
       :page-canvas="pageCanvasRefs[inlineAsk.anchor.pageNum]"
       @close="closeInlineAsk"
       @send="sendInlineQuestion(inlineAsk)"
+      @stop="stopInlineQuestion(inlineAsk)"
       @retry="loadInlineConversation(inlineAsk)"
       @update:question="inlineAsk.question = $event"
       @save-note="saveInlineAnswerAsNote"

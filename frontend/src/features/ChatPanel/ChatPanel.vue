@@ -96,6 +96,7 @@
         @update:draft="draft = $event"
         :attachments="attachments"
         :sending="sending"
+        :stopping="stopping"
         :send-disabled="changingContextBudget || returningToSessions || switchingModel || savingApiSettings"
         :model-profiles="apiSettings.profiles"
         :model-selection="apiSettings.selections.sidebar"
@@ -108,6 +109,7 @@
         :handle-file-input="handleFileInput"
         :update-attachment-quality="updateAttachmentQuality"
         @send-message="sendMessage"
+        @stop-message="stopMessage"
       >
         <template #options>
           <PdfSelectionList :anchors="pdfDraftAnchors" compact removable @remove="removePdfSelection" />
@@ -383,6 +385,8 @@ const {
   streamInputEstimate,
   resetStreamingState,
   sendMessage: sendStreamMessage,
+  stopMessage,
+  stopping,
   onStreamChunk,
   onStreamDone,
   onStreamError,
