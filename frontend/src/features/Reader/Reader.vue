@@ -35,6 +35,7 @@ import InlineAskPopup from './components/InlineAskPopup.vue';
 import { useInlineAsk } from './composables/useInlineAsk';
 import { usePdfFind } from './composables/usePdfFind';
 import { usePdfLinks } from './composables/usePdfLinks';
+import { usePdfMarkerAvoidance } from './composables/usePdfMarkerAvoidance.js';
 import { useHighlights } from './composables/useHighlights';
 import { useNotes } from './composables/useNotes';
 
@@ -50,6 +51,7 @@ const emit = defineEmits(['loaded', 'pagechange', 'navigate-to-message']);
 
 // DOM 元素引用
 const readerContainer = ref(null); // 阅读器容器元素
+const { markersAvoidPointer, onTextPointerDown } = usePdfMarkerAvoidance();
 const pdfCanvas = ref(null); // PDF 画布容器元素(所有画布)
 
 // PDF 文档管理 - 负责加载和解析 PDF 文件
@@ -753,10 +755,11 @@ defineExpose({
   <div 
     class="reader-view" 
     ref="readerContainer"
-    :class="{ 'selection-mode': isSelectingMode }"
+    :class="{ 'selection-mode': isSelectingMode, 'markers-avoid-pointer': markersAvoidPointer }"
     @click="handleReaderClick"
     @contextmenu="handleReaderContextMenu"
     @pointermove="onLinkPointerMove"
+    @pointerdown.capture="onTextPointerDown"
     @pointerdown="onLinkPointerDown"
     @pointerleave="hideLinkPreview"
     @scroll.passive="hideLinkPreview"
@@ -887,6 +890,11 @@ defineExpose({
 
 
 <style>
+.reader-view.markers-avoid-pointer .pdf-page-marker {
+  pointer-events: none;
+  opacity: 0.25;
+}
+
 
 
 .pdf-screenshot-selection {
