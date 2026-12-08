@@ -18,6 +18,7 @@ export {
     BookInfo,
     Highlight,
     HighlightRect,
+    LibraryList,
     Note,
     SelectionRegion,
     ZoteroCollection,

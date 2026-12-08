@@ -6,6 +6,10 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as config$0 from "../config/models.js";
+
 /**
  * Annotation 大头针数据结构
  */
@@ -266,6 +270,52 @@ export class HighlightRect {
     }
 }
 
+export class LibraryList {
+    /**
+     * Creates a new LibraryList instance.
+     * @param {Partial<LibraryList>} [$$source = {}] - The source object to create the LibraryList.
+     */
+    constructor($$source = {}) {
+        if (!("entries" in $$source)) {
+            /**
+             * @member
+             * @type {config$0.LibraryEntry[]}
+             */
+            this["entries"] = [];
+        }
+        if (!("lastId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["lastId"] = "";
+        }
+        if (!("needsOnboarding" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["needsOnboarding"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LibraryList instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {LibraryList}
+     */
+    static createFrom($$source = {}) {
+        const $$createField0_0 = $$createType5;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("entries" in $$parsedSource) {
+            $$parsedSource["entries"] = $$createField0_0($$parsedSource["entries"]);
+        }
+        return new LibraryList(/** @type {Partial<LibraryList>} */($$parsedSource));
+    }
+}
+
 export class Note {
     /**
      * Creates a new Note instance.
@@ -394,7 +444,7 @@ export class SelectionRegion {
      * @returns {SelectionRegion}
      */
     static createFrom($$source = {}) {
-        const $$createField1_0 = $$createType4;
+        const $$createField1_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rects" in $$parsedSource) {
             $$parsedSource["rects"] = $$createField1_0($$parsedSource["rects"]);
@@ -489,8 +539,8 @@ export class ZoteroLibrary {
      * @returns {ZoteroLibrary}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType6;
-        const $$createField1_0 = $$createType8;
+        const $$createField0_0 = $$createType8;
+        const $$createField1_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("collections" in $$parsedSource) {
             $$parsedSource["collections"] = $$createField0_0($$parsedSource["collections"]);
@@ -539,8 +589,8 @@ export class ZoteroPDF {
      * @returns {ZoteroPDF}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType9;
-        const $$createField2_0 = $$createType10;
+        const $$createField0_0 = $$createType11;
+        const $$createField2_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("book" in $$parsedSource) {
             $$parsedSource["book"] = $$createField0_0($$parsedSource["book"]);
@@ -557,10 +607,12 @@ const $$createType0 = SelectionRegion.createFrom;
 const $$createType1 = $Create.Array($$createType0);
 const $$createType2 = HighlightRect.createFrom;
 const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = $Create.Array($Create.Any);
-const $$createType5 = ZoteroCollection.createFrom;
-const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = ZoteroPDF.createFrom;
+const $$createType4 = config$0.LibraryEntry.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = $Create.Array($Create.Any);
+const $$createType7 = ZoteroCollection.createFrom;
 const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = BookInfo.createFrom;
-const $$createType10 = $Create.Array($Create.Any);
+const $$createType9 = ZoteroPDF.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = BookInfo.createFrom;
+const $$createType12 = $Create.Array($Create.Any);

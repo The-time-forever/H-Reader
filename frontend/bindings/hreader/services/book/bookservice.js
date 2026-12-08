@@ -13,7 +13,22 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as config$0 from "../config/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
+
+/**
+ * @param {string} kind
+ * @param {string} path
+ * @returns {$CancellablePromise<config$0.LibraryEntry>}
+ */
+export function AddLibrary(kind, path) {
+    return $Call.ByID(896485391, kind, path).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType0($result);
+    }));
+}
 
 /**
  * @returns {$CancellablePromise<string>}
@@ -28,6 +43,22 @@ export function ChooseDir() {
  */
 export function CopyScreenshotPNG(dataURL) {
     return $Call.ByID(343420551, dataURL);
+}
+
+/**
+ * @returns {$CancellablePromise<string>}
+ */
+export function FindZoteroLibrary() {
+    return $Call.ByID(3981945792);
+}
+
+/**
+ * @returns {$CancellablePromise<$models.LibraryList>}
+ */
+export function GetLibraryList() {
+    return $Call.ByID(2052447046).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType1($result);
+    }));
 }
 
 /**
@@ -51,13 +82,6 @@ export function CopyScreenshotPNG(dataURL) {
  */
 export function GetReadingProgress(bookPath) {
     return $Call.ByID(2594672894, bookPath);
-}
-
-/**
- * @returns {$CancellablePromise<string>}
- */
-export function GetScanDir() {
-    return $Call.ByID(4089941077);
 }
 
 /**
@@ -94,6 +118,32 @@ export function OpenInExplorer(path) {
  */
 export function ReadZoteroLibrary(dir) {
     return $Call.ByID(3282742493, dir).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType2($result);
+    }));
+}
+
+/**
+ * @param {string} id
+ * @returns {$CancellablePromise<void>}
+ */
+export function RememberLibrary(id) {
+    return $Call.ByID(2546200245, id);
+}
+
+/**
+ * @param {string} id
+ * @returns {$CancellablePromise<void>}
+ */
+export function RemoveLibrary(id) {
+    return $Call.ByID(1662773176, id);
+}
+
+/**
+ * @param {string} id
+ * @returns {$CancellablePromise<config$0.LibraryEntry>}
+ */
+export function ResolveLibraryType(id) {
+    return $Call.ByID(2884802134, id).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType0($result);
     }));
 }
@@ -126,11 +176,13 @@ export function SaveReadingProgress(bookPath, page) {
  */
 export function ScanBooks(dirPath) {
     return $Call.ByID(1419679738, dirPath).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType2($result);
+        return $$createType4($result);
     }));
 }
 
 // Private type creation functions
-const $$createType0 = $models.ZoteroLibrary.createFrom;
-const $$createType1 = $models.BookInfo.createFrom;
-const $$createType2 = $Create.Array($$createType1);
+const $$createType0 = config$0.LibraryEntry.createFrom;
+const $$createType1 = $models.LibraryList.createFrom;
+const $$createType2 = $models.ZoteroLibrary.createFrom;
+const $$createType3 = $models.BookInfo.createFrom;
+const $$createType4 = $Create.Array($$createType3);

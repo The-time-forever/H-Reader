@@ -1,12 +1,17 @@
 <template>
   <div class="library-view">
+    <p v-if="sourceError" class="source-error" role="alert">{{ sourceError }}</p>
+    <div v-if="!initialized" class="loading-state" role="status">正在加载书架…</div>
     <!-- 首次启动引导界面 -->
     <OnboardingGuide
-      v-if="showOnboarding"
+      v-else-if="showOnboarding"
       :has-api-key="hasApiKey"
       :default-folder="scanDir"
+      :busy="sourceBusy || loading"
+      :has-libraries="libraries.length > 0"
       @settings-opened="openSettings"
-      @folder-chosen="handleFolderChosen"
+      @choose-folder="chooseDir"
+      @manage-libraries="managerOpen = true"
       @ready="hideOnboarding"
     />
 
@@ -23,15 +28,16 @@
       </div>
 
       <div class="folder-bar">
+        <button class="library-switch" type="button" :disabled="sourceBusy || loading" @click="managerOpen = true" aria-haspopup="dialog">书库 <span aria-hidden="true">⌄</span></button>
         <div class="folder-path" :title="scanDir || '未选择文件夹'">
           {{ scanDir || '未选择文件夹' }}
         </div>
         <div v-if="hasZotero" class="library-tools" role="group" aria-label="书架模式">
-          <button type="button" :aria-pressed="!zoteroMode" @click="setZoteroMode(false)">文件夹</button>
-          <button type="button" :aria-pressed="zoteroMode" @click="setZoteroMode(true)">Zotero</button>
+          <button type="button" :disabled="loading || sourceBusy" :aria-pressed="!zoteroMode" @click="setZoteroMode(false)">文件夹</button>
+          <button type="button" :disabled="loading || sourceBusy" :aria-pressed="zoteroMode" @click="setZoteroMode(true)">Zotero</button>
           <button v-if="zoteroMode" type="button" :disabled="zoteroLoading" @click="refreshZotero">刷新</button>
         </div>
-        <button class="folder-btn" @click="chooseDir">选择文件夹</button>
+        <button class="folder-btn" :disabled="sourceBusy || loading" @click="chooseDir">选择文件夹</button>
       </div>
 
       <div v-if="hasZotero && !zoteroMode" class="zotero-notice" aria-live="polite">
@@ -94,6 +100,19 @@
         </section>
       </div>
     </template>
+    <LibrarySources
+      :open="managerOpen || Boolean(onboardingZotero)"
+      :discovered-path="onboardingZotero"
+      :entries="libraries"
+      :active-id="activeLibrary?.id || ''"
+      :busy="sourceBusy || loading"
+      :error="sourceError"
+      @close="closeSources"
+      @accept="answerZoteroOffer(true)"
+      @add="chooseFolder"
+      @open="openSavedLibrary"
+      @remove="removeLibrary"
+    />
   </div>
 </template>
 
@@ -112,12 +131,24 @@ import { useLibrary } from './composables';
 import { BookService } from '../../../bindings/hreader/services/book';
 import { BookGrid } from './components';
 import OnboardingGuide from './OnboardingGuide.vue';
+import LibrarySources from './components/LibrarySources.vue';
 
 // 使用图书库管理 composable
 const {
   books, loading, scanDir, showOnboarding, chooseDir, loadLibrary, hasZotero, zoteroMode, zoteroLibrary,
   zoteroLoading, zoteroError, setZoteroMode, refreshZotero,
+  initialized, libraries, activeLibrary, onboardingZotero, sourceBusy, sourceError,
+  chooseFolder, openLibrary, removeLibrary, answerZoteroOffer,
 } = useLibrary(BookService);
+
+const managerOpen = ref(false);
+function closeSources() {
+  managerOpen.value = false;
+  if (onboardingZotero.value) void answerZoteroOffer(false);
+}
+async function openSavedLibrary(entry) {
+  if (await openLibrary(entry)) managerOpen.value = false;
+}
 
 const previewCache = shallowRef(new Map());
 watch([books, zoteroLibrary], () => {
@@ -253,16 +284,6 @@ const openSettings = () => {
 };
 
 /**
- * 处理文件夹选择完成
- */
-const handleFolderChosen = (folderPath) => {
-  // 更新 scanDir（确保 OnboardingGuide 能实时显示）
-  scanDir.value = folderPath;
-  // 刷新图书列表
-  loadLibrary(folderPath);
-};
-
-/**
  * 选择图书并触发事件
  * @param {Object} book - 选中的图书记录
  */
@@ -287,6 +308,11 @@ defineExpose({
   background: var(--bg-color);
   box-sizing: border-box;
 }
+
+.source-error { color: var(--text-primary); border-inline-start: 3px solid #b97930; padding: 10px 14px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.library-switch { display: inline-flex; align-items: center; gap: 10px; height: 34px; padding: 0 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-color); color: var(--text-primary); font: inherit; font-size: 13px; cursor: pointer; }
+.library-switch:hover { border-color: var(--accent-color); }
+button:disabled { opacity: .5; cursor: default; }
 
 /* --- API Key 未设置提示条 --- */
 .api-key-warning {

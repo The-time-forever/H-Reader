@@ -9,10 +9,11 @@
         <p v-else>选择包含 PDF 的文件夹，建立你的书架。</p>
       </div>
       <div v-if="defaultFolder" class="actions">
-        <button class="guide-button" @click="chooseFolder">更改文件夹</button>
+        <button v-if="hasLibraries" class="guide-button" :disabled="busy" @click="emit('manage-libraries')">切换书库</button>
+        <button class="guide-button" :disabled="busy" @click="chooseFolder">更改文件夹</button>
         <button class="guide-button primary" @click="emit('ready')">进入书架</button>
       </div>
-      <button v-else class="guide-button primary" @click="chooseFolder">选择文件夹</button>
+      <button v-else class="guide-button primary" :disabled="busy" @click="chooseFolder">选择文件夹</button>
     </section>
 
     <section class="guide-row" aria-labelledby="onboarding-ai">
@@ -26,9 +27,9 @@
 </template>
 
 <script setup>
-import { BookService } from '../../../bindings/hreader/services/book';
-
 defineProps({
+  busy: Boolean,
+  hasLibraries: Boolean,
   hasApiKey: {
     type: Boolean,
     required: true
@@ -39,19 +40,8 @@ defineProps({
   }
 });
 
-const emit = defineEmits(['settings-opened', 'folder-chosen', 'ready']);
-
-const chooseFolder = async () => {
-  try {
-    const selectedDir = await BookService.ChooseDir();
-    if (selectedDir) {
-      emit('folder-chosen', selectedDir);
-    }
-  } catch (err) {
-    console.error('选择文件夹失败:', err);
-    alert('选择文件夹失败：' + (err?.message || String(err)));
-  }
-};
+const emit = defineEmits(['settings-opened', 'choose-folder', 'manage-libraries', 'ready']);
+const chooseFolder = () => emit('choose-folder');
 </script>
 
 <style scoped>

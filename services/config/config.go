@@ -8,14 +8,31 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 )
 
 // Config holds the settings stored in the user's config.json.
 type Config struct {
-	DefaultFolder string       `json:"default_folder"`
-	API           *APISettings `json:"api,omitempty"`
-	loadErr       error
+	LibrarySettings
+	API     *APISettings `json:"api,omitempty"`
+	loadErr error
+}
+
+type LibrarySettings struct {
+	Folder        string         `json:"default_folder,omitempty"`
+	ZoteroDir     string         `json:"zotero_dir,omitempty"`
+	Source        string         `json:"library_source,omitempty"`
+	Libraries     []LibraryEntry `json:"libraries"`
+	LastLibraryID string         `json:"last_library_id,omitempty"`
+	Onboarded     bool           `json:"library_onboarded,omitempty"`
+}
+
+type LibraryEntry struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	Path string `json:"path"`
 }
 
 var (
@@ -186,17 +203,42 @@ func (c *Config) save(path string) error {
 func (c *Config) ReadDefaultFolder() string {
 	dataMutex.Lock()
 	defer dataMutex.Unlock()
-	return c.DefaultFolder
+	return c.Folder
+}
+
+func (c *Config) ReadLibrarySettings() (LibrarySettings, error) {
+	dataMutex.Lock()
+	defer dataMutex.Unlock()
+	return c.copyLibrarySettings(), c.loadErr
+}
+
+func (c *Config) copyLibrarySettings() LibrarySettings {
+	settings := c.LibrarySettings
+	settings.Libraries = slices.Clone(settings.Libraries)
+	return settings
 }
 
 func (c *Config) SetDefaultFolder(path string) error {
+	return c.UpdateLibrarySettings(func(settings *LibrarySettings) error {
+		settings.Folder = path
+		return nil
+	})
+}
+
+func (c *Config) UpdateLibrarySettings(update func(*LibrarySettings) error) error {
 	dataMutex.Lock()
 	defer dataMutex.Unlock()
+	if c.loadErr != nil {
+		return c.loadErr
+	}
 	next := *c
-	next.DefaultFolder = path
+	next.LibrarySettings = c.copyLibrarySettings()
+	if err := update(&next.LibrarySettings); err != nil {
+		return err
+	}
 	if err := next.saveToFileLocked(); err != nil {
 		return err
 	}
-	c.DefaultFolder = path
+	c.LibrarySettings = next.LibrarySettings
 	return nil
 }

@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"hreader/services/config"
-
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -19,52 +17,32 @@ type BookInfo struct {
 }
 
 // BookService 书籍服务
-type BookService struct {
-	scanDir string
-}
-
-func (a *BookService) GetScanDir() string {
-	if a.scanDir != "" {
-		return a.scanDir
-	}
-	return config.GetConfig().ReadDefaultFolder()
-}
+type BookService struct{}
 
 func (a *BookService) ChooseDir() (string, error) {
 	path, err := application.Get().Dialog.OpenFile().
-		SetTitle("Select Folder").
+		SetTitle("选择书籍文件夹").
 		CanChooseDirectories(true).
 		CanChooseFiles(false).
 		PromptForSingleSelection()
-	// Wails returns an internal error when the Windows dialog is cancelled.
+	// Wails returns a private Windows dialog error when the user cancels.
 	if err != nil && err.Error() == "cancelled by user" {
 		return "", nil
 	}
-	if err != nil || path == "" {
-		return "", err
-	}
-	a.scanDir = path
-
-	// 将选择的文件夹保存到 Config
-	if err := config.GetConfig().SetDefaultFolder(path); err != nil {
-		// 保存失败不影响选择结果，只记录错误
-		println("保存默认文件夹失败:", err.Error())
-	}
-
-	return path, nil
+	return path, err
 }
 
 // ScanBooks: 扫描文件夹
-func (a *BookService) ScanBooks(dirPath string) []BookInfo {
-	var books []BookInfo
-
-	if dirPath == "" {
-		dirPath = a.GetScanDir()
-		os.MkdirAll(dirPath, 0755)
+func (a *BookService) ScanBooks(dirPath string) ([]BookInfo, error) {
+	if err := checkLibraryFolder(dirPath); err != nil {
+		return nil, err
 	}
-
-	filepath.Walk(dirPath, func(path string, info os.FileInfo, err error) error {
+	books := []BookInfo{}
+	err := filepath.Walk(dirPath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
+			if path == dirPath {
+				return err
+			}
 			return nil
 		}
 		if !info.IsDir() && strings.ToLower(filepath.Ext(path)) == ".pdf" {
@@ -78,7 +56,7 @@ func (a *BookService) ScanBooks(dirPath string) []BookInfo {
 		return nil
 	})
 
-	return books
+	return books, err
 }
 
 // LoadPDF: 读取文件内容返回给前端
