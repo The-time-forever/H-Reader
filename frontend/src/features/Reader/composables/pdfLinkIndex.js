@@ -1,3 +1,5 @@
+import { boundsOf, splitTextColumns } from './pdfPageStructure.js';
+
 const citationPattern = /\[\s*\d+(?:\s*[,;–—-]\s*\d+)*\s*\]/g;
 const formulaPattern = /[（(]\s*(\d+(?:\.\d+)*)\s*[）)]/g;
 const referencesHeading = /^(?:references(?: and notes)?|bibliography|works cited|参考文献)\s*[:：]?$/i;
@@ -12,7 +14,7 @@ function extractLines(items, pageNum, viewport) {
     const fontHeight = item.height || 10;
     // PDF.js may emit equation numbers and superscripts as separate items.
     if (!line || Math.abs(line.y - y) > Math.max(3, fontHeight * 0.55)) {
-      line = { pageNum, x, y, text: '', parts: [], width: viewport.width, height: viewport.height };
+      line = { pageNum, x, y, fontHeight, text: '', parts: [], width: viewport.width, height: viewport.height };
       lines.push(line);
     }
     const start = line.text.length;
@@ -35,6 +37,37 @@ function spansFor(line, start = 0, end = line.text.length) {
 function sourcePosition(line, index) {
   const part = line.parts.find(part => index >= part.start && index < part.end);
   return part ? part.x + part.width * (index - part.start) / (part.end - part.start) : line.x;
+}
+
+function assignColumns(lines) {
+  const rows = lines.filter(line => line.text.trim()).map(line => ({
+    line,
+    rect: [
+      Math.min(...line.parts.map(part => part.x)),
+      line.y,
+      Math.max(...line.parts.map(part => part.x + part.width)),
+      line.y + line.fontHeight,
+    ],
+  }));
+  for (const group of splitTextColumns(rows)) {
+    if (group.uncertain || group.items.length === rows.length) continue;
+    const [left, , right] = boundsOf(group.items.map(item => item.rect));
+    const column = { left, right };
+    for (const { line } of group.items) line.column = column;
+  }
+}
+
+function gapBeforeNumber(line, index, equationLine) {
+  const before = line.text.slice(0, index).trimEnd();
+  if (before) {
+    const lastCharacter = before.length - 1;
+    const part = line.parts.find(item => item.start <= lastCharacter && lastCharacter < item.end);
+    if (part) {
+      const right = part.x + part.width * (before.length - part.start) / (part.end - part.start);
+      return sourcePosition(line, index) - right;
+    }
+  }
+  return sourcePosition(line, index) - Math.max(...equationLine.parts.map(part => part.x + part.width));
 }
 
 async function readTextItems(page) {
@@ -68,7 +101,9 @@ async function readPage(pdf, pageNum) {
       top: Math.min(y1, y2), bottom: Math.max(y1, y2),
     };
   });
-  return { viewport, links, lines: extractLines(items, pageNum, viewport) };
+  const lines = extractLines(items, pageNum, viewport);
+  assignColumns(lines);
+  return { viewport, links, lines };
 }
 
 function findReferences(lines) {
@@ -112,11 +147,18 @@ function findFormulas(lines) {
     const before = line.text.slice(0, match.index).trim();
     const previous = lines[index - 1];
     const separateNumber = !before && previous?.pageNum === line.pageNum &&
-      Math.abs(previous.y - line.y) < 10 && line.x > previous.x;
+      previous.column === line.column && Math.abs(previous.y - line.y) < 10 && line.x > previous.x;
+    const equationLine = separateNumber ? previous : line;
     const equation = separateNumber ? previous.text.trim() : before;
+    if (!mathPattern.test(equation) || /\b[a-z]{4,}\s+[a-z]{4,}\b/i.test(equation)) continue;
+
     const offset = sourcePosition(line, match.index);
-    const separated = separateNumber || /\s{2,}$/.test(line.text.slice(0, match.index));
-    if (!mathPattern.test(equation) || (!separated && offset < line.width * 0.55)) continue;
+    const { left, right } = line.column ?? { left: 0, right: line.width };
+    const position = (offset - left) / (right - left);
+    const gap = gapBeforeNumber(line, match.index, equationLine);
+    const separated = separateNumber || /\s{2,}$/.test(line.text.slice(0, match.index)) ||
+      (position >= 0.4 && gap >= Math.max(8, line.fontHeight * 1.25));
+    if (position < 0.55 && !separated) continue;
     const number = match[1];
     const target = {
       number, kind: 'formula', pageNum: line.pageNum, y: line.y, yRatio: line.y / line.height,
