@@ -4,16 +4,16 @@
 
     <section class="guide-row" aria-labelledby="onboarding-folder">
       <div class="row-copy">
-        <h2 id="onboarding-folder">书籍文件夹</h2>
+        <h2 id="onboarding-folder">书库</h2>
         <p v-if="defaultFolder" class="folder-path">{{ defaultFolder }}</p>
-        <p v-else>选择包含 PDF 的文件夹，建立你的书架。</p>
+        <p v-else>支持普通 PDF 文件夹和 Zotero，添加书库开始阅读。</p>
       </div>
       <div v-if="defaultFolder" class="actions">
         <button v-if="hasLibraries" class="guide-button" :disabled="busy" @click="emit('manage-libraries')">切换书库</button>
-        <button class="guide-button" :disabled="busy" @click="chooseFolder">更改文件夹</button>
+        <button class="guide-button" :disabled="busy" @click="chooseFolder">添加书库</button>
         <button class="guide-button primary" @click="emit('ready')">进入书架</button>
       </div>
-      <button v-else class="guide-button primary" :disabled="busy" @click="chooseFolder">选择文件夹</button>
+      <button v-else class="guide-button primary" :disabled="busy" @click="chooseFolder">添加书库</button>
     </section>
 
     <section class="guide-row" aria-labelledby="onboarding-ai">
