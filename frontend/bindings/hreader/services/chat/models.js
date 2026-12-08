@@ -928,6 +928,13 @@ export class PDFQuestion {
              */
             this["vision"] = false;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["proactive"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

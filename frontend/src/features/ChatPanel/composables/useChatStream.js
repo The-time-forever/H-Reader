@@ -36,7 +36,7 @@ import { applyStreamChunks, createStreamEventBuffer, newStreamRequestID } from '
 import { ChatService } from '../../../../bindings/hreader/services/chat';
 import { listenForPdfTools } from '../../Reader/composables/pdfToolEvents.js';
 
-export function useChatStream(activeSessionId, sending, messages, errorMessage, loadSession, refreshSessions, scrollToBottom, createSession, props, draft, attachments, pdfDraftAnchors, pdfToolsEnabled, pdfVisionEnabled) {
+export function useChatStream(activeSessionId, sending, messages, errorMessage, loadSession, refreshSessions, scrollToBottom, createSession, props, draft, attachments, pdfDraftAnchors, pdfToolsEnabled, pdfVisionEnabled, proactivePdfReading) {
   // ========================================
   // 响应式状态
   // ========================================
@@ -126,6 +126,7 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved, pdfAnc
   const reader = props.readerRef;
   const documentId = bookPath ? reader?.getPdfDocumentId?.() : null;
   const useTools = Boolean(documentId && pdfToolsEnabled.value);
+  const proactive = useTools && proactivePdfReading.value;
   const outgoingAttachments = includeAttachments ? [...attachments.value] : [];
 
   
@@ -223,7 +224,7 @@ const sendMessage = async ({ content, includeAttachments = true, onSaved, pdfAnc
         bookPath, sessionId, requestId: requestID, documentId, message: text,
         images: pendingImages, imageRegions, anchors,
         pageCount: Number(reader.totalPages) || 0,
-        tools: useTools, vision: useTools && pdfVisionEnabled.value,
+        tools: useTools, vision: useTools && pdfVisionEnabled.value, proactive,
       });
     } else {
       attempt.started = ChatService.StreamSessionQuestion(scopeType, bookPath, sessionId, text, pendingImages, requestID);

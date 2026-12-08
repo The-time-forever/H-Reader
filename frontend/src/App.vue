@@ -1,7 +1,7 @@
 <template>
   <div class="app-container">
     <!-- 顶部栏：现代简洁风格 -->
-    <header class="header" :class="{ 'mac-header': isMac, 'reader-header': view === 'reader' }">
+    <header class="header" :class="{ 'mac-header': isMac, 'mac-fullscreen': isMacFullscreen, 'reader-header': view === 'reader' }">
       <div class="header-left">
         <button v-if="view === 'reader'" class="btn-icon" @click="goBack" title="返回书架">
           ←
@@ -178,7 +178,7 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import { System } from '@wailsio/runtime';
+import { Events, System, Window as WailsWindow } from '@wailsio/runtime';
 import { isMacPlatform } from './composables/keyboardPlatform.js';
 
 import Bookshelf from './features/Bookshelf/Bookshelf.vue';
@@ -190,6 +190,8 @@ import ToastNotice from './components/ToastNotice.vue';
 import ImagePreview from './components/ImagePreview.vue';
 
 const isMac = isMacPlatform();
+const isMacFullscreen = ref(false);
+let stopWatchingFullscreen;
 
 // 导入 composables
 import {
@@ -349,6 +351,25 @@ onMounted(() => {
   if (toastRef.value) setToastInstance(toastRef.value);
   if (imagePreviewRef.value) setPreviewInstance(imagePreviewRef.value);
   window.addEventListener('resize', syncChatWidth);
+  if (isMac) {
+    let stateChanged = false;
+    const enter = Events.On('mac:WindowDidEnterFullScreen', () => {
+      stateChanged = true;
+      isMacFullscreen.value = true;
+    });
+    const exit = Events.On('mac:WindowDidExitFullScreen', () => {
+      stateChanged = true;
+      isMacFullscreen.value = false;
+    });
+    stopWatchingFullscreen = () => {
+      stateChanged = true;
+      enter();
+      exit();
+    };
+    void WailsWindow.IsFullscreen().then(fullscreen => {
+      if (!stateChanged) isMacFullscreen.value = fullscreen;
+    }).catch(error => console.warn('读取全屏状态失败', error));
+  }
 });
 
 // 键盘事件处理函数（需要在 onBeforeUnmount 中引用）
@@ -377,6 +398,7 @@ nextTick(() => {
 });
 
 onBeforeUnmount(() => {
+  stopWatchingFullscreen?.();
   window.removeEventListener('resize', syncChatWidth);
   document.removeEventListener('keydown', handleKeyDown);
   cleanupChatPanel();
@@ -585,6 +607,11 @@ body {
   box-sizing: border-box;
   width: var(--mac-toolbar-button-size);
   height: var(--mac-toolbar-button-size);
+}
+
+.mac-header.mac-fullscreen {
+  --mac-titlebar-inset: 20px;
+  padding-top: 0;
 }
 
 @media (max-width: 720px) {

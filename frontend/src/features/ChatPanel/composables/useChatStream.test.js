@@ -35,7 +35,7 @@ for (const mode of ['insert', 'ask', 'explain']) {
           async () => {}, async () => {}, { scopeType: 'book', bookPath: '/test.pdf', readerRef: {
             getPdfDocumentId: () => 'document', totalPages: 10, executePdfTool() {},
             readInitialPdfPage() { reads++; throw new Error('must not read'); },
-          } }, draft, attachments, draftAnchor, ref(tools), ref(false));
+          } }, draft, attachments, draftAnchor, ref(tools), ref(false), ref(true));
         return () => null;
       } });
       app.mount({});
@@ -49,6 +49,7 @@ for (const mode of ['insert', 'ask', 'explain']) {
         assert.equal(Object.hasOwn(sent[0], 'initial'), false);
         assert.deepEqual(sent[0].anchors, [anchor]);
         assert.equal(sent[0].tools, tools);
+        assert.equal(sent[0].proactive, tools);
         assert.equal(reads, 0);
         assert.equal(messages.value[0].pdfAnchors[0].quote, anchor.quote);
         assert.doesNotMatch(sent[0].message, /unique selected words/);
@@ -86,7 +87,7 @@ function mountSender(anchors, sendRequest = async () => {}, initialAttachments =
     chat = useChatStream(ref('session'), sending, messages, error, async () => {}, async () => {},
       async () => {}, async () => {}, { scopeType: 'book', bookPath: '/test.pdf', readerRef: {
         getPdfDocumentId: () => 'document', totalPages: 10, executePdfTool() {},
-      } }, draft, attachments, selections, ref(true), ref(false));
+      } }, draft, attachments, selections, ref(true), ref(false), ref(false));
     return () => null;
   } });
   app.mount({});
@@ -199,7 +200,7 @@ for (const outcome of ['success', 'failure', 'switched-book']) {
     const app = renderer.createApp({ setup() {
       chat = useChatStream(ref('session'), ref(false), ref([]), ref(''), async () => {},
         async () => {}, async () => {}, async () => {}, props, ref('edited question'),
-        ref([]), ref([]), ref(false), ref(false));
+        ref([]), ref([]), ref(false), ref(false), ref(false));
       return () => null;
     } });
     app.mount({});

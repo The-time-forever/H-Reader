@@ -1,3 +1,4 @@
+import { pdfReadingMode } from '../../../composables/usePdfReadingMode.js';
 import { noticePdfMarkerShortcut } from './noticePdfMarkerShortcut.js';
 import { pdfScreenshotRegions } from '../../ChatPanel/composables/pdfScreenshotRegions.js';
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
@@ -75,7 +76,7 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
 
     return reactive({
       key: ++nextViewKey, id, anchor, messages: [], question: '', error: '',
-      path: bookPath.value, version: bookVersion, pdfTools: true, pdfVision: false,
+      path: bookPath.value, version: bookVersion, pdfVision: false,
       loading: false, loaded: !id, sending, stopping: false,
       attachments, addAttachmentFromDataUrl, pasteImage, removeAttachment, pasteFeedback, processingPaste, pending: null,
     });
@@ -129,7 +130,7 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
     view.sending = false;
   }
 
-  async function start(attempt, attachments, question) {
+  async function start(attempt, attachments, question, readingMode) {
     const { view, requestID, disposers } = attempt;
     if (!view.id) {
       const created = await ChatService.CreateInlineConversation(view.path, view.anchor);
@@ -170,7 +171,8 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
     const evidence = getPdfEvidence();
     const imageRegions = pdfScreenshotRegions(attachments, evidence.documentId());
     let pdf = null;
-    if (view.pdfTools || view.anchor.selection || imageRegions.length) {
+    const tools = readingMode !== 'disabled';
+    if (tools || view.anchor.selection || imageRegions.length) {
       const context = evidence.inlinePdfContext(view.anchor, view.path);
       const controller = new AbortController();
       const stopListening = listenForPdfTools({
@@ -181,7 +183,8 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
         controller.abort();
         stopListening();
       });
-      pdf = { ...context, imageRegions, tools: view.pdfTools, vision: view.pdfTools && view.pdfVision };
+      pdf = { ...context, imageRegions, tools, vision: tools && view.pdfVision,
+        proactive: readingMode === 'encouraged' };
     }
     await ChatService.StartInlineQuestion(view.path, view.id, question, images, requestID, pdf);
     return true;
@@ -196,7 +199,7 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
     view.pasteFeedback = '';
     const attempt = { view, requestID: newStreamRequestID(), disposers: [] };
     requests.set(view.key, attempt);
-    attempt.started = start(attempt, attachments, question);
+    attempt.started = start(attempt, attachments, question, pdfReadingMode.value);
     try {
       if (!await attempt.started && !view.stopping) finish(attempt);
     } catch (error) {

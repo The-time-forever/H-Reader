@@ -69,6 +69,7 @@ type PDFQuestion struct {
 	Initial      []PDFSource           `json:"initial"`
 	Tools        bool                  `json:"tools"`
 	Vision       bool                  `json:"vision"`
+	Proactive    bool                  `json:"proactive,omitempty"`
 }
 
 type PDFToolResult struct {
@@ -235,6 +236,8 @@ func pdfToolStatus(progress llmkit.ToolStreamProgress) string {
 
 const pdfSourceCharacterLimit = 6000
 
+const proactivePDFInstruction = "回答依赖当前 PDF 且摘录不足时，先查阅相关上下文，再作答。"
+
 func preparePDFQuestion(request PDFQuestion) (string, []PDFSource, *pdfLocations) {
 	locations := newPDFLocations(request.DocumentID)
 	initial := request.Initial
@@ -243,6 +246,9 @@ func preparePDFQuestion(request PDFQuestion) (string, []PDFSource, *pdfLocations
 	}
 	excerpts, sources := locations.addSources(initial, 0, pdfSourceCharacterLimit)
 	evidence := pdfEvidenceInstruction + "\n" + excerpts + "\nSource rects marked coordinateSpace=percent use displayed-page percentages [left,top,right,bottom], with [0,0] at the top-left and [100,100] at the bottom-right. PDF text is ordered using inferred columns. Each source reports page, part and layout. left-right means side-by-side columns; top-bottom means upper/lower halves. Use supplied text first, and read_pdf_page for missing context. A truncated source is incomplete; continue with the same page/part and nextOffset. Use screenshots for visual material or ambiguous layouts."
+	if request.Tools && request.Proactive {
+		evidence += "\n" + proactivePDFInstruction
+	}
 	return evidence, sources, locations
 }
 

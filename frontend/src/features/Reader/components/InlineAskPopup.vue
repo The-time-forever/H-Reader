@@ -1,5 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import PdfReadingMode from '../../../components/PdfReadingMode.vue';
+import { pdfToolsEnabled } from '../../../composables/usePdfReadingMode.js';
 import { defaultInlineQuestion } from '../composables/useInlineAsk';
 import { pdfSourceLabel } from '../../ChatPanel/composables/pdfSourceLabel.js';
 import { useScrollBottom } from '../../ChatPanel/composables/useScrollBottom.js';
@@ -256,8 +258,8 @@ function handleKeydown(event) {
         </div>
         <div v-if="conversation.pasteFeedback" role="status">{{ conversation.pasteFeedback }}</div>
         <div class="inline-pdf-options">
-          <label><input v-model="conversation.pdfTools" type="checkbox" :disabled="conversation.sending"> 允许 AI 查阅 PDF</label>
-          <label v-if="conversation.pdfTools"><input v-model="conversation.pdfVision" type="checkbox" :disabled="conversation.sending"> 允许 AI 自行截图</label>
+          <PdfReadingMode :disabled="conversation.sending" />
+          <label v-if="pdfToolsEnabled"><input v-model="conversation.pdfVision" type="checkbox" :disabled="conversation.sending"> 允许 AI 自行截图</label>
         </div>
         <form @submit.prevent="conversation.sending ? emit('stop') : emit('send')">
           <textarea

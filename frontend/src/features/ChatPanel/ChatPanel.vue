@@ -114,7 +114,7 @@
         <template #options>
           <PdfSelectionList :anchors="pdfDraftAnchors" compact removable @remove="removePdfSelection" />
           <div v-if="scopeType === 'book' && readerRef" class="pdf-chat-options">
-            <label><input v-model="pdfToolsEnabled" type="checkbox"> 允许 AI 查阅 PDF</label>
+            <PdfReadingMode />
             <label v-if="pdfToolsEnabled"><input v-model="pdfVisionEnabled" type="checkbox"> 允许 AI 自行截图</label>
           </div>
         </template>
@@ -147,6 +147,8 @@ import { SessionList, MessageDisplay, InputArea } from './components';
 import ChatContextStatus from './components/ChatContextStatus.vue';
 import PdfSelectionList from './components/PdfSelectionList.vue';
 import { usePdfSelections } from './composables/usePdfSelections.js';
+import PdfReadingMode from '../../components/PdfReadingMode.vue';
+import { pdfToolsEnabled, proactivePdfReading } from '../../composables/usePdfReadingMode.js';
 import { useContextPreview } from './composables/useContextPreview.js';
 import { useSessionTitleEditing } from './composables/useSessionTitleEditing.js';
 
@@ -375,7 +377,6 @@ const handleEditMessage = (content) => {
 
 /** 流式响应管理：处理后端推送的实时消息更新 */
 const { anchors: pdfDraftAnchors, add: addPdfSelection, remove: removePdfSelection, clear: clearPdfSelections } = usePdfSelections();
-const pdfToolsEnabled = ref(true);
 const pdfVisionEnabled = ref(false);
 watch([scopeKey, activeSessionId], clearPdfSelections, { flush: 'sync' });
 
@@ -390,7 +391,7 @@ const {
   onStreamChunk,
   onStreamDone,
   onStreamError,
-} = useChatStream(activeSessionId, sending, messages, errorMessage, loadSessionKeepingScroll, refreshSessions, scrollToBottom, createSession, props, draft, attachments, pdfDraftAnchors, pdfToolsEnabled, pdfVisionEnabled);
+} = useChatStream(activeSessionId, sending, messages, errorMessage, loadSessionKeepingScroll, refreshSessions, scrollToBottom, createSession, props, draft, attachments, pdfDraftAnchors, pdfToolsEnabled, pdfVisionEnabled, proactivePdfReading);
 
 
 const changingContextBudget = ref(false);
@@ -441,7 +442,7 @@ const contextPreview = useContextPreview(() => ({
   imageCount: previewAttachments.value.length, attachments: previewAttachments.value, anchors: pdfDraftAnchors.value,
   reader: props.readerRef, documentId: props.readerRef?.getPdfDocumentId?.(),
   tools: props.scopeType === 'book' && !!props.readerRef && pdfToolsEnabled.value,
-  vision: pdfVisionEnabled.value, sending: sending.value,
+  vision: pdfVisionEnabled.value, proactive: proactivePdfReading.value, sending: sending.value,
   context: currentContext.value, messageCount: messages.value.length,
   modelSelection: props.apiSettings.selections.sidebar,
 }), (...args) => ChatService.PreviewSessionQuestion(...args));
