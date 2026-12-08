@@ -330,7 +330,7 @@ const {
   showFormulaPopup,
   popupPosition,
   hasJumped,
-  setFormulaTargets,
+  setFormulaLinks,
   jumpToTarget,
   jumpTarget,
   setupSelectionListener,
@@ -338,7 +338,7 @@ const {
   returnToPreviousPosition,
   dismissSelectionMenu,
   cleanup: cleanupFormulaNav,
-} = useFormulaNavigation({ readerContainer, pageContainerRefs });
+} = useFormulaNavigation({ readerContainer, pageContainerRefs, textDivsByPage });
 const pdfEvidence = usePdfEvidence({
   pdfDoc, bookPath: bookPathRef, pageCanvasRefs, GoToPage, getReadingPosition, restoreReadingPosition,
 });
@@ -346,7 +346,7 @@ const { highlight: pdfSourceHighlight, origin: pdfSourceOrigin } = pdfEvidence;
 
 const { linkRectsByPage, preview: pdfLinkPreview, hideLinkPreview,
   onLinkPointerMove, onLinkPointerDown, followPdfLink, onLinkFocus, activateLink } = usePdfLinks({
-  pdfDoc, textDivsByPage, pageContainerRefs, jumpTarget, jumpToTarget, setFormulaTargets,
+  pdfDoc, textDivsByPage, pageContainerRefs, jumpTarget, jumpToTarget, setFormulaLinks,
 });
 const dictionaryEntry = ref(null);
 watch([selectedText, showFormulaPopup, selectedIsFormulaNumber], async ([text, open, isNumber], _, onCleanup) => {

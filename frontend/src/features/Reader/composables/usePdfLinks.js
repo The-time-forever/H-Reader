@@ -3,7 +3,7 @@ import { buildPdfLinkIndex } from './pdfLinkIndex';
 
 import { pdfTextRects } from './pdfTextRects.js';
 
-export function usePdfLinks({ pdfDoc, textDivsByPage, pageContainerRefs, jumpTarget, jumpToTarget, setFormulaTargets }) {
+export function usePdfLinks({ pdfDoc, textDivsByPage, pageContainerRefs, jumpTarget, jumpToTarget, setFormulaLinks }) {
   const links = shallowRef(new Map());
   const preview = ref(null);
   let pointerStart;
@@ -12,14 +12,14 @@ export function usePdfLinks({ pdfDoc, textDivsByPage, pageContainerRefs, jumpTar
     let current = true;
     onCleanup(() => { current = false; });
     links.value = new Map();
-    setFormulaTargets(new Map());
+    setFormulaLinks(new Map());
     hideLinkPreview();
     if (!pdf) return;
     try {
       const index = await buildPdfLinkIndex(pdf, () => current);
       if (current) {
         links.value = index.linksByPage;
-        setFormulaTargets(index.formulaTargets);
+        setFormulaLinks(index.linksByPage);
       }
     } catch (error) {
       if (current) console.warn('建立 PDF 链接索引失败', error);

@@ -1,4 +1,5 @@
 import { ref } from 'vue';
+import { parseSelectedFormulaNumber } from './pdfLinkIndex.js';
 
 function firstSelectedTextRect(range, textLayers) {
   const fragment = range.cloneRange();
@@ -38,8 +39,9 @@ function firstSelectedTextRect(range, textLayers) {
 export function useFormulaNavigation({
   readerContainer,
   pageContainerRefs,
+  textDivsByPage,
 }) {
-  const formulaMap = ref(new Map());
+  let linksByPage = new Map();
   const jumpTarget = ref(null);
   let targetTimer;
   // 当前选中的公式信息
@@ -62,8 +64,29 @@ export function useFormulaNavigation({
   // 内部状态
   let selectionEvents;
 
-  function setFormulaTargets(targets) {
-    formulaMap.value = targets;
+  function setFormulaLinks(links) {
+    linksByPage = links;
+  }
+
+  function formulaAtSelection(range, number, textLayers) {
+    for (const layer of textLayers) {
+      const pageNum = Number(layer.closest('.pdf-page-container')?.dataset.pageNum);
+      const textDivs = textDivsByPage.get(pageNum);
+      for (const link of linksByPage.get(pageNum) ?? []) {
+        if (link.target.kind !== 'formula' || link.number !== number) continue;
+        const overlaps = link.spans.some(span => {
+          const node = textDivs?.[span.itemIndex]?.firstChild;
+          if (node?.nodeType !== Node.TEXT_NODE || !range.intersectsNode(node) || span.end > node.length) return false;
+          const fragment = document.createRange();
+          fragment.setStart(node, span.start);
+          fragment.setEnd(node, span.end);
+          return range.compareBoundaryPoints(Range.END_TO_START, fragment) < 0 &&
+            range.compareBoundaryPoints(Range.START_TO_END, fragment) > 0;
+        });
+        if (overlaps) return link.target;
+      }
+    }
+    return null;
   }
 
   /**
@@ -97,11 +120,8 @@ export function useFormulaNavigation({
         return;
       }
 
-      const normalized = text.replace(/\s+/g, '');
-      const formulaNumber = normalized.match(/^\((\d+(?:\.\d+)*)\)$/)?.[1]
-        ?? normalized.match(/^（(\d+(?:\.\d+)*)）$/)?.[1]
-        ?? normalized.match(/^(\d+(?:\.\d+)*)$/)?.[1];
-      const formula = formulaMap.value.get(formulaNumber);
+      const formulaNumber = parseSelectedFormulaNumber(text);
+      const formula = formulaNumber ? formulaAtSelection(range, formulaNumber, textLayers) : null;
       const rect = range.getBoundingClientRect();
       const firstTextRect = firstSelectedTextRect(range, textLayers);
       selectionTopLeft.value = firstTextRect ? { x: firstTextRect.left, y: firstTextRect.top } : null;
@@ -119,8 +139,8 @@ export function useFormulaNavigation({
         bottom: focusRect.height ? Math.max(focusRect.bottom, y) : y,
       };
       selectedText.value = text;
-      selectedIsFormulaNumber.value = Boolean(formulaNumber);
-      selectedFormula.value = formula ? { number: formulaNumber, ...formula } : null;
+      selectedIsFormulaNumber.value = Boolean(formula);
+      selectedFormula.value = formula;
       showFormulaPopup.value = true;
     }
 
@@ -212,7 +232,7 @@ export function useFormulaNavigation({
    */
   function cleanup() {
     cleanupSelectionListener();
-    formulaMap.value = new Map();
+    linksByPage = new Map();
     selectedFormula.value = null;
     selectedText.value = '';
     showFormulaPopup.value = false;
@@ -222,7 +242,6 @@ export function useFormulaNavigation({
   }
 
   return {
-    formulaMap,
     selectedFormula,
     selectedText,
     selectionPoint,
@@ -233,7 +252,7 @@ export function useFormulaNavigation({
     showFormulaPopup,
     popupPosition,
     hasJumped,
-    setFormulaTargets,
+    setFormulaLinks,
     jumpToTarget,
     jumpTarget,
     setupSelectionListener,
