@@ -15,6 +15,20 @@ export class Annotation {
      * @param {Partial<Annotation>} [$$source = {}] - The source object to create the Annotation.
      */
     constructor($$source = {}) {
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {SelectionRegion[] | undefined}
+             */
+            this["selectionRegions"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["underlineHidden"] = undefined;
+        }
         if (!("id" in $$source)) {
             /**
              * 唯一标识
@@ -89,7 +103,11 @@ export class Annotation {
      * @returns {Annotation}
      */
     static createFrom($$source = {}) {
+        const $$createField0_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("selectionRegions" in $$parsedSource) {
+            $$parsedSource["selectionRegions"] = $$createField0_0($$parsedSource["selectionRegions"]);
+        }
         return new Annotation(/** @type {Partial<Annotation>} */($$parsedSource));
     }
 }
@@ -183,7 +201,7 @@ export class Highlight {
      * @returns {Highlight}
      */
     static createFrom($$source = {}) {
-        const $$createField3_0 = $$createType1;
+        const $$createField3_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rects" in $$parsedSource) {
             $$parsedSource["rects"] = $$createField3_0($$parsedSource["rects"]);
@@ -254,6 +272,13 @@ export class Note {
      * @param {Partial<Note>} [$$source = {}] - The source object to create the Note.
      */
     constructor($$source = {}) {
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {SelectionRegion[] | undefined}
+             */
+            this["selectionRegions"] = undefined;
+        }
         if (!("id" in $$source)) {
             /**
              * @member
@@ -327,8 +352,54 @@ export class Note {
      * @returns {Note}
      */
     static createFrom($$source = {}) {
+        const $$createField0_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("selectionRegions" in $$parsedSource) {
+            $$parsedSource["selectionRegions"] = $$createField0_0($$parsedSource["selectionRegions"]);
+        }
         return new Note(/** @type {Partial<Note>} */($$parsedSource));
+    }
+}
+
+/**
+ * SelectionRegion contains text rectangles in displayed page percentages (0–100).
+ */
+export class SelectionRegion {
+    /**
+     * Creates a new SelectionRegion instance.
+     * @param {Partial<SelectionRegion>} [$$source = {}] - The source object to create the SelectionRegion.
+     */
+    constructor($$source = {}) {
+        if (!("page" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["page"] = 0;
+        }
+        if (!("rects" in $$source)) {
+            /**
+             * @member
+             * @type {number[][]}
+             */
+            this["rects"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SelectionRegion instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {SelectionRegion}
+     */
+    static createFrom($$source = {}) {
+        const $$createField1_0 = $$createType4;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("rects" in $$parsedSource) {
+            $$parsedSource["rects"] = $$createField1_0($$parsedSource["rects"]);
+        }
+        return new SelectionRegion(/** @type {Partial<SelectionRegion>} */($$parsedSource));
     }
 }
 
@@ -418,8 +489,8 @@ export class ZoteroLibrary {
      * @returns {ZoteroLibrary}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType3;
-        const $$createField1_0 = $$createType5;
+        const $$createField0_0 = $$createType6;
+        const $$createField1_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("collections" in $$parsedSource) {
             $$parsedSource["collections"] = $$createField0_0($$parsedSource["collections"]);
@@ -468,8 +539,8 @@ export class ZoteroPDF {
      * @returns {ZoteroPDF}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType6;
-        const $$createField2_0 = $$createType7;
+        const $$createField0_0 = $$createType9;
+        const $$createField2_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("book" in $$parsedSource) {
             $$parsedSource["book"] = $$createField0_0($$parsedSource["book"]);
@@ -482,11 +553,14 @@ export class ZoteroPDF {
 }
 
 // Private type creation functions
-const $$createType0 = HighlightRect.createFrom;
+const $$createType0 = SelectionRegion.createFrom;
 const $$createType1 = $Create.Array($$createType0);
-const $$createType2 = ZoteroCollection.createFrom;
+const $$createType2 = HighlightRect.createFrom;
 const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = ZoteroPDF.createFrom;
-const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = BookInfo.createFrom;
-const $$createType7 = $Create.Array($Create.Any);
+const $$createType4 = $Create.Array($Create.Any);
+const $$createType5 = ZoteroCollection.createFrom;
+const $$createType6 = $Create.Array($$createType5);
+const $$createType7 = ZoteroPDF.createFrom;
+const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = BookInfo.createFrom;
+const $$createType10 = $Create.Array($Create.Any);

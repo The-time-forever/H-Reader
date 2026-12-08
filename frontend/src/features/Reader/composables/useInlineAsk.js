@@ -1,3 +1,4 @@
+import { showNotice } from '../../../composables/useNotice.js';
 import { pdfReadingMode } from '../../../composables/usePdfReadingMode.js';
 import { noticePdfMarkerShortcut } from './noticePdfMarkerShortcut.js';
 import { pdfScreenshotRegions } from '../../ChatPanel/composables/pdfScreenshotRegions.js';
@@ -137,8 +138,7 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
       view.id = created.id;
       if (view.version === bookVersion) {
         sessions.set(view.id, view);
-        const { pageNum, x, y } = created.anchor;
-        markers.value = [...markers.value, { id: view.id, pageNum, x, y }];
+        markers.value = [...markers.value, { id: view.id, ...created.anchor }];
         noticePdfMarkerShortcut();
       }
     }
@@ -224,6 +224,23 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
     }
   }
 
+  async function toggleUnderline(view) {
+    if (!view?.id || !view.loaded || view.savingUnderline) return;
+    const hidden = !view.anchor.underlineHidden;
+    view.savingUnderline = true;
+    try {
+      await ChatService.SetInlineUnderlineHidden(view.path, view.id, hidden);
+      if (view.version !== bookVersion || deletedIds.has(view.id)) return;
+      view.anchor.underlineHidden = hidden;
+      markers.value = markers.value.map(marker =>
+        marker.id === view.id ? { ...marker, underlineHidden: hidden } : marker);
+    } catch (error) {
+      if (view.version === bookVersion) showNotice(`保存下划线状态失败：${error?.message || error}`);
+    } finally {
+      view.savingUnderline = false;
+    }
+  }
+
   async function remove(marker) {
     const path = bookPath.value;
     const version = bookVersion;
@@ -240,5 +257,5 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
     active.value = null;
   }
 
-  return { active, markersByPage, loadError, openNew, openScreenshot, openSaved, close, send, stop, load, remove };
+  return { active, markers, markersByPage, toggleUnderline, loadError, openNew, openScreenshot, openSaved, close, send, stop, load, remove };
 }

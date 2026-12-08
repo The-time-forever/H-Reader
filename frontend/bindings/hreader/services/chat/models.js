@@ -516,6 +516,13 @@ export class InlineAnchor {
      * @param {Partial<InlineAnchor>} [$$source = {}] - The source object to create the InlineAnchor.
      */
     constructor($$source = {}) {
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["underlineHidden"] = undefined;
+        }
         if (!("pageNum" in $$source)) {
             /**
              * @member
@@ -561,10 +568,10 @@ export class InlineAnchor {
      * @returns {InlineAnchor}
      */
     static createFrom($$source = {}) {
-        const $$createField4_0 = $$createType8;
+        const $$createField5_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("selection" in $$parsedSource) {
-            $$parsedSource["selection"] = $$createField4_0($$parsedSource["selection"]);
+            $$parsedSource["selection"] = $$createField5_0($$parsedSource["selection"]);
         }
         return new InlineAnchor(/** @type {Partial<InlineAnchor>} */($$parsedSource));
     }
@@ -626,6 +633,20 @@ export class InlineConversationMarker {
      * @param {Partial<InlineConversationMarker>} [$$source = {}] - The source object to create the InlineConversationMarker.
      */
     constructor($$source = {}) {
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {PDFAnchor | null | undefined}
+             */
+            this["selection"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["underlineHidden"] = undefined;
+        }
         if (!("id" in $$source)) {
             /**
              * @member
@@ -664,7 +685,11 @@ export class InlineConversationMarker {
      * @returns {InlineConversationMarker}
      */
     static createFrom($$source = {}) {
+        const $$createField0_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("selection" in $$parsedSource) {
+            $$parsedSource["selection"] = $$createField0_0($$parsedSource["selection"]);
+        }
         return new InlineConversationMarker(/** @type {Partial<InlineConversationMarker>} */($$parsedSource));
     }
 }

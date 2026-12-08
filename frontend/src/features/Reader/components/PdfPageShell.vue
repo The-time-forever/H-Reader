@@ -26,6 +26,7 @@ const props = defineProps({
     type: Array,
     default: () => [], // 当前页的大头针列表
   },
+  underlines: { type: Array, default: () => [] },
   highlights: { type: Array, default: () => [] },
   findHighlights: { type: Array, default: () => [] },
   sourceHighlights: { type: Array, default: () => [] },
@@ -44,7 +45,7 @@ const props = defineProps({
 });
 
 // 定义组件事件
-const emit = defineEmits(['pdf-link-focus', 'pdf-link-blur', 'pdf-link-activate', 'pin-dblclick', 'pin-contextmenu', 'note-edit', 'note-save', 'note-draft', 'note-contextmenu', 'open-inline-ask', 'inline-ask-contextmenu', 'open-note-conversation']);
+const emit = defineEmits(['pdf-link-focus', 'pdf-link-blur', 'pdf-link-activate', 'pin-click', 'pin-dblclick', 'pin-contextmenu', 'note-edit', 'note-save', 'note-draft', 'note-contextmenu', 'open-inline-ask', 'inline-ask-contextmenu', 'open-note-conversation']);
 
 // DOM 元素引用
 const container = ref(null); // 页面容器元素
@@ -149,6 +150,12 @@ const handlePinDoubleClick = (annotation) => {
         }"
       />
     </div>
+    <div v-if="painted && underlines.length" class="selection-underline-layer" aria-hidden="true">
+      <span v-for="{ kind, rect, key } in underlines" :key="key"
+        :class="['selection-underline', kind]"
+        :style="{ left: rect[0] + '%', top: rect[3] + '%', width: (rect[2] - rect[0]) + '%' }"
+      />
+    </div>
     <div ref="textLayer" class="pdf-text-layer-host"></div>
     
     <!-- 渲染当前页的大头针 -->
@@ -156,6 +163,7 @@ const handlePinDoubleClick = (annotation) => {
       v-for="annotation in painted ? annotations : []"
       :key="annotation.id"
       :annotation="annotation"
+      @single-click="emit('pin-click', $event)"
       @dblclick="handlePinDoubleClick"
       @contextmenu="(event, annotation) => emit('pin-contextmenu', event, annotation)"
     />
@@ -237,6 +245,30 @@ const handlePinDoubleClick = (annotation) => {
 
 .pdf-page-canvas.is-painted {
   visibility: visible;
+}
+
+.selection-underline-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.selection-underline {
+  position: absolute;
+  height: 2px;
+  background: #1974c3;
+  border-radius: 1px;
+}
+
+.selection-underline.note {
+  background: #ad7000;
+  margin-top: 2px;
+}
+
+.selection-underline.pin {
+  background: #d62e3c;
+  margin-top: 4px;
 }
 
 .pdf-highlight-layer {

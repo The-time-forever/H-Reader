@@ -118,5 +118,5 @@ export function useNotes(bookPath) {
   onMounted(() => document.addEventListener('pointerdown', saveOnOutsideClick, true));
   onBeforeUnmount(() => document.removeEventListener('pointerdown', saveOnOutsideClick, true));
 
-  return { notesByPage, editing, saving, saveError, loadError, addNote, editNote, removeNote, flushNote, detachInlineNoteLinks };
+  return { notes, notesByPage, editing, saving, saveError, loadError, addNote, editNote, removeNote, flushNote, detachInlineNoteLinks };
 }

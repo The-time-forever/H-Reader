@@ -19,6 +19,7 @@ export {
     Highlight,
     HighlightRect,
     Note,
+    SelectionRegion,
     ZoteroCollection,
     ZoteroLibrary,
     ZoteroPDF

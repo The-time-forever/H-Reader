@@ -16,6 +16,7 @@ type ChatService struct {
 	notes          *book.NoteService
 	streamRequests sync.Map
 	pdfCalls       sync.Map
+	inlineWriteMu  sync.Mutex
 	inlineRequests sync.Map // Absolute session path -> active request.
 }
 

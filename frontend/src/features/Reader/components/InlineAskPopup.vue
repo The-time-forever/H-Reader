@@ -1,4 +1,5 @@
 <script setup>
+import { inlineSelectionRegions } from '../composables/pdfSelectionUnderlines.js';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import PdfReadingMode from '../../../components/PdfReadingMode.vue';
 import { pdfToolsEnabled } from '../../../composables/usePdfReadingMode.js';
@@ -13,8 +14,9 @@ const props = defineProps({
   conversation: { type: Object, required: true },
   pageCanvas: { type: Object, default: null },
 });
-const emit = defineEmits(['close', 'send', 'stop', 'update:question', 'retry', 'save-note']);
+const emit = defineEmits(['close', 'send', 'stop', 'update:question', 'retry', 'save-note', 'toggle-underline']);
 const { renderMarkdown } = useTools();
+const underlineLabel = computed(() => props.conversation.anchor.underlineHidden ? '显示下划线' : '隐藏下划线');
 
 const dialog = ref(null);
 const input = ref(null);
@@ -169,7 +171,23 @@ function handleKeydown(event) {
     >
       <header>
         <strong>原地问</strong>
-        <button class="inline-close" type="button" aria-label="收起原地问" @click="emit('close')">×</button>
+        <div class="header-actions">
+          <button v-if="conversation.id && inlineSelectionRegions(conversation.anchor.selection).length"
+            class="underline-toggle"
+            type="button"
+            :title="underlineLabel"
+            aria-label="显示下划线"
+            :aria-pressed="!conversation.anchor.underlineHidden"
+            :disabled="conversation.savingUnderline"
+            @click="emit('toggle-underline')"
+          >
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+              stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+              <path d="M4.5 2.5v5a3.5 3.5 0 0 0 7 0v-5M3 13.5h10" />
+            </svg>
+          </button>
+          <button class="inline-close" type="button" aria-label="收起原地问" @click="emit('close')">×</button>
+        </div>
       </header>
       <details v-if="conversation.anchor.quote" class="inline-quote">
         <summary>论文摘录</summary>
@@ -353,7 +371,13 @@ form {
 }
 
 header {
+  align-items: center;
   justify-content: space-between;
+}
+
+.header-actions {
+  display: flex;
+  gap: 4px;
 }
 
 button:where(:not(.chat-copy-btn)) {
@@ -370,11 +394,26 @@ button:disabled {
   cursor: default;
 }
 
-.inline-close {
+.inline-close,
+.underline-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   border: 0;
   background: transparent;
   color: #4a596a;
+}
+
+.inline-close {
   font-size: 18px;
+}
+
+.underline-toggle[aria-pressed="true"],
+.underline-toggle:hover {
+  background: #edf5fc;
+  color: #235071;
 }
 
 .inline-quote {

@@ -326,6 +326,16 @@ export function SendMessageInSession(scopeType, bookPath, sessionID, message, im
 }
 
 /**
+ * @param {string} bookPath
+ * @param {string} id
+ * @param {boolean} hidden
+ * @returns {$CancellablePromise<void>}
+ */
+export function SetInlineUnderlineHidden(bookPath, id, hidden) {
+    return $Call.ByID(1496364536, bookPath, id, hidden);
+}
+
+/**
  * @param {string} scopeType
  * @param {string} bookPath
  * @param {string} sessionID

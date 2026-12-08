@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -29,11 +30,15 @@ func TestInlineConversationPersistsFullHistoryAndSendsWindow(t *testing.T) {
 	}
 
 	requests := make(chan openai.ChatCompletionRequest, 8)
+	var beforeReply func()
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request openai.ChatCompletionRequest
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
+		}
+		if beforeReply != nil {
+			beforeReply()
 		}
 		requests <- request
 		w.Header().Set("Content-Type", "application/json")
@@ -46,10 +51,15 @@ func TestInlineConversationPersistsFullHistoryAndSendsWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := &ChatService{inline: apiRoute{client: client}}
-	anchor := InlineAnchor{PageNum: 2, X: 0.25, Y: 0.5, Quote: "independent samples"}
+	anchor := InlineAnchor{PageNum: 2, X: 0.25, Y: 0.5, Quote: "independent samples", Selection: &PDFAnchor{Regions: []PDFRegion{{Page: 2, CoordinateSpace: "percent", Rects: [][4]float64{{10, 12, 50, 15}}}}}}
 	thread, err := service.CreateInlineConversation(bookPath, anchor)
 	if err != nil {
 		t.Fatal(err)
+	}
+	beforeReply = func() {
+		if err := service.SetInlineUnderlineHidden(bookPath, thread.ID, true); err != nil {
+			t.Error(err)
+		}
 	}
 	for round := 1; round <= 8; round++ {
 		if _, err := service.SendInlineQuestion(context.Background(), bookPath, thread.ID, fmt.Sprintf("question %d", round)); err != nil {
@@ -73,11 +83,11 @@ func TestInlineConversationPersistsFullHistoryAndSendsWindow(t *testing.T) {
 
 	reopened := &ChatService{}
 	markers, err := reopened.ListInlineConversations(bookPath)
-	if err != nil || len(markers) != 1 || markers[0].ID != thread.ID || markers[0].PageNum != anchor.PageNum {
+	if err != nil || len(markers) != 1 || markers[0].ID != thread.ID || markers[0].PageNum != anchor.PageNum || !markers[0].UnderlineHidden || markers[0].Selection == nil || len(markers[0].Selection.Regions) != 1 {
 		t.Fatalf("marker not recovered: %+v, %v", markers, err)
 	}
 	saved, err := reopened.LoadInlineConversation(bookPath, thread.ID)
-	if err != nil || saved.Anchor != anchor || len(saved.Messages) != 16 || saved.Messages[0].Content != "question 1" {
+	if err != nil || !saved.Anchor.UnderlineHidden || saved.Anchor.Quote != anchor.Quote || len(saved.Messages) != 16 || saved.Messages[0].Content != "question 1" {
 		t.Fatalf("full transcript not recovered: %+v, %v", saved, err)
 	}
 }
@@ -203,7 +213,7 @@ func TestDeleteInlineConversationKeepsNotesEditableAfterRestart(t *testing.T) {
 		t.Fatal("expected deletion to fail with a directory in place of the conversation")
 	}
 	preserved, err := notes.GetNotes(bookPath)
-	if err != nil || len(preserved) != 3 || preserved[0] != first || preserved[1] != second || preserved[2] != unrelated {
+	if err != nil || len(preserved) != 3 || !reflect.DeepEqual(preserved[0], first) || !reflect.DeepEqual(preserved[1], second) || !reflect.DeepEqual(preserved[2], unrelated) {
 		t.Fatalf("failed deletion modified notes: %+v, %v", preserved, err)
 	}
 	if err := os.Remove(path); err != nil {
@@ -227,7 +237,7 @@ func TestDeleteInlineConversationKeepsNotesEditableAfterRestart(t *testing.T) {
 	saved, err := reopened.notes.GetNotes(bookPath)
 	wantFirst, wantSecond := first, second
 	wantFirst.InlineConversationID, wantSecond.InlineConversationID = "", ""
-	if err != nil || len(saved) != 3 || saved[0] != wantFirst || saved[1] != wantSecond || saved[2] != unrelated {
+	if err != nil || len(saved) != 3 || !reflect.DeepEqual(saved[0], wantFirst) || !reflect.DeepEqual(saved[1], wantSecond) || !reflect.DeepEqual(saved[2], unrelated) {
 		t.Fatalf("deletion affected note text or anchors: %+v, %v", saved, err)
 	}
 
