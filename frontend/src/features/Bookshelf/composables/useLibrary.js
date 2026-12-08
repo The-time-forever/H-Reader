@@ -13,6 +13,8 @@ export function useLibrary(bookService) {
     const loading = ref(false);   // 加载状态
     const scanDir = ref("");      // 当前扫描目录
 
+    const showOnboarding = ref(false);
+
     const hasZotero = ref(false);
     const zoteroMode = ref(false);
     const zoteroLibrary = ref(null);
@@ -48,9 +50,10 @@ export function useLibrary(bookService) {
      */
     const initLibrary = async () => {
         try {
-            scanDir.value = await bookService.GetScanDir();
-            console.log("扫描目录:", scanDir.value);
-            await loadLibrary();
+            const configuredDir = await bookService.GetScanDir();
+            if (scanDir.value) return;
+            showOnboarding.value = !configuredDir;
+            if (configuredDir) await loadLibrary(configuredDir);
         } catch (err) {
             console.error("初始化图书库失败", err);
         }
@@ -127,6 +130,7 @@ export function useLibrary(bookService) {
         books,          // 图书列表
         loading,        // 加载状态
         scanDir,        // 扫描目录
+        showOnboarding,
         chooseDir,      // 选择目录方法
         loadLibrary,    // 加载图书方法
         refreshLibrary, // 刷新图书方法

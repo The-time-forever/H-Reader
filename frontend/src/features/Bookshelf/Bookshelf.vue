@@ -115,7 +115,7 @@ import OnboardingGuide from './OnboardingGuide.vue';
 
 // 使用图书库管理 composable
 const {
-  books, loading, scanDir, chooseDir, loadLibrary, hasZotero, zoteroMode, zoteroLibrary,
+  books, loading, scanDir, showOnboarding, chooseDir, loadLibrary, hasZotero, zoteroMode, zoteroLibrary,
   zoteroLoading, zoteroError, setZoteroMode, refreshZotero,
 } = useLibrary(BookService);
 
@@ -238,24 +238,6 @@ const props = defineProps({
 
 const emit = defineEmits(['select', 'settings-opened']);
 
-// 是否显示引导界面（首次启动且未完成配置时显示）
-const showOnboarding = ref(false);
-
-/**
- * 检查是否需要显示引导界面
- * 
- * 策略：
- * - 只有当文件夹也未设置时，才显示完整引导界面
- * - 如果只缺少 API Key，显示书架但给出提示（允许使用阅读功能）
- * 
- * @param {string} status - 'has-key' 表示有 API Key，空字符串表示没有
- */
-const checkOnboarding = (status) => {
-  // 只有当文件夹也未设置时，才显示引导界面
-  const needsOnboarding = !scanDir.value;
-  showOnboarding.value = needsOnboarding;
-};
-
 /**
  * 隐藏引导界面
  */
@@ -291,7 +273,6 @@ const selectBook = (book) => {
 // 暴露方法供外部调用
 defineExpose({
   chooseDir,
-  checkOnboarding,  // 暴露检查引导状态的方法
   loadLibrary       // 暴露加载图书的方法
 });
 </script>

@@ -86,3 +86,41 @@ test('late Zotero read cannot restore the mode or data after changing folders', 
   assert.equal(library.zoteroLibrary.value, null);
   assert.equal(library.loading.value, false);
 });
+
+test('startup keeps onboarding hidden while the configured directory is pending', async t => {
+  let resolveDirectory;
+  const directory = new Promise(resolve => { resolveDirectory = resolve; });
+  const { library, app } = mountLibrary({
+    ...mockService(),
+    GetScanDir: () => directory,
+  });
+  t.after(() => app.unmount());
+
+  await flush();
+  assert.equal(library.showOnboarding.value, false);
+  resolveDirectory('/papers');
+  await flush();
+  assert.equal(library.showOnboarding.value, false);
+  assert.equal(library.scanDir.value, '/papers');
+  assert.deepEqual(library.books.value, [{ path: '/papers/paper.pdf' }]);
+});
+
+test('startup shows onboarding when the saved directory is empty', async t => {
+  const { library, app } = mountLibrary(mockService(''));
+  t.after(() => app.unmount());
+
+  await flush();
+  assert.equal(library.showOnboarding.value, true);
+  assert.deepEqual(library.books.value, []);
+});
+
+test('startup keeps onboarding hidden when the directory lookup fails', async t => {
+  const { library, app } = mountLibrary({
+    ...mockService(),
+    GetScanDir: async () => { throw new Error('directory lookup failed'); },
+  });
+  t.after(() => app.unmount());
+
+  await flush();
+  assert.equal(library.showOnboarding.value, false);
+});

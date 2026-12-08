@@ -1,23 +1,17 @@
 import { ref } from 'vue';
 
-export function useAppSettings({ bookshelfRef, chatService }) {
+export function useAppSettings({ chatService }) {
   const apiSettings = ref({ profiles: [], selections: { sidebar: { profileId: '', model: '' }, inline: { profileId: '', model: '' } } });
   const settingsOpen = ref(false);
   const settingsLoading = ref(false);
   const settingsSaving = ref(false);
   const settingsError = ref('');
 
-  const applySettings = (settings) => {
-    apiSettings.value = settings;
-    const hasKey = settings.profiles.some(profile => profile.hasKey);
-    bookshelfRef.value?.checkOnboarding(hasKey ? 'has-key' : '');
-  };
-
   const loadApiSettings = async () => {
     settingsLoading.value = true;
     settingsError.value = '';
     try {
-      applySettings(await chatService.GetAPISettings());
+      apiSettings.value = await chatService.GetAPISettings();
     } catch (err) {
       settingsError.value = '读取 API 配置失败：' + (err?.message || String(err));
     } finally {
@@ -36,7 +30,7 @@ export function useAppSettings({ bookshelfRef, chatService }) {
     settingsSaving.value = true;
     settingsError.value = '';
     try {
-      applySettings(await operation());
+      apiSettings.value = await operation();
       return true;
     } catch (err) {
       settingsError.value = '保存失败：' + (err?.message || String(err));
