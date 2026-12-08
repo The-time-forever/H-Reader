@@ -37,7 +37,6 @@
           <button type="button" :disabled="loading || sourceBusy" :aria-pressed="zoteroMode" @click="setZoteroMode(true)">Zotero</button>
           <button v-if="zoteroMode" type="button" :disabled="zoteroLoading" @click="refreshZotero">刷新</button>
         </div>
-        <button class="folder-btn" :disabled="sourceBusy || loading" @click="chooseDir">选择文件夹</button>
       </div>
 
       <div v-if="hasZotero && !zoteroMode" class="zotero-notice" aria-live="polite">
