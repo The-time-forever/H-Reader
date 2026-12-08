@@ -28,7 +28,7 @@
       </div>
 
       <div class="folder-bar">
-        <button class="library-switch" type="button" :disabled="sourceBusy || loading" @click="managerOpen = true" aria-haspopup="dialog">书库 <span aria-hidden="true">⌄</span></button>
+        <button class="library-switch" type="button" :disabled="sourceBusy || loading" @click="managerOpen = true" aria-haspopup="dialog">书库</button>
         <div class="folder-path" :title="scanDir || '未选择文件夹'">
           {{ scanDir || '未选择文件夹' }}
         </div>
