@@ -1,7 +1,7 @@
 <template>
   <div class="app-container">
     <!-- 顶部栏：现代简洁风格 -->
-    <header class="header">
+    <header class="header" :class="{ 'mac-header': isMac, 'reader-header': view === 'reader' }">
       <div class="header-left">
         <button v-if="view === 'reader'" class="btn-icon" @click="goBack" title="返回书架">
           ←
@@ -179,6 +179,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { System } from '@wailsio/runtime';
+import { isMacPlatform } from './composables/keyboardPlatform.js';
 
 import Bookshelf from './features/Bookshelf/Bookshelf.vue';
 import Reader from './features/Reader/Reader.vue';
@@ -187,6 +188,8 @@ import SettingsMenu from './features/SettingsMenu.vue';
 import ToastConfirm from './components/ToastConfirm.vue';
 import ToastNotice from './components/ToastNotice.vue';
 import ImagePreview from './components/ImagePreview.vue';
+
+const isMac = isMacPlatform();
 
 // 导入 composables
 import {
@@ -565,6 +568,60 @@ body {
   align-items: center;
   gap: 15px;
   overflow: hidden; /* 关键：防止标题溢出 */
+}
+
+.mac-header {
+  /* The native traffic lights sit over the webview's upper-left corner. */
+  --mac-titlebar-inset: 88px;
+  --mac-titlebar-height: 52px;
+  --mac-toolbar-button-size: 28px;
+  flex-shrink: 0;
+  height: var(--mac-titlebar-height);
+  padding-top: 3px;
+  padding-left: var(--mac-titlebar-inset);
+}
+
+.mac-header :is(.btn-icon, .nav-btn, .screenshot-btn) {
+  box-sizing: border-box;
+  width: var(--mac-toolbar-button-size);
+  height: var(--mac-toolbar-button-size);
+}
+
+@media (max-width: 720px) {
+  .mac-header.reader-header {
+    height: auto;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 0 12px 4px;
+  }
+
+  .mac-header.reader-header .header-left {
+    box-sizing: border-box;
+    flex: none;
+    min-height: var(--mac-titlebar-height);
+    padding-top: 2px;
+    padding-left: calc(var(--mac-titlebar-inset) - 12px);
+  }
+
+  .mac-header.reader-header .header-right {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .mac-header.reader-header .global-toolbar {
+    margin-left: 0;
+  }
+
+  .mac-header.reader-header .reader-toolbar {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+
+  .mac-header.reader-header .reader-controls {
+    flex-wrap: wrap;
+  }
 }
 
 .btn-icon {
