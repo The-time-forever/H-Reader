@@ -75,6 +75,7 @@
         :handle-delete-round="handleDeleteRound"
         :handle-edit-message="handleMessageEdit"
         @scroll="handleScroll"
+        @wheel.passive="handleWheel"
         @edit-message="handleEditMessage"
       />
     
@@ -236,6 +237,7 @@ const { renderMarkdown } = useTools();
 const {
   userScrolledAway,
   handleScroll,
+  handleWheel,
   captureScrollPosition,
   restoreScrollPosition,
   scrollToBottom: smartScrollToBottom,
@@ -279,9 +281,12 @@ const loadSessionKeepingScroll = async (sessionId, options = {}) => {
   const container = messageDisplayRef.value?.messageViewportRef;
   const preservedScrollTop = captureScrollPosition(container);
 
-  await loadSession(sessionId, options);
-
-  await restoreScrollPosition(container, preservedScrollTop);
+  if (!await loadSession(sessionId, { ...options, preserveScroll: true })) return;
+  if (userScrolledAway.value) {
+    await restoreScrollPosition(container, preservedScrollTop);
+  } else {
+    await scrollToBottom();
+  }
 };
 
 // ========================================

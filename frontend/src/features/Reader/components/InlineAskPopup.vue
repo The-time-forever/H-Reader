@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { defaultInlineQuestion } from '../composables/useInlineAsk';
 import { pdfSourceLabel } from '../../ChatPanel/composables/pdfSourceLabel.js';
+import { useScrollBottom } from '../../ChatPanel/composables/useScrollBottom.js';
 import { useStreamStatus } from '../../ChatPanel/composables/useStreamStatus.js';
 import { useTools } from '../../ChatPanel/composables/useTools';
 import { copyCodeBlock, copyText } from '../../ChatPanel/composables/chatCopy';
@@ -16,6 +17,7 @@ const { renderMarkdown } = useTools();
 const dialog = ref(null);
 const input = ref(null);
 const viewport = ref(null);
+const { handleScroll, handleWheel, scrollToBottom, resetScrollState } = useScrollBottom();
 const position = ref({ visibility: 'hidden' });
 
 const imagePreview = ref(null);
@@ -127,12 +129,18 @@ onBeforeUnmount(() => {
 watch(() => [props.conversation.loaded, props.conversation.sending], async ([loaded, sending]) => {
   if (!loaded || sending) return;
   await nextTick();
-  input.value?.focus();
+  input.value?.focus({ preventScroll: true });
 }, { immediate: true });
 
-watch(() => [messages.value.length, props.conversation.pending?.answer.content, displayedStatus.value?.text], async () => {
+watch([
+  () => messages.value.length,
+  () => props.conversation.pending?.question,
+  () => props.conversation.pending?.answer.content,
+  () => displayedStatus.value?.text,
+], async ([, question], [, previousQuestion] = []) => {
+  if (question && question !== previousQuestion) resetScrollState();
   await nextTick();
-  if (viewport.value) viewport.value.scrollTop = viewport.value.scrollHeight;
+  await scrollToBottom(viewport.value);
 }, { immediate: true });
 
 function handleKeydown(event) {
@@ -171,7 +179,13 @@ function handleKeydown(event) {
         <button type="button" @click="emit('retry')">重试</button>
       </div>
       <template v-else>
-        <div v-if="messages.length" ref="viewport" class="inline-messages">
+        <div
+          v-if="messages.length"
+          ref="viewport"
+          class="inline-messages"
+          @scroll="handleScroll"
+          @wheel.passive="handleWheel"
+        >
           <article
             v-for="(message, index) in messages"
             :key="index"
@@ -411,6 +425,23 @@ blockquote {
 .inline-markdown :deep(*) {
   -webkit-user-select: text;
   user-select: text;
+}
+
+.inline-markdown :deep(:is(h1, h2, h3)) {
+  margin: 1em 0 0.5em;
+  line-height: 1.4;
+}
+
+.inline-markdown :deep(h1) {
+  font-size: 1.5em;
+}
+
+.inline-markdown :deep(h2) {
+  font-size: 1.3em;
+}
+
+.inline-markdown :deep(h3) {
+  font-size: 1.15em;
 }
 
 .inline-markdown :deep(p) {

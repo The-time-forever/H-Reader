@@ -129,10 +129,12 @@ const upsertSessionSummary = (summary) => {
  * @param {string} sessionId - 会话 ID
  * @param {Object} options - 可选参数
  * @param {boolean} options.keepSelection - 是否保持当前选中状态（不更新列表）
+ * @param {boolean} options.preserveScroll - 是否保留当前会话的滚动状态
  */
 const loadSession = async (sessionId, options = {}) => {
   if (!sessionId || !canLeaveSession()) return false;
-  loadingMessages.value = true;
+  const preserveScroll = options.preserveScroll && sessionId === activeSessionId.value;
+  if (!preserveScroll) loadingMessages.value = true;
   errorMessage.value = '';
   try {
     const detail = await ChatService.LoadSession(props.scopeType, scopeBookPath.value, sessionId);
@@ -144,7 +146,7 @@ const loadSession = async (sessionId, options = {}) => {
     if (!options.keepSelection) {
       upsertSessionSummary(detail.summary);
     }
-    resetScrollState();
+    if (!preserveScroll) resetScrollState();
     return true;
   } catch (err) {
     errorMessage.value = `加载对话失败：${err?.message || err}`;

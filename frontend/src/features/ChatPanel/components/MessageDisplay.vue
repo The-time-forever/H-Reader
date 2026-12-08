@@ -656,15 +656,15 @@ onBeforeUnmount(() => {
 }
 
 .chat-message-content.markdown-body :deep(h1) {
-  font-size: 1.5em;
+  font-size: 1.35em;
 }
 
 .chat-message-content.markdown-body :deep(h2) {
-  font-size: 1.3em;
+  font-size: 1.2em;
 }
 
 .chat-message-content.markdown-body :deep(h3) {
-  font-size: 1.15em;
+  font-size: 1.1em;
 }
 
 .chat-message-content.markdown-body :deep(h4) {
