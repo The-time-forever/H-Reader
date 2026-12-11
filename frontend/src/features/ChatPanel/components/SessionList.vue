@@ -434,6 +434,8 @@ onBeforeUnmount(() => {
 }
 
 .chat-error.selector {
+  -webkit-user-select: text;
+  user-select: text;
   margin-top: 12px;
 }
 </style>

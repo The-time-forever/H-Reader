@@ -220,6 +220,13 @@ func TestSelectionPreviewMatchesPreparedUserMessage(t *testing.T) {
 		if err != nil || preview.InputTokens != expected.InputTokens {
 			t.Fatalf("selection preview differs from send: %+v vs %+v (%v)", preview, expected, err)
 		}
+		request.Proactive = true
+		proactive, err := service.PreviewSessionQuestion("book", path, session.SessionID, request.Message, 0, &request)
+		if err != nil || (tools && proactive.InputTokens <= preview.InputTokens) ||
+			(!tools && proactive.InputTokens != preview.InputTokens) {
+			t.Fatalf("unexpected estimate with proactive reading (tools=%v): %+v vs %+v (%v)", tools, proactive, preview, err)
+		}
+		request.Proactive = false
 		request.Initial = nil
 		withoutPage, err := service.PreviewSessionQuestion("book", path, session.SessionID, request.Message, 0, &request)
 		if err != nil || withoutPage.InputTokens != preview.InputTokens {

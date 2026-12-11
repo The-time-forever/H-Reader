@@ -7,15 +7,11 @@ export function useAppSettings({ chatService }) {
   const settingsSaving = ref(false);
   const settingsError = ref('');
 
-  const applySettings = (settings) => {
-    apiSettings.value = settings;
-  };
-
   const loadApiSettings = async () => {
     settingsLoading.value = true;
     settingsError.value = '';
     try {
-      applySettings(await chatService.GetAPISettings());
+      apiSettings.value = await chatService.GetAPISettings();
     } catch (err) {
       settingsError.value = '读取 API 配置失败：' + (err?.message || String(err));
     } finally {
@@ -34,7 +30,7 @@ export function useAppSettings({ chatService }) {
     settingsSaving.value = true;
     settingsError.value = '';
     try {
-      applySettings(await operation());
+      apiSettings.value = await operation();
       return true;
     } catch (err) {
       settingsError.value = '保存失败：' + (err?.message || String(err));

@@ -27,18 +27,21 @@ const (
 var inlineConversationID = regexp.MustCompile(`^[A-Z2-7]{26,64}$`)
 
 type InlineAnchor struct {
-	PageNum   int        `json:"pageNum"`
-	X         float64    `json:"x"`
-	Y         float64    `json:"y"`
-	Quote     string     `json:"quote"`
-	Selection *PDFAnchor `json:"selection,omitempty"`
+	UnderlineHidden bool       `json:"underlineHidden,omitempty"`
+	PageNum         int        `json:"pageNum"`
+	X               float64    `json:"x"`
+	Y               float64    `json:"y"`
+	Quote           string     `json:"quote"`
+	Selection       *PDFAnchor `json:"selection,omitempty"`
 }
 
 type InlineConversationMarker struct {
-	ID      string  `json:"id"`
-	PageNum int     `json:"pageNum"`
-	X       float64 `json:"x"`
-	Y       float64 `json:"y"`
+	Selection       *PDFAnchor `json:"selection,omitempty"`
+	UnderlineHidden bool       `json:"underlineHidden,omitempty"`
+	ID              string     `json:"id"`
+	PageNum         int        `json:"pageNum"`
+	X               float64    `json:"x"`
+	Y               float64    `json:"y"`
 }
 
 type InlineConversation struct {
@@ -107,7 +110,7 @@ func (c *ChatService) ListInlineConversations(bookPath string) ([]InlineConversa
 			return nil, fmt.Errorf("读取原地问对话 %s 失败：%w", id, err)
 		}
 		anchor := stored.Anchor
-		markers = append(markers, InlineConversationMarker{ID: id, PageNum: anchor.PageNum, X: anchor.X, Y: anchor.Y})
+		markers = append(markers, InlineConversationMarker{ID: id, PageNum: anchor.PageNum, X: anchor.X, Y: anchor.Y, Selection: anchor.Selection, UnderlineHidden: anchor.UnderlineHidden})
 	}
 	return markers, nil
 }
@@ -142,6 +145,21 @@ func (c *ChatService) LoadInlineConversation(bookPath, id string) (InlineConvers
 	return stored.InlineConversation, err
 }
 
+func (c *ChatService) SetInlineUnderlineHidden(bookPath, id string, hidden bool) error {
+	path, err := c.inlinePath(bookPath, id)
+	if err != nil {
+		return err
+	}
+	c.inlineWriteMu.Lock()
+	defer c.inlineWriteMu.Unlock()
+	stored, err := loadInlineConversation(path)
+	if err != nil {
+		return err
+	}
+	stored.Anchor.UnderlineHidden = hidden
+	return writeJSONAtomic(path, stored)
+}
+
 func (c *ChatService) DeleteInlineConversation(bookPath, id string) error {
 	path, err := c.inlinePath(bookPath, id)
 	if err != nil {
@@ -151,6 +169,9 @@ func (c *ChatService) DeleteInlineConversation(bookPath, id string) error {
 		return errors.New("对话正在处理，请稍后再删除")
 	}
 	defer c.inlineRequests.Delete(path)
+
+	c.inlineWriteMu.Lock()
+	defer c.inlineWriteMu.Unlock()
 
 	return book.RemoveInlineConversationLinks(c.notes, bookPath, id, func() error {
 		info, err := os.Lstat(path)
@@ -192,6 +213,29 @@ func (c *ChatService) StreamInlinePdfQuestion(ctx context.Context, request PDFQu
 		return InlineConversation{}, err
 	}
 	return c.sendInlineQuestionWithPDF(ctx, request.BookPath, request.SessionID, request.Message, request.Images, inlineChunkEmitter(request.RequestID), &request)
+}
+
+// StartInlineQuestion acknowledges registration before the frontend can
+// request cancellation and reports the result on request-specific events.
+func (c *ChatService) StartInlineQuestion(bookPath, id, question string, images []string, requestID string, pdf *PDFQuestion) error {
+	return c.startChatStream(requestID, func(ctx context.Context) {
+		var updated InlineConversation
+		var err error
+		if pdf == nil {
+			updated, err = c.StreamInlineQuestion(ctx, bookPath, id, question, images, requestID)
+		} else {
+			pdf.BookPath, pdf.SessionID, pdf.Message, pdf.Images, pdf.RequestID = bookPath, id, question, images, requestID
+			updated, err = c.StreamInlinePdfQuestion(ctx, *pdf)
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			application.Get().Event.Emit("inline_chat_error:"+requestID, err.Error())
+			return
+		}
+		application.Get().Event.Emit("inline_chat_done:"+requestID, updated)
+	})
 }
 
 func inlineChunkEmitter(requestID string) func(streamChunk) {
@@ -315,6 +359,16 @@ func (c *ChatService) sendInlineQuestionWithPDF(ctx context.Context, bookPath, i
 		ChatMessageRecord{Role: "user", Content: question, Attachments: images, CreatedAt: now},
 		ChatMessageRecord{Role: "assistant", Content: answer, PDFSources: sources, CreatedAt: now},
 	)
+	if err := beginChatStreamSave(ctx); err != nil {
+		return InlineConversation{}, err
+	}
+	c.inlineWriteMu.Lock()
+	defer c.inlineWriteMu.Unlock()
+	latest, err := loadInlineConversation(path)
+	if err != nil {
+		return InlineConversation{}, err
+	}
+	stored.Anchor.UnderlineHidden = latest.Anchor.UnderlineHidden
 	if err := writeJSONAtomic(path, stored); err != nil {
 		return InlineConversation{}, fmt.Errorf("保存原地问回答失败：%w", err)
 	}

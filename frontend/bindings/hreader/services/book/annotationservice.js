@@ -68,6 +68,17 @@ export function RemoveAnnotation(bookPath, annotationID) {
 }
 
 /**
+ * SetAnnotationUnderlineHidden updates a live pin without replacing or recreating it.
+ * @param {string} bookPath
+ * @param {string} id
+ * @param {boolean} hidden
+ * @returns {$CancellablePromise<void>}
+ */
+export function SetAnnotationUnderlineHidden(bookPath, id, hidden) {
+    return $Call.ByID(1469895546, bookPath, id, hidden);
+}
+
+/**
  * UpdateAnnotation 更新大头针（对外 API）
  * 
  * 参数：

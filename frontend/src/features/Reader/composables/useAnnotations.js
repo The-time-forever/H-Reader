@@ -1,3 +1,5 @@
+import { showNotice } from '../../../composables/useNotice.js';
+import { noticePdfMarkerShortcut } from './noticePdfMarkerShortcut.js';
 import { ref } from 'vue';
 import { BookService, AnnotationService } from '../../../../bindings/hreader/services/book';
 import { v4 as uuidv4 } from 'uuid';
@@ -13,6 +15,7 @@ import { v4 as uuidv4 } from 'uuid';
 export function useAnnotations(bookPathRef, emitNavigateToMessage) {
     const annotations = ref([]); // 所有大头针列表
     const isSelectingMode = ref(false); // 是否处于选择模式（等待用户点击 PDF）
+    const savingUnderlines = new Set();
     let pendingAnnotationData = null; // 待创建的大头针数据（在选择模式下暂存）
 
     /**
@@ -48,7 +51,7 @@ export function useAnnotations(bookPathRef, emitNavigateToMessage) {
      * @param {string} messagePreview - 消息内容预览（可选）
      * @param {string} bookPath - 异步保存使用的原始书籍路径（可选）
      */
-    const addAnnotation = async (pageNum, x, y, sessionId, messageIndex, pageWidth, pageHeight, messagePreview = '', bookPath = bookPathRef.value) => {
+    const addAnnotation = async (pageNum, x, y, sessionId, messageIndex, pageWidth, pageHeight, messagePreview = '', bookPath = bookPathRef.value, selectionRegions) => {
         if (!bookPath) {
             console.warn('无法添加大头针：bookPath 为空');
             return;
@@ -66,12 +69,16 @@ export function useAnnotations(bookPathRef, emitNavigateToMessage) {
             x: normalizedX,
             y: normalizedY,
             createdAt: Date.now(),
-            note: messagePreview || '' // 使用消息预览作为备注
+            note: messagePreview || '',
+            selectionRegions
         };
 
         try {
             await AnnotationService.AddAnnotation(bookPath, annotation);
-            if (bookPath === bookPathRef.value) annotations.value.push(annotation);
+            if (bookPath === bookPathRef.value) {
+                annotations.value.push(annotation);
+                noticePdfMarkerShortcut();
+            }
             console.log('大头针添加成功:', annotation.id);
             return annotation;
         } catch (err) {
@@ -183,8 +190,28 @@ export function useAnnotations(bookPathRef, emitNavigateToMessage) {
         }
     };
 
+    async function handlePinClick(annotation) {
+        showNotice('双击大头针可定位到右侧聊天消息', { key: 'pdf-pin-double-click', limit: 2 });
+        const path = bookPathRef.value;
+        if (!path || !annotation.selectionRegions?.length || savingUnderlines.has(annotation.id)) return;
+        const hidden = !annotation.underlineHidden;
+        savingUnderlines.add(annotation.id);
+        try {
+            await AnnotationService.SetAnnotationUnderlineHidden(path, annotation.id, hidden);
+            if (path === bookPathRef.value) {
+                annotations.value = annotations.value.map(pin =>
+                    pin.id === annotation.id ? { ...pin, underlineHidden: hidden } : pin);
+            }
+        } catch (error) {
+            if (path === bookPathRef.value) showNotice(`保存下划线状态失败：${error?.message || error}`);
+        } finally {
+            savingUnderlines.delete(annotation.id);
+        }
+    }
+
     return {
         annotations,
+        handlePinClick,
         isSelectingMode,
         loadAnnotations,
         addAnnotation,

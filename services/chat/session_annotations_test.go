@@ -57,12 +57,17 @@ func annotationSession(t *testing.T) (*ChatService, *chatScopeMeta, *storedChatS
 		{ID: "assistant-second", SessionID: stored.SessionID, MessageIndex: 3, PageNum: 4, X: .4, Y: .5, Note: "answer 1"},
 		{ID: "other", SessionID: "another-session", MessageIndex: 3, PageNum: 5, X: .5, Y: .6, Note: "other"},
 	}
+	pins[1].SelectionRegions = []book.SelectionRegion{{Page: 2, Rects: [][4]float64{{10, 12, 50, 15}}}}
 	annotations := &book.AnnotationService{}
 	for _, pin := range pins {
 		if err := annotations.AddAnnotation(path, pin); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if err := annotations.SetAnnotationUnderlineHidden(path, pins[1].ID, true); err != nil {
+		t.Fatal(err)
+	}
+	pins[1].UnderlineHidden = true
 	return service, scope, stored, pins
 }
 

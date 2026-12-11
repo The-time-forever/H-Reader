@@ -38,6 +38,7 @@ export function useContextPreview(input, requestPreview) {
           bookPath: draft.bookPath, documentId: draft.documentId,
           pageCount: Number(draft.reader.totalPages) || 0,
           tools: draft.tools, vision: draft.tools && draft.vision,
+          proactive: draft.tools && draft.proactive,
           anchors: draft.anchors || [], imageRegions,
         } : null;
         const result = await requestPreview(draft.scopeType, draft.bookPath, draft.sessionId,

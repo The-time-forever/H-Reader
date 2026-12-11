@@ -10,14 +10,16 @@ import (
 
 // Annotation 大头针数据结构
 type Annotation struct {
-	ID           string  `json:"id"`             // 唯一标识
-	SessionID    string  `json:"sessionId"`      // 关联的会话 ID
-	MessageIndex int     `json:"messageIndex"`   // 消息在会话中的索引位置
-	PageNum      int     `json:"pageNum"`        // PDF 页码
-	X            float64 `json:"x"`              // X 坐标（归一化，0-1）
-	Y            float64 `json:"y"`              // Y 坐标（归一化，0-1）
-	CreatedAt    int64   `json:"createdAt"`      // 创建时间戳
-	Note         string  `json:"note,omitempty"` // 可选的备注文字
+	SelectionRegions []SelectionRegion `json:"selectionRegions,omitempty"`
+	UnderlineHidden  bool              `json:"underlineHidden,omitempty"`
+	ID               string            `json:"id"`             // 唯一标识
+	SessionID        string            `json:"sessionId"`      // 关联的会话 ID
+	MessageIndex     int               `json:"messageIndex"`   // 消息在会话中的索引位置
+	PageNum          int               `json:"pageNum"`        // PDF 页码
+	X                float64           `json:"x"`              // X 坐标（归一化，0-1）
+	Y                float64           `json:"y"`              // Y 坐标（归一化，0-1）
+	CreatedAt        int64             `json:"createdAt"`      // 创建时间戳
+	Note             string            `json:"note,omitempty"` // 可选的备注文字
 }
 
 // AnnotationService 大头针服务
@@ -187,6 +189,27 @@ func (s *AnnotationService) RemoveAnnotation(bookPath string, annotationID strin
 	}
 
 	return s.saveAnnotations(bookHash, filtered)
+}
+
+// SetAnnotationUnderlineHidden updates a live pin without replacing or recreating it.
+func (s *AnnotationService) SetAnnotationUnderlineHidden(bookPath, id string, hidden bool) error {
+	annotationMu.Lock()
+	defer annotationMu.Unlock()
+	bookHash, err := CalculateFileHash(bookPath)
+	if err != nil {
+		return err
+	}
+	annotations, err := s.loadAnnotations(bookHash)
+	if err != nil {
+		return err
+	}
+	for i := range annotations {
+		if annotations[i].ID == id {
+			annotations[i].UnderlineHidden = hidden
+			return s.saveAnnotations(bookHash, annotations)
+		}
+	}
+	return fmt.Errorf("未找到 ID 为 %s 的大头针", id)
 }
 
 // UpdateAnnotation 更新大头针（对外 API）

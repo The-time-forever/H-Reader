@@ -1,21 +1,26 @@
 import { readonly, shallowRef } from 'vue';
 
 const currentNotice = shallowRef(null);
-const seen = new Set();
+const shownCounts = new Map();
 let timer;
 
 export const notice = readonly(currentNotice);
 
-export function showNotice(message, { duration = 4000, once } = {}) {
-  if (once) {
-    const key = `hreader.notice.${once}`;
-    if (seen.has(key)) return;
-    seen.add(key);
+export function showNotice(message, { duration = 4000, once, key = once, limit = 1 } = {}) {
+  if (key) {
+    const storageKey = `hreader.notice.${key}`;
+    let count = shownCounts.get(storageKey) ?? 0;
     try {
-      if (localStorage.getItem(key) === '1') return;
-      localStorage.setItem(key, '1');
+      count = Math.max(count, Number.parseInt(localStorage.getItem(storageKey), 10) || 0);
     } catch {
-      // Keep deduplication for the current session if persistent storage is unavailable.
+      // Keep the current session's count when storage is unavailable.
+    }
+    if (count >= limit) return;
+    shownCounts.set(storageKey, ++count);
+    try {
+      localStorage.setItem(storageKey, String(count));
+    } catch {
+      // The session count still limits repeated notices.
     }
   }
 

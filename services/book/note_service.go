@@ -16,15 +16,16 @@ import (
 const notesVersion = 1
 
 type Note struct {
-	ID                   string  `json:"id"`
-	PageNum              int     `json:"pageNum"`
-	X                    float64 `json:"x"`
-	Y                    float64 `json:"y"`
-	Text                 string  `json:"text"`
-	Quote                string  `json:"quote,omitempty"`
-	InlineConversationID string  `json:"inlineConversationId,omitempty"`
-	CreatedAt            int64   `json:"createdAt"`
-	UpdatedAt            int64   `json:"updatedAt"`
+	SelectionRegions     []SelectionRegion `json:"selectionRegions,omitempty"`
+	ID                   string            `json:"id"`
+	PageNum              int               `json:"pageNum"`
+	X                    float64           `json:"x"`
+	Y                    float64           `json:"y"`
+	Text                 string            `json:"text"`
+	Quote                string            `json:"quote,omitempty"`
+	InlineConversationID string            `json:"inlineConversationId,omitempty"`
+	CreatedAt            int64             `json:"createdAt"`
+	UpdatedAt            int64             `json:"updatedAt"`
 }
 
 type notesFile struct {
@@ -106,6 +107,7 @@ func (s *NoteService) SaveNote(bookPath string, note Note) (Note, error) {
 		if existing.ID == note.ID {
 			note.CreatedAt = existing.CreatedAt
 			note.InlineConversationID = existing.InlineConversationID
+			note.SelectionRegions = existing.SelectionRegions
 			notes[i] = note
 			return note, writeNotes(path, notes)
 		}

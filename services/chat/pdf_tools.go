@@ -69,6 +69,7 @@ type PDFQuestion struct {
 	Initial      []PDFSource           `json:"initial"`
 	Tools        bool                  `json:"tools"`
 	Vision       bool                  `json:"vision"`
+	Proactive    bool                  `json:"proactive,omitempty"`
 }
 
 type PDFToolResult struct {
@@ -132,26 +133,11 @@ func (c *ChatService) StreamPdfSessionQuestion(request PDFQuestion) error {
 	if err := request.validateScreenshotRegions(len(request.Images)); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	if _, exists := c.pdfRequests.LoadOrStore(request.RequestID, cancel); exists {
-		cancel()
-		return fmt.Errorf("PDF request is already active")
-	}
-	done := func() {
-		c.pdfRequests.Delete(request.RequestID)
-		cancel()
-	}
-	err := c.streamSessionQuestion("book", request.BookPath, request.SessionID, request.Message, request.Images, request.RequestID, &request, ctx, done)
-	if err != nil {
-		done()
-	}
-	return err
+	return c.streamSessionQuestion("book", request.BookPath, request.SessionID, request.Message, request.Images, request.RequestID, &request)
 }
 
 func (c *ChatService) CancelPdfQuestion(requestID string) {
-	if cancel, ok := c.pdfRequests.Load(requestID); ok {
-		cancel.(context.CancelFunc)()
-	}
+	c.CancelChatQuestion(requestID)
 }
 
 func (c *ChatService) SubmitPdfToolResult(result PDFToolResult) {
@@ -250,6 +236,8 @@ func pdfToolStatus(progress llmkit.ToolStreamProgress) string {
 
 const pdfSourceCharacterLimit = 6000
 
+const proactivePDFInstruction = "回答依赖当前 PDF 且摘录不足时，先查阅相关上下文，再作答。"
+
 func preparePDFQuestion(request PDFQuestion) (string, []PDFSource, *pdfLocations) {
 	locations := newPDFLocations(request.DocumentID)
 	initial := request.Initial
@@ -258,6 +246,9 @@ func preparePDFQuestion(request PDFQuestion) (string, []PDFSource, *pdfLocations
 	}
 	excerpts, sources := locations.addSources(initial, 0, pdfSourceCharacterLimit)
 	evidence := pdfEvidenceInstruction + "\n" + excerpts + "\nSource rects marked coordinateSpace=percent use displayed-page percentages [left,top,right,bottom], with [0,0] at the top-left and [100,100] at the bottom-right. PDF text is ordered using inferred columns. Each source reports page, part and layout. left-right means side-by-side columns; top-bottom means upper/lower halves. Use supplied text first, and read_pdf_page for missing context. A truncated source is incomplete; continue with the same page/part and nextOffset. Use screenshots for visual material or ambiguous layouts."
+	if request.Tools && request.Proactive {
+		evidence += "\n" + proactivePDFInstruction
+	}
 	return evidence, sources, locations
 }
 

@@ -10,65 +10,35 @@ import (
 	"hreader/services/config"
 )
 
-func isolateLibrarySettings(t *testing.T) string {
-	t.Helper()
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("APPDATA", home)
-	t.Setenv("XDG_CONFIG_HOME", home)
-	t.Chdir(home)
-	config.InvalidateConfigCache()
-	t.Cleanup(config.InvalidateConfigCache)
-	return home
-}
-
-func TestLibraryListPreservesUnreadableConfig(t *testing.T) {
-	for _, testCase := range []struct{ name, invalid string }{
-		{"invalid JSON", `{"default_folder":"papers","api":{"api_key":"synthetic"},}`},
-		{"invalid field type", `{"default_folder":"papers","api":"unexpected type"}`},
-	} {
-		t.Run(testCase.name, func(t *testing.T) {
-			home := isolateLibrarySettings(t)
-			dir := home
-			switch runtime.GOOS {
-			case "windows":
-				dir = filepath.Join(home, "hreader")
-			case "darwin":
-				dir = filepath.Join(home, "Library", "Application Support", "hreader")
-			}
-			if err := os.MkdirAll(dir, 0700); err != nil {
-				t.Fatal(err)
-			}
-			path := filepath.Join(dir, "config.json")
-			original := []byte(testCase.invalid)
-			if err := os.WriteFile(path, original, 0600); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := (&BookService{}).GetLibraryList(); err == nil {
-				t.Fatal("library startup should report the config error")
-			}
-			if err := config.GetConfig().UpdateAPISettings(func(*config.APISettings) error { return nil }); err == nil {
-				t.Fatal("saving API settings must not overwrite the unreadable file")
-			}
-			got, err := os.ReadFile(path)
-			if err != nil || !bytes.Equal(got, original) {
-				t.Fatalf("original config was not preserved: %v", err)
-			}
-		})
+func TestLibraryMigrationPreservesUnreadableConfig(t *testing.T) {
+	home := isolateLibrarySettings(t)
+	dir := home
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		base, err := os.UserConfigDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir = filepath.Join(base, "hreader")
 	}
-}
-
-func createZoteroCandidate(t *testing.T, root string) string {
-	t.Helper()
-	storage := filepath.Join(root, "storage")
-	if err := os.MkdirAll(storage, 0700); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "zotero.sqlite"), nil, 0600); err != nil {
+	path := filepath.Join(dir, "config.json")
+	original := []byte(`{"default_folder":"papers",}`)
+	if err := os.WriteFile(path, original, 0600); err != nil {
 		t.Fatal(err)
 	}
-	return storage
+	service := &BookService{}
+	if _, err := service.GetLibraryList(); err == nil {
+		t.Error("library startup should report the configuration load error")
+	}
+	if _, err := service.AddLibrary(folderSource, home); err == nil {
+		t.Error("adding a library should report the configuration load error")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, original) {
+		t.Fatalf("original configuration was not preserved: %v", err)
+	}
 }
 
 func TestSavedLibrariesPersistIndependently(t *testing.T) {

@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"hreader/services/config"
 )
 
 func writeZoteroProfileFile(t *testing.T, path, contents string) {
@@ -71,4 +73,29 @@ func TestZoteroDefaultProfile(t *testing.T) {
 	if got := zoteroDefaultProfile(root); got != "" {
 		t.Fatalf("conflicting installation defaults should not be guessed: %q", got)
 	}
+}
+
+func isolateLibrarySettings(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Chdir(home)
+	config.InvalidateConfigCache()
+	t.Cleanup(config.InvalidateConfigCache)
+	return home
+}
+
+func createZoteroCandidate(t *testing.T, root string) string {
+	t.Helper()
+	storage := filepath.Join(root, "storage")
+	if err := os.MkdirAll(storage, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "zotero.sqlite"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return storage
 }

@@ -339,3 +339,31 @@ func TestDecodedPDFSourcePreservesHalfPageInCitationLocation(t *testing.T) {
 		t.Fatalf("continuation lost its half-page and layout: got %+v, want %+v", after, want)
 	}
 }
+
+func TestProactivePDFReadingOnlyAppendsToCurrentEvidence(t *testing.T) {
+	service := &ChatService{}
+	for _, tools := range []bool{true, false} {
+		request := PDFQuestion{BookPath: "/test/Paper.pdf", DocumentID: "document", PageCount: 9, Tools: tools}
+		baseline, proactive := &pdfSystemPromptRecorder{}, &pdfSystemPromptRecorder{}
+		if _, err := service.sendPDFQuestion(context.Background(), baseline, request, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		request.Proactive = true
+		if _, err := service.sendPDFQuestion(context.Background(), proactive, request, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		if baseline.system != proactive.system || !slices.Equal(baseline.options.Allowed, proactive.options.Allowed) {
+			t.Fatal("proactive reading changed the system prompt or available tools")
+		}
+		want := baseline.options.Evidence
+		if strings.Contains(want, proactivePDFInstruction) {
+			t.Fatal("the default evidence includes the optional instruction")
+		}
+		if tools {
+			want += "\n" + proactivePDFInstruction
+		}
+		if proactive.options.Evidence != want {
+			t.Fatalf("proactive reading changed more than the evidence suffix (tools=%v)", tools)
+		}
+	}
+}

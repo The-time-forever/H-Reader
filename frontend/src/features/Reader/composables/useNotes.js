@@ -1,3 +1,4 @@
+import { noticePdfMarkerShortcut } from './noticePdfMarkerShortcut.js';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { NoteService } from '../../../../bindings/hreader/services/book';
 
@@ -51,6 +52,7 @@ export function useNotes(bookPath) {
         const saved = await NoteService.SaveNote(current.path, { ...current.note, text: current.text });
         if (current.path === bookPath.value) {
           notes.value = [...notes.value.filter(note => note.id !== saved.id), saved];
+          if (current.isNew) noticePdfMarkerShortcut();
         }
         if (editing.value === current) editing.value = null;
         return true;
@@ -116,5 +118,5 @@ export function useNotes(bookPath) {
   onMounted(() => document.addEventListener('pointerdown', saveOnOutsideClick, true));
   onBeforeUnmount(() => document.removeEventListener('pointerdown', saveOnOutsideClick, true));
 
-  return { notesByPage, editing, saving, saveError, loadError, addNote, editNote, removeNote, flushNote, detachInlineNoteLinks };
+  return { notes, notesByPage, editing, saving, saveError, loadError, addNote, editNote, removeNote, flushNote, detachInlineNoteLinks };
 }

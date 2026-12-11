@@ -27,6 +27,7 @@ import {
 } from './composables';
 
 // 导入页面渲染组件
+import { groupSelectionUnderlines, inlineSelectionRegions, readSelectionRegions } from './composables/pdfSelectionUnderlines.js';
 import { usePdfEvidence } from './composables/usePdfEvidence';
 import PdfPageShell from './components/PdfPageShell.vue';
 import AnnotationPin from './components/AnnotationPin.vue';
@@ -35,6 +36,7 @@ import InlineAskPopup from './components/InlineAskPopup.vue';
 import { useInlineAsk } from './composables/useInlineAsk';
 import { usePdfFind } from './composables/usePdfFind';
 import { usePdfLinks } from './composables/usePdfLinks';
+import { usePdfMarkerAvoidance } from './composables/usePdfMarkerAvoidance.js';
 import { useHighlights } from './composables/useHighlights';
 import { useNotes } from './composables/useNotes';
 
@@ -50,6 +52,7 @@ const emit = defineEmits(['loaded', 'pagechange', 'navigate-to-message']);
 
 // DOM 元素引用
 const readerContainer = ref(null); // 阅读器容器元素
+const { markersAvoidPointer, onTextPointerDown } = usePdfMarkerAvoidance();
 const pdfCanvas = ref(null); // PDF 画布容器元素(所有画布)
 
 // PDF 文档管理 - 负责加载和解析 PDF 文件
@@ -129,18 +132,21 @@ const { captureCurrentPage, startAreaSelection } = useScreenshot(currentPage, pa
  * - 通过 watch 监听 props 变化并同步更新
  */
 const bookPathRef = ref(props.bookPath || '');
-const { notesByPage, editing, saving, saveError, loadError, addNote, editNote, removeNote, flushNote, detachInlineNoteLinks } = useNotes(bookPathRef);
+const { notes, notesByPage, editing, saving, saveError, loadError, addNote, editNote, removeNote, flushNote, detachInlineNoteLinks } = useNotes(bookPathRef);
 const noteMenu = ref(null);
 const deletingInlineIds = new Set();
 const {
   active: inlineAsk,
+  markers: inlineMarkers,
   markersByPage: inlineMarkersByPage,
+  toggleUnderline: toggleInlineUnderline,
   loadError: inlineLoadError,
   openNew: openInlineAsk,
   openScreenshot: openInlineScreenshot,
   openSaved: openSavedInlineAsk,
   close: closeInlineAsk,
   send: sendInlineQuestion,
+  stop: stopInlineQuestion,
   load: loadInlineConversation,
   remove: removeInlineConversation,
 } = useInlineAsk(bookPathRef, () => pdfEvidence);
@@ -148,8 +154,9 @@ const {
 async function saveInlineAnswerAsNote(text) {
   const conversation = inlineAsk.value;
   if (!conversation?.id || deletingInlineIds.has(conversation.id)) return;
-  const { pageNum, x, y, quote } = conversation.anchor;
-  const opened = await addNote({ pageNum, x, y }, quote, { text, inlineConversationId: conversation.id });
+  const { pageNum, x, y, quote, selection } = conversation.anchor;
+  const selectionRegions = inlineSelectionRegions(selection);
+  const opened = await addNote({ pageNum, x, y, selectionRegions }, quote, { text, inlineConversationId: conversation.id });
   if (opened && inlineAsk.value === conversation) closeInlineAsk();
 }
 
@@ -183,9 +190,9 @@ function openNoteMenu(event, actions) {
   };
 }
 
-function pinSavedMessage(anchor, bookPath) {
+function pinSavedMessage(anchor, bookPath, selectionRegions) {
   return ({ sessionId, messageIndex, content }) => addAnnotation(
-    anchor.pageNum, anchor.x, anchor.y, sessionId, messageIndex, 1, 1, content, bookPath,
+    anchor.pageNum, anchor.x, anchor.y, sessionId, messageIndex, 1, 1, content, bookPath, selectionRegions,
   );
 }
 
@@ -221,14 +228,14 @@ function showScreenshotDestinations(screenshot, addToSidebar) {
   const menu = noteMenu.value;
 }
 
-function pageActions(anchor, text, close, captureSelection) {
+function pageActions(anchor, text, close, captureSelection, selectionRegions) {
   return [
     {
       id: 'add-note',
       icon: 'add-note',
       label: '笔记',
       run: async () => {
-        await addNote(anchor, text);
+        await addNote({ ...anchor, selectionRegions }, text);
         close();
       },
     },
@@ -323,7 +330,7 @@ const {
   showFormulaPopup,
   popupPosition,
   hasJumped,
-  setFormulaTargets,
+  setFormulaLinks,
   jumpToTarget,
   jumpTarget,
   setupSelectionListener,
@@ -331,7 +338,7 @@ const {
   returnToPreviousPosition,
   dismissSelectionMenu,
   cleanup: cleanupFormulaNav,
-} = useFormulaNavigation({ readerContainer, pageContainerRefs });
+} = useFormulaNavigation({ readerContainer, pageContainerRefs, textDivsByPage });
 const pdfEvidence = usePdfEvidence({
   pdfDoc, bookPath: bookPathRef, pageCanvasRefs, GoToPage, getReadingPosition, restoreReadingPosition,
 });
@@ -339,7 +346,7 @@ const { highlight: pdfSourceHighlight, origin: pdfSourceOrigin } = pdfEvidence;
 
 const { linkRectsByPage, preview: pdfLinkPreview, hideLinkPreview,
   onLinkPointerMove, onLinkPointerDown, followPdfLink, onLinkFocus, activateLink } = usePdfLinks({
-  pdfDoc, textDivsByPage, pageContainerRefs, jumpTarget, jumpToTarget, setFormulaTargets,
+  pdfDoc, textDivsByPage, pageContainerRefs, jumpTarget, jumpToTarget, setFormulaLinks,
 });
 const dictionaryEntry = ref(null);
 watch([selectedText, showFormulaPopup, selectedIsFormulaNumber], async ([text, open, isNumber], _, onCleanup) => {
@@ -361,13 +368,14 @@ const { highlightsByPage, highlightLoadError, addHighlight, removeHighlight } =
 
 const selectionActions = computed(() => {
   const text = selectedText.value;
+  const selectionRegions = text ? readSelectionRegions(window.getSelection(), pageCanvasRefs) : [];
   const anchor = noteAnchor(selectionPoint.value) ?? noteAnchor({
     x: popupPosition.value.x,
     y: (popupPosition.value.top + popupPosition.value.bottom) / 2,
   });
   const captureSelection = async () => await pdfEvidence.captureLocation(text) ||
     await pdfEvidence.captureLocation(text, selectionTopLeft.value);
-  const availablePageActions = anchor ? pageActions(anchor, text, dismissSelectionMenu, captureSelection) : [];
+  const availablePageActions = anchor ? pageActions(anchor, text, dismissSelectionMenu, captureSelection, selectionRegions) : [];
   if (bookPathRef.value && text) {
     availablePageActions.unshift({
       id: 'highlight',
@@ -405,7 +413,7 @@ const selectionActions = computed(() => {
   const bookPath = bookPathRef.value;
   const sendSelection = (content) => useSelection(content, {
     sendImmediately: true,
-    onSaved: pinAnchor ? pinSavedMessage(pinAnchor, bookPath) : undefined,
+    onSaved: pinAnchor ? pinSavedMessage(pinAnchor, bookPath, selectionRegions) : undefined,
   });
   return [
     ...availablePageActions,
@@ -463,6 +471,7 @@ const {
   startSelectionMode,
   cancelSelectionMode,
   handlePageClick,
+  handlePinClick,
   handlePinDoubleClick,
 } = useAnnotations(bookPathRef, (data) => {
   // 当用户双击大头针时，通知父组件进行导航
@@ -721,6 +730,12 @@ const getPageAnnotations = (pageNum) => {
   return pins;
 };
 
+const selectionUnderlines = computed(() => groupSelectionUnderlines({
+  inline: inlineMarkers.value,
+  note: notes.value,
+  pin: annotations.value,
+}));
+
 // 暴露给父组件的方法和属性
 defineExpose({
   getPdfDocumentId: pdfEvidence.documentId,
@@ -752,10 +767,11 @@ defineExpose({
   <div 
     class="reader-view" 
     ref="readerContainer"
-    :class="{ 'selection-mode': isSelectingMode }"
+    :class="{ 'selection-mode': isSelectingMode, 'markers-avoid-pointer': markersAvoidPointer }"
     @click="handleReaderClick"
     @contextmenu="handleReaderContextMenu"
     @pointermove="onLinkPointerMove"
+    @pointerdown.capture="onTextPointerDown"
     @pointerdown="onLinkPointerDown"
     @pointerleave="hideLinkPreview"
     @scroll.passive="hideLinkPreview"
@@ -776,6 +792,7 @@ defineExpose({
         :register="RegisterPageRefs"
         :annotations="getPageAnnotations(pageNum)"
         :notes="notesByPage.get(pageNum)"
+        :underlines="selectionUnderlines.get(pageNum)"
         :highlights="highlightsByPage.get(pageNum)"
         :source-highlights="pdfSourceHighlight?.page === pageNum ? pdfSourceHighlight.rects : undefined"
         :find-highlights="pdfFindHighlight?.page === pageNum ? pdfFindHighlight.rects : undefined"
@@ -790,6 +807,7 @@ defineExpose({
         @pdf-link-focus="onLinkFocus"
         @pdf-link-blur="hideLinkPreview"
         @pdf-link-activate="activateLink"
+        @pin-click="handlePinClick"
         @pin-dblclick="handlePinDoubleClick"
         @pin-contextmenu="handlePinContextMenu"
         @note-edit="editNote"
@@ -828,9 +846,11 @@ defineExpose({
       :page-canvas="pageCanvasRefs[inlineAsk.anchor.pageNum]"
       @close="closeInlineAsk"
       @send="sendInlineQuestion(inlineAsk)"
+      @stop="stopInlineQuestion(inlineAsk)"
       @retry="loadInlineConversation(inlineAsk)"
       @update:question="inlineAsk.question = $event"
       @save-note="saveInlineAnswerAsNote"
+      @toggle-underline="toggleInlineUnderline(inlineAsk)"
     />
     <Teleport to="body">
       <div v-if="pdfLinkPreview" class="pdf-link-preview" role="tooltip"
@@ -885,6 +905,11 @@ defineExpose({
 
 
 <style>
+.reader-view.markers-avoid-pointer .pdf-page-marker {
+  pointer-events: none;
+  opacity: 0.25;
+}
+
 
 
 .pdf-screenshot-selection {

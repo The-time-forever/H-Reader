@@ -18,12 +18,13 @@ const props = defineProps({
 });
 
 // 定义组件事件
-const emit = defineEmits(['dblclick', 'contextmenu']);
+const emit = defineEmits(['single-click', 'dblclick', 'contextmenu']);
 
 const pin = ref(null);
 const tooltip = ref(null);
 const tooltipPosition = ref(null);
 const isHovered = ref(false);
+let clickTimer;
 
 function placeTooltip() {
     if (!pin.value || !tooltip.value) return;
@@ -54,13 +55,26 @@ function hideTooltip() {
     window.removeEventListener('scroll', placeTooltip, true);
 }
 
-onBeforeUnmount(hideTooltip);
+onBeforeUnmount(() => {
+    clearTimeout(clickTimer);
+    hideTooltip();
+});
+
+function handleClick(event) {
+    clearTimeout(clickTimer);
+    if (event.detail === 0) {
+        emit('single-click', props.annotation);
+    } else if (event.detail === 1) {
+        clickTimer = setTimeout(() => emit('single-click', props.annotation), 500);
+    }
+}
 
 /**
  * 处理双击事件
  */
 const handleDoubleClick = (event) => {
     event.stopPropagation();
+    clearTimeout(clickTimer);
     emit('dblclick', props.annotation);
 };
 
@@ -71,28 +85,32 @@ const handleContextMenu = (event) => {
     event.preventDefault();
     event.stopPropagation();
     
+    clearTimeout(clickTimer);
     hideTooltip();
     emit('contextmenu', event, props.annotation);
 };
 </script>
 
 <template>
-    <div
+    <button
         ref="pin"
+        type="button"
+        aria-label="大头针"
+        :aria-pressed="annotation.selectionRegions?.length ? !annotation.underlineHidden : undefined"
         class="annotation-pin pdf-page-marker"
         :style="{ 
             left: annotation.x * 100 + '%',
             top: annotation.y * 100 + '%'
         }"
+        @click.stop="handleClick"
         @dblclick="handleDoubleClick"
         @contextmenu="handleContextMenu"
         @mouseenter="showTooltip"
         @mouseleave="hideTooltip"
     >
         <!-- 大头针图标 -->
-        <div class="pdf-marker-icon">📌</div>
-
-    </div>
+        <span class="pdf-marker-icon" aria-hidden="true">📌</span>
+    </button>
     <Teleport to="body">
         <div v-if="isHovered" ref="tooltip" class="pin-tooltip" :style="tooltipPosition || { visibility: 'hidden' }">
             <div class="tooltip-title">{{ annotation.note || 'AI 对话标记' }}</div>
@@ -107,6 +125,10 @@ const handleContextMenu = (event) => {
     position: absolute;
     z-index: 100;
     cursor: pointer;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
     transform: translate(-50%, -50%); /* 居中定位 */
 }
 

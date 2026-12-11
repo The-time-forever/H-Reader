@@ -108,26 +108,26 @@ func (c *ChatService) SendMessageInSession(scopeType, bookPath, sessionID, messa
 
 // StreamSessionQuestion sends sequenced chunks and terminal events on request-specific channels.
 func (c *ChatService) StreamSessionQuestion(scopeType, bookPath, sessionID, message string, imagePaths []string, requestID string) error {
-	return c.streamSessionQuestion(scopeType, bookPath, sessionID, message, imagePaths, requestID, nil, context.Background(), func() {})
+	return c.streamSessionQuestion(scopeType, bookPath, sessionID, message, imagePaths, requestID, nil)
 }
 
-func (c *ChatService) streamSessionQuestion(scopeType, bookPath, sessionID, message string, imagePaths []string, requestID string, pdf *PDFQuestion, parent context.Context, done func()) error {
+func (c *ChatService) streamSessionQuestion(scopeType, bookPath, sessionID, message string, imagePaths []string, requestID string, pdf *PDFQuestion) error {
 	text := strings.TrimSpace(message)
 	if text == "" {
 		return fmt.Errorf("message cannot be empty")
 	}
 
-	if requestID == "" {
-		return errors.New("chat stream request ID is required")
-	}
-
-	emit := func(name string, payload any) {
-		_ = application.Get().Event.Emit(name+":"+requestID, payload)
-	}
-	go func() {
-		defer done()
+	return c.startChatStream(requestID, func(parent context.Context) {
+		emit := func(name string, payload any) {
+			if parent.Err() == nil {
+				_ = application.Get().Event.Emit(name+":"+requestID, payload)
+			}
+		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
+		if parent.Err() != nil {
+			return
+		}
 
 		scope, err := c.resolveScope(scopeType, bookPath)
 		if err != nil {
@@ -235,6 +235,10 @@ func (c *ChatService) streamSessionQuestion(scopeType, bookPath, sessionID, mess
 			stored.Title = extractTitleFromFirstMessage(text)
 		}
 
+		if err := beginChatStreamSave(ctx); err != nil {
+			emit("chat_stream_error", streamErrorMessage(ctx, err))
+			return
+		}
 		if err := c.persistSession(scope, stored); err != nil {
 			emit("chat_stream_error", err.Error())
 			return
@@ -248,9 +252,7 @@ func (c *ChatService) streamSessionQuestion(scopeType, bookPath, sessionID, mess
 			}
 			go c.publishSessionTitle(job)
 		}
-	}()
-
-	return nil
+	})
 }
 
 func streamErrorMessage(ctx context.Context, err error) string {

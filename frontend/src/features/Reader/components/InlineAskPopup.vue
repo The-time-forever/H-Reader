@@ -1,7 +1,11 @@
 <script setup>
+import { inlineSelectionRegions } from '../composables/pdfSelectionUnderlines.js';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import PdfReadingMode from '../../../components/PdfReadingMode.vue';
+import { pdfToolsEnabled } from '../../../composables/usePdfReadingMode.js';
 import { defaultInlineQuestion } from '../composables/useInlineAsk';
 import { pdfSourceLabel } from '../../ChatPanel/composables/pdfSourceLabel.js';
+import { useScrollBottom } from '../../ChatPanel/composables/useScrollBottom.js';
 import { useStreamStatus } from '../../ChatPanel/composables/useStreamStatus.js';
 import { useTools } from '../../ChatPanel/composables/useTools';
 import { copyCodeBlock, copyText } from '../../ChatPanel/composables/chatCopy';
@@ -10,12 +14,14 @@ const props = defineProps({
   conversation: { type: Object, required: true },
   pageCanvas: { type: Object, default: null },
 });
-const emit = defineEmits(['close', 'send', 'update:question', 'retry', 'save-note']);
+const emit = defineEmits(['close', 'send', 'stop', 'update:question', 'retry', 'save-note', 'toggle-underline']);
 const { renderMarkdown } = useTools();
+const underlineLabel = computed(() => props.conversation.anchor.underlineHidden ? '显示下划线' : '隐藏下划线');
 
 const dialog = ref(null);
 const input = ref(null);
 const viewport = ref(null);
+const { handleScroll, handleWheel, scrollToBottom, resetScrollState } = useScrollBottom();
 const position = ref({ visibility: 'hidden' });
 
 const imagePreview = ref(null);
@@ -127,12 +133,18 @@ onBeforeUnmount(() => {
 watch(() => [props.conversation.loaded, props.conversation.sending], async ([loaded, sending]) => {
   if (!loaded || sending) return;
   await nextTick();
-  input.value?.focus();
+  input.value?.focus({ preventScroll: true });
 }, { immediate: true });
 
-watch(() => [messages.value.length, props.conversation.pending?.answer.content, displayedStatus.value?.text], async () => {
+watch([
+  () => messages.value.length,
+  () => props.conversation.pending?.question,
+  () => props.conversation.pending?.answer.content,
+  () => displayedStatus.value?.text,
+], async ([, question], [, previousQuestion] = []) => {
+  if (question && question !== previousQuestion) resetScrollState();
   await nextTick();
-  if (viewport.value) viewport.value.scrollTop = viewport.value.scrollHeight;
+  await scrollToBottom(viewport.value);
 }, { immediate: true });
 
 function handleKeydown(event) {
@@ -159,7 +171,23 @@ function handleKeydown(event) {
     >
       <header>
         <strong>原地问</strong>
-        <button class="inline-close" type="button" aria-label="收起原地问" @click="emit('close')">×</button>
+        <div class="header-actions">
+          <button v-if="conversation.id && inlineSelectionRegions(conversation.anchor.selection).length"
+            class="underline-toggle"
+            type="button"
+            :title="underlineLabel"
+            aria-label="显示下划线"
+            :aria-pressed="!conversation.anchor.underlineHidden"
+            :disabled="conversation.savingUnderline"
+            @click="emit('toggle-underline')"
+          >
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+              stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+              <path d="M4.5 2.5v5a3.5 3.5 0 0 0 7 0v-5M3 13.5h10" />
+            </svg>
+          </button>
+          <button class="inline-close" type="button" aria-label="收起原地问" @click="emit('close')">×</button>
+        </div>
       </header>
       <details v-if="conversation.anchor.quote" class="inline-quote">
         <summary>论文摘录</summary>
@@ -171,7 +199,13 @@ function handleKeydown(event) {
         <button type="button" @click="emit('retry')">重试</button>
       </div>
       <template v-else>
-        <div v-if="messages.length" ref="viewport" class="inline-messages">
+        <div
+          v-if="messages.length"
+          ref="viewport"
+          class="inline-messages"
+          @scroll="handleScroll"
+          @wheel.passive="handleWheel"
+        >
           <article
             v-for="(message, index) in messages"
             :key="index"
@@ -202,7 +236,7 @@ function handleKeydown(event) {
                   <img :src="src" :alt="`已发送图片 ${index + 1}`" />
                 </button>
               </div>
-              {{ message.content }}
+              <div v-if="message.content" class="inline-question-text">{{ message.content }}</div>
             </template>
             <div v-if="message.content" class="inline-message-actions">
               <button
@@ -242,10 +276,10 @@ function handleKeydown(event) {
         </div>
         <div v-if="conversation.pasteFeedback" role="status">{{ conversation.pasteFeedback }}</div>
         <div class="inline-pdf-options">
-          <label><input v-model="conversation.pdfTools" type="checkbox" :disabled="conversation.sending"> 允许 AI 查阅 PDF</label>
-          <label v-if="conversation.pdfTools"><input v-model="conversation.pdfVision" type="checkbox" :disabled="conversation.sending"> 允许 AI 自行截图</label>
+          <PdfReadingMode :disabled="conversation.sending" />
+          <label v-if="pdfToolsEnabled"><input v-model="conversation.pdfVision" type="checkbox" :disabled="conversation.sending"> 允许 AI 自行截图</label>
         </div>
-        <form @submit.prevent="emit('send')">
+        <form @submit.prevent="conversation.sending ? emit('stop') : emit('send')">
           <textarea
             ref="input"
             :value="conversation.question"
@@ -256,8 +290,8 @@ function handleKeydown(event) {
             @input="emit('update:question', $event.target.value)"
             @paste="conversation.pasteImage"
           />
-          <button class="inline-send" type="submit" :disabled="conversation.sending || conversation.processingPaste">
-            {{ conversation.sending ? '发送中…' : '发送' }}
+          <button class="inline-send" type="submit" :disabled="conversation.sending ? conversation.stopping : conversation.processingPaste">
+            {{ conversation.sending ? '停止' : '发送' }}
           </button>
         </form>
       </template>
@@ -337,7 +371,13 @@ form {
 }
 
 header {
+  align-items: center;
   justify-content: space-between;
+}
+
+.header-actions {
+  display: flex;
+  gap: 4px;
 }
 
 button:where(:not(.chat-copy-btn)) {
@@ -354,11 +394,26 @@ button:disabled {
   cursor: default;
 }
 
-.inline-close {
+.inline-close,
+.underline-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   border: 0;
   background: transparent;
   color: #4a596a;
+}
+
+.inline-close {
   font-size: 18px;
+}
+
+.underline-toggle[aria-pressed="true"],
+.underline-toggle:hover {
+  background: #edf5fc;
+  color: #235071;
 }
 
 .inline-quote {
@@ -404,6 +459,30 @@ blockquote {
 
 .inline-answer {
   background: #f5f7fa;
+}
+
+.inline-question-text,
+.inline-markdown,
+.inline-markdown :deep(*) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.inline-markdown :deep(:is(h1, h2, h3)) {
+  margin: 1em 0 0.5em;
+  line-height: 1.4;
+}
+
+.inline-markdown :deep(h1) {
+  font-size: 1.5em;
+}
+
+.inline-markdown :deep(h2) {
+  font-size: 1.3em;
+}
+
+.inline-markdown :deep(h3) {
+  font-size: 1.15em;
 }
 
 .inline-markdown :deep(p) {

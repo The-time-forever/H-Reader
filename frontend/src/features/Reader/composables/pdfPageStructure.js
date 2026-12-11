@@ -17,7 +17,7 @@ function hash(text) {
 
 // Find gutters before joining items into lines. A few headings or figure labels
 // may cross a gutter; keep those separate instead of collapsing both columns.
-function columns(items, depth = 0) {
+export function splitTextColumns(items, depth = 0) {
   if (depth >= 3 || items.length < 6) return [{ items }];
   const rect = boundsOf(items.map(item => item.rect));
   const font = median(items.map(height));
@@ -50,8 +50,8 @@ function columns(items, depth = 0) {
   }
   if (!best) return [{ items }];
   return [
-    ...columns(best.left, depth + 1),
-    ...columns(best.right, depth + 1),
+    ...splitTextColumns(best.left, depth + 1),
+    ...splitTextColumns(best.right, depth + 1),
     ...(best.crossing.length ? [{ items: best.crossing, uncertain: true }] : []),
   ];
 }
@@ -102,7 +102,7 @@ function lineKind(line, font, view) {
 export function buildPageStructure(items, page, documentId, view) {
   const valid = items.filter(item => clean(item.text) && item.rect.every(Number.isFinite));
   const pageBounds = view || (valid.length ? boundsOf(valid.map(item => item.rect)) : [0, 0, 1, 1]);
-  const groups = columns(valid);
+  const groups = splitTextColumns(valid);
   const font = median(valid.map(height));
   const blocks = [];
   groups.forEach((group, groupIndex) => {

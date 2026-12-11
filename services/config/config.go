@@ -201,13 +201,15 @@ func (c *Config) save(path string) error {
 }
 
 func (c *Config) ReadDefaultFolder() string {
-	return c.ReadLibrarySettings().Folder
-}
-
-func (c *Config) ReadLibrarySettings() LibrarySettings {
 	dataMutex.Lock()
 	defer dataMutex.Unlock()
-	return c.copyLibrarySettings()
+	return c.Folder
+}
+
+func (c *Config) ReadLibrarySettings() (LibrarySettings, error) {
+	dataMutex.Lock()
+	defer dataMutex.Unlock()
+	return c.copyLibrarySettings(), c.loadErr
 }
 
 func (c *Config) copyLibrarySettings() LibrarySettings {
@@ -216,9 +218,19 @@ func (c *Config) copyLibrarySettings() LibrarySettings {
 	return settings
 }
 
+func (c *Config) SetDefaultFolder(path string) error {
+	return c.UpdateLibrarySettings(func(settings *LibrarySettings) error {
+		settings.Folder = path
+		return nil
+	})
+}
+
 func (c *Config) UpdateLibrarySettings(update func(*LibrarySettings) error) error {
 	dataMutex.Lock()
 	defer dataMutex.Unlock()
+	if c.loadErr != nil {
+		return c.loadErr
+	}
 	next := *c
 	next.LibrarySettings = c.copyLibrarySettings()
 	if err := update(&next.LibrarySettings); err != nil {

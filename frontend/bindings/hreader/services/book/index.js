@@ -20,6 +20,7 @@ export {
     HighlightRect,
     LibraryList,
     Note,
+    SelectionRegion,
     ZoteroCollection,
     ZoteroLibrary,
     ZoteroPDF

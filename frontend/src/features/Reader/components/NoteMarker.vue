@@ -217,6 +217,23 @@ onBeforeUnmount(() => {
   cursor: text;
 }
 
+.note-content :deep(:is(h1, h2, h3)) {
+  margin: 1em 0 0.5em;
+  line-height: 1.4;
+}
+
+.note-content :deep(h1) {
+  font-size: 1.5em;
+}
+
+.note-content :deep(h2) {
+  font-size: 1.3em;
+}
+
+.note-content :deep(h3) {
+  font-size: 1.15em;
+}
+
 .note-content :deep(> :first-child) {
   margin-top: 0;
 }

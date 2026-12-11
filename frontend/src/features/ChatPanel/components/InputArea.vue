@@ -96,9 +96,9 @@
         </div>
       </div>
       <span class="composer-shortcut" :title="shortcutLabel">{{ shortcutLabel }}</span>
-      <!-- 发送按钮：发送中时禁用 -->
-      <button class="chat-header-btn primary" type="button" @click="sendMessage" :disabled="sending || sendDisabled">
-        {{ sending ? '发送中…' : '发送' }}
+      <!-- 发送和停止共用一个按钮 -->
+      <button class="chat-header-btn primary" type="button" @click="sending ? emit('stop-message') : sendMessage()" :disabled="sending ? stopping : sendDisabled">
+        {{ sending ? '停止' : '发送' }}
       </button>
     </div>
 
@@ -119,6 +119,7 @@
  */
 
 import { computed, nextTick, ref, watch } from 'vue';
+import { sidebarShortcutLabel } from '../../../composables/keyboardPlatform.js';
 import { sidebarSendShortcut } from '../../../composables/useChatShortcut';
 import { previewImage } from '../../../composables/useImagePreview';
 
@@ -141,6 +142,7 @@ const props = defineProps({
     type: Array,
     required: true
   },
+  stopping: Boolean,
   /** 是否正在发送消息 */
   sending: {
     type: Boolean,
@@ -218,6 +220,7 @@ const formatFileSize = (bytes) => {
 const emit = defineEmits([
   /** 用户点击发送按钮时触发 */
   'send-message',
+  'stop-message',
   /** 输入内容变化时触发（用于 v-model 双向绑定） */
   'update:draft',
   'select-model',
@@ -228,9 +231,7 @@ const modelOptions = ref(null);
 const modelPickerOpen = ref(false);
 const expandedModelGroups = ref(new Set());
 const modelGroups = computed(() => props.modelProfiles.filter(profile => profile.hasKey && profile.models.length));
-const shortcutLabel = computed(() => sidebarSendShortcut.value === 'enter'
-  ? 'Enter 发送 · ⌘ / Ctrl + Enter 换行'
-  : '⌘ / Ctrl + Enter 发送 · Enter 换行');
+const shortcutLabel = computed(() => sidebarShortcutLabel(sidebarSendShortcut.value));
 
 const isSelectedModel = (profileId, model) =>
   props.modelSelection.profileId === profileId && props.modelSelection.model === model;
@@ -574,6 +575,8 @@ defineExpose({ focusAtEnd });
 }
 
 .chat-error {
+  -webkit-user-select: text;
+  user-select: text;
   margin: 0 10px 10px;
   padding: 8px 12px;
   font-size: 13px;

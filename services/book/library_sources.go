@@ -36,9 +36,9 @@ func (a *BookService) GetLibraryList() (LibraryList, error) {
 
 func (a *BookService) librarySettings() (config.LibrarySettings, error) {
 	cfg := config.GetConfig()
-	legacy := cfg.ReadLibrarySettings()
-	if legacy.Libraries != nil {
-		return legacy, nil
+	legacy, err := cfg.ReadLibrarySettings()
+	if err != nil || legacy.Libraries != nil {
+		return legacy, err
 	}
 
 	entries := []config.LibraryEntry{}
@@ -74,14 +74,20 @@ func (a *BookService) librarySettings() (config.LibrarySettings, error) {
 		lastID = zoteroID
 	}
 
-	err := cfg.UpdateLibrarySettings(func(settings *config.LibrarySettings) error {
+	err = cfg.UpdateLibrarySettings(func(settings *config.LibrarySettings) error {
 		// Another call may have completed the migration while the old paths were checked.
 		if settings.Libraries == nil {
-			*settings = config.LibrarySettings{Libraries: entries, LastLibraryID: lastID, Onboarded: len(entries) > 0}
+			// Keep the legacy fields so opening an older build does not lose its folder.
+			settings.Libraries = entries
+			settings.LastLibraryID = lastID
+			settings.Onboarded = len(entries) > 0
 		}
 		return nil
 	})
-	return cfg.ReadLibrarySettings(), err
+	if err != nil {
+		return config.LibrarySettings{}, err
+	}
+	return cfg.ReadLibrarySettings()
 }
 
 func (a *BookService) AddLibrary(kind, path string) (config.LibraryEntry, error) {
@@ -180,11 +186,18 @@ func (a *BookService) RememberLibrary(id string) error {
 		return err
 	}
 	return config.GetConfig().UpdateLibrarySettings(func(settings *config.LibrarySettings) error {
-		if !slices.ContainsFunc(settings.Libraries, func(entry config.LibraryEntry) bool { return entry.ID == id }) {
+		index := slices.IndexFunc(settings.Libraries, func(entry config.LibraryEntry) bool { return entry.ID == id })
+		if index < 0 {
 			return errors.New("书库记录已移除")
 		}
 		settings.LastLibraryID = id
 		settings.Onboarded = true
+		entry := settings.Libraries[index]
+		settings.Folder = entry.Path
+		settings.Source = entry.Kind
+		if entry.Kind == zoteroSource {
+			settings.ZoteroDir = entry.Path
+		}
 		return nil
 	})
 }
@@ -200,6 +213,8 @@ func (a *BookService) RemoveLibrary(id string) error {
 		if settings.LastLibraryID == id {
 			settings.Onboarded = true
 			settings.LastLibraryID = ""
+			settings.Folder = ""
+			settings.Source = ""
 		}
 		return nil
 	})

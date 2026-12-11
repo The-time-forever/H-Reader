@@ -1,27 +1,36 @@
-import { onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 
+// Keep the existing bookshelf contract while saving each source independently.
 export function useLibrary(bookService) {
   const initialized = ref(false);
   const showOnboarding = ref(false);
   const libraries = ref([]);
   const activeLibrary = ref(null);
   const onboardingZotero = ref('');
+  const scanDir = ref('');
   const books = ref([]);
+  const hasZotero = ref(false);
+  const zoteroMode = ref(false);
   const zoteroLibrary = ref(null);
+  const zoteroError = ref('');
   const loading = ref(false);
+  const zoteroLoading = ref(false);
   const sourceBusy = ref(false);
   const sourceError = ref('');
   let lastID = '';
   let request = 0;
+  let modeRequest = 0;
+  let disposed = false;
+  const message = error => error?.message || String(error);
 
   async function changeSource(action) {
-    if (sourceBusy.value) return;
+    if (sourceBusy.value || disposed) return;
     sourceBusy.value = true;
     sourceError.value = '';
     try {
       return await action();
     } catch (error) {
-      sourceError.value = error?.message || String(error);
+      sourceError.value = message(error);
     } finally {
       sourceBusy.value = false;
     }
@@ -30,91 +39,129 @@ export function useLibrary(bookService) {
   function closeLibrary() {
     if (sourceBusy.value) return;
     ++request;
+    ++modeRequest;
     activeLibrary.value = null;
+    scanDir.value = '';
+    books.value = [];
+    hasZotero.value = false;
+    zoteroMode.value = false;
+    zoteroLibrary.value = null;
+    zoteroError.value = '';
     loading.value = false;
-    sourceError.value = '';
+    zoteroLoading.value = false;
   }
 
-  async function openLibrary(entry) {
-    if (sourceBusy.value) return;
-    const current = ++request;
-    sourceError.value = '';
-    if (activeLibrary.value?.id !== entry.id) {
-      books.value = [];
-      zoteroLibrary.value = null;
+  async function remember(entry) {
+    if (lastID === entry.id) return;
+    sourceBusy.value = true;
+    try {
+      await bookService.RememberLibrary(entry.id);
+      lastID = entry.id;
+    } finally {
+      sourceBusy.value = false;
     }
-    activeLibrary.value = entry;
-    onboardingZotero.value = '';
+  }
+
+  async function openLibrary(entry, { keepOnboarding = false } = {}) {
+    if (sourceBusy.value || disposed) return false;
+    const current = ++request;
+    ++modeRequest;
+    sourceError.value = '';
     loading.value = true;
+    zoteroLoading.value = false;
     try {
       if (entry.kind === 'pending') {
-        const resolved = await bookService.ResolveLibraryType(entry.id);
-        if (current !== request) return;
-        libraries.value = libraries.value.map(item => item.id === resolved.id ? resolved : item);
-        activeLibrary.value = resolved;
-        entry = resolved;
+        entry = await bookService.ResolveLibraryType(entry.id);
+        if (current !== request || disposed) return false;
+        libraries.value = libraries.value.map(item => item.id === entry.id ? entry : item);
       }
+      let nextBooks = [];
+      let nextZotero = null;
+      let nextError = '';
       if (entry.kind === 'zotero') {
-        const result = await bookService.ReadZoteroLibrary(entry.path);
-        if (current !== request) return;
-        zoteroLibrary.value = result;
-        if (result.localApiSetup) return;
+        // Read ordinary PDFs as well, preserving the folder-mode escape hatch.
+        const [scan, read] = await Promise.allSettled([
+          bookService.ScanBooks(entry.path),
+          bookService.ReadZoteroLibrary(entry.path),
+        ]);
+        if (scan.status === 'fulfilled') nextBooks = scan.value || [];
+        if (read.status === 'fulfilled') nextZotero = read.value;
+        else nextError = message(read.reason);
+        if (scan.status === 'rejected' && read.status === 'rejected') throw read.reason;
       } else {
-        const result = await bookService.ScanBooks(entry.path);
-        if (current !== request) return;
-        books.value = result || [];
+        nextBooks = await bookService.ScanBooks(entry.path) || [];
       }
-
-      if (lastID !== entry.id) {
-        sourceBusy.value = true;
-        try {
-          await bookService.RememberLibrary(entry.id);
-          lastID = entry.id;
-          showOnboarding.value = false;
-        } finally {
-          sourceBusy.value = false;
-        }
+      if (current !== request || disposed) return false;
+      activeLibrary.value = entry;
+      scanDir.value = entry.path;
+      books.value = nextBooks;
+      hasZotero.value = entry.kind === 'zotero';
+      zoteroMode.value = hasZotero.value;
+      zoteroLibrary.value = nextZotero;
+      zoteroError.value = nextError;
+      onboardingZotero.value = '';
+      // Failed Zotero reads/setup are not recorded as successful opens.
+      if (!nextError && !nextZotero?.localApiSetup) {
+        await remember(entry);
+        if (!keepOnboarding) showOnboarding.value = false;
       }
+      return true;
     } catch (error) {
-      if (current !== request) return;
-      closeLibrary();
-      sourceError.value = '无法打开书库「' + entry.name + '」：' + (error?.message || String(error));
+      if (current === request && !disposed) {
+        sourceError.value = '无法打开书库「' + entry.name + '」：' + message(error);
+      }
+      return false;
     } finally {
       if (current === request) loading.value = false;
+    }
+  }
+
+  async function setZoteroMode(enabled) {
+    if (!activeLibrary.value || loading.value || sourceBusy.value) return;
+    const current = ++modeRequest;
+    const source = request;
+    zoteroMode.value = Boolean(enabled && hasZotero.value);
+    zoteroLoading.value = false;
+    if (!zoteroMode.value) {
+      // Re-scan on fallback: files may have appeared since the Zotero read.
+      try {
+        const result = await bookService.ScanBooks(scanDir.value);
+        if (source !== request || current !== modeRequest || disposed) return;
+        books.value = result || [];
+        sourceError.value = '';
+        await remember(activeLibrary.value);
+        showOnboarding.value = false;
+      } catch (error) {
+        if (source === request && current === modeRequest) sourceError.value = message(error);
+      }
+      return;
+    }
+    zoteroLoading.value = true;
+    zoteroError.value = '';
+    try {
+      const result = await bookService.ReadZoteroLibrary(scanDir.value);
+      if (source !== request || current !== modeRequest || disposed) return;
+      zoteroLibrary.value = result;
+      if (!result.localApiSetup) {
+        await remember(activeLibrary.value);
+        showOnboarding.value = false;
+      }
+    } catch (error) {
+      if (source === request && current === modeRequest) {
+        zoteroLibrary.value = null;
+        zoteroError.value = message(error);
+      }
+    } finally {
+      if (source === request && current === modeRequest) zoteroLoading.value = false;
     }
   }
 
   async function addLibrary(kind, path) {
     const entry = await bookService.AddLibrary(kind, path);
     const index = libraries.value.findIndex(item => item.id === entry.id);
-    if (index === -1) {
-      libraries.value.push(entry);
-    } else {
-      libraries.value[index] = entry;
-    }
+    if (index < 0) libraries.value.push(entry);
+    else libraries.value[index] = entry;
     return entry;
-  }
-
-  async function answerZoteroOffer(confirmed) {
-    const path = onboardingZotero.value;
-    onboardingZotero.value = '';
-    if (confirmed && path && showOnboarding.value && !activeLibrary.value) {
-      const selected = await changeSource(() => addLibrary('zotero', path));
-      if (selected) await openLibrary(selected);
-    }
-  }
-
-  async function openOnboardingFolder() {
-    const selected = await chooseFolder();
-    if (selected) await openLibrary(selected);
-  }
-
-  async function discoverOnboardingZotero() {
-    const path = await bookService.FindZoteroLibrary().catch(() => '') ||
-      libraries.value.find(entry => entry.kind === 'zotero')?.path;
-    if (path && showOnboarding.value && !activeLibrary.value && !sourceBusy.value) {
-      onboardingZotero.value = path;
-    }
   }
 
   const chooseFolder = () => changeSource(async () => {
@@ -122,33 +169,73 @@ export function useLibrary(bookService) {
     if (path) return addLibrary('auto', path);
   });
 
+  async function chooseDir() {
+    const entry = await chooseFolder();
+    if (entry) await openLibrary(entry, { keepOnboarding: showOnboarding.value });
+    return entry;
+  }
+
+  async function answerZoteroOffer(confirmed) {
+    const path = onboardingZotero.value;
+    onboardingZotero.value = '';
+    if (!confirmed || !path || activeLibrary.value) return;
+    const entry = await changeSource(() => addLibrary('zotero', path));
+    if (entry) await openLibrary(entry);
+  }
+
   const removeLibrary = id => changeSource(async () => {
     await bookService.RemoveLibrary(id);
+    if (activeLibrary.value?.id === id) {
+      // The mutation is serialized here, so clear the source without closeLibrary's busy guard.
+      sourceBusy.value = false;
+      closeLibrary();
+      sourceBusy.value = true;
+    }
     libraries.value = libraries.value.filter(entry => entry.id !== id);
     if (lastID === id) lastID = '';
   });
 
+  async function loadLibrary(path) {
+    if (!path || path === activeLibrary.value?.path) {
+      if (activeLibrary.value) return openLibrary(activeLibrary.value);
+      return;
+    }
+    const entry = await changeSource(() => addLibrary('auto', path));
+    if (entry) return openLibrary(entry);
+  }
+
   onMounted(async () => {
     try {
       const saved = await bookService.GetLibraryList();
+      if (disposed) return;
       libraries.value = saved.entries || [];
       lastID = saved.lastId;
       showOnboarding.value = Boolean(saved.needsOnboarding);
       const previous = libraries.value.find(entry => entry.id === lastID);
-      if (previous) void openLibrary(previous);
-      else if (showOnboarding.value) {
-        void discoverOnboardingZotero();
+      if (previous) {
+        showOnboarding.value = false;
+        await openLibrary(previous);
+      } else if (showOnboarding.value) {
+        const path = await bookService.FindZoteroLibrary().catch(() => '') ||
+          libraries.value.find(entry => entry.kind === 'zotero')?.path;
+        if (!disposed && !activeLibrary.value && !sourceBusy.value) onboardingZotero.value = path || '';
       }
     } catch (error) {
-      sourceError.value = error?.message || String(error);
+      if (!disposed) sourceError.value = message(error);
     } finally {
-      initialized.value = true;
+      if (!disposed) initialized.value = true;
     }
   });
 
+  onBeforeUnmount(() => { disposed = true; ++request; ++modeRequest; });
+
   return {
-    initialized, showOnboarding, libraries, activeLibrary, books, zoteroLibrary,
-    loading, sourceBusy, sourceError, chooseFolder, openLibrary, closeLibrary, removeLibrary,
-    onboardingZotero, answerZoteroOffer, openOnboardingFolder,
+    initialized, showOnboarding, libraries, activeLibrary, onboardingZotero,
+    scanDir, books, hasZotero, zoteroMode, zoteroLibrary, zoteroError,
+    loading, zoteroLoading, sourceBusy, sourceError,
+    chooseFolder, chooseDir, openLibrary, closeLibrary, removeLibrary,
+    answerZoteroOffer, openOnboardingFolder: chooseDir, loadLibrary,
+    setZoteroMode, refreshZotero: () => setZoteroMode(true),
+    refreshLibrary: () => loadLibrary(),
   };
 }
