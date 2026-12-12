@@ -10,6 +10,8 @@ hreader/
 │   ├── book/                   # 书架、阅读进度、大头针、笔记、截图剪贴板
 │   ├── chat/                   # 侧栏与页内对话、PDF 工具桥接、上下文统计、会话存储
 │   ├── config/                 # 应用设置、API 供应商及模型配置
+│   ├── database/               # SQLite 业务数据、附件、变更日志与 V2 升级
+│   ├── storage/                # 路径、版本、原子写入和旧版 JSON 迁移
 │   └── dictionary/             # 内置 ECDICT 词库和离线查询
 ├── llmkit/                     # 模型请求、工具注册与执行、统一历史、窗口与摘要管理
 ├── frontend/
@@ -39,7 +41,7 @@ hreader/
 
 | 模块 | 主要入口和职责 |
 | --- | --- |
-| `services/book/` | `bookservice.go` 管理书籍目录与 PDF 文件访问，`zotero.go` 检测 Zotero 数据目录并只读查询 SQLite，`zotero_local_api.go` 在数据库锁定时通过 Zotero 本地 API 读取文库。`reading_progress.go` 保存阅读位置，`annotation_service.go` 保存关联侧栏消息的大头针，`note_service.go` 管理页内笔记。截图相关文件提供 Go 端剪贴板接口。 |
+| `services/book/` | `bookservice.go` 管理书籍目录与 PDF 文件访问，`zotero.go` 检测 Zotero 数据目录并只读查询 SQLite，`zotero_local_api.go` 在数据库锁定时通过 Zotero 本地 API 读取文库。`reading_progress.go` 计算书籍哈希，`bookservice.go` 调用数据库保存阅读位置，`annotation_service.go` 保存关联侧栏消息的大头针，`note_service.go` 管理页内笔记。截图相关文件提供 Go 端剪贴板接口。 |
 | `services/chat/` | `service.go` 提供 Wails 聊天接口。侧栏会话由 `session_manager.go`、`global_session.go`、`message_handler.go` 和 `store.go` 协作处理。`inline_conversation.go` 管理页内对话。`pdf_tools.go` 定义 PDF 工具并转发前端执行请求，`pdf_context.go` 生成引用和限制返回文本量，`session_context.go` 管理每会话输入上限、草稿估算和缓存用量。`config_manager.go` 负责聊天服务的模型配置。 |
 | `services/config/` | `config.go` 负责应用配置的读取与写入，`api_profiles.go` 定义 API 供应商、模型、侧栏与页内模型选择及旧配置迁移。 |
 | `services/dictionary/` | `dictionary.go` 读取嵌入的 `ecdict.csv`，为 PDF 选文提供离线英文查词。 |
@@ -97,7 +99,7 @@ hreader/
 | 超出预算 | 整理较早内容为摘要 | 减少本次携带的较早轮次 |
 | 本地保存 | 完整轮次、工具结果、摘要及回溯状态 | 完整轮次和工具结果 |
 
-聊天界面消息与 llmkit 状态保存在同一个会话文件中。界面消息负责展示和引用，`llm_state_json` 保存模型所需的完整轮次及会话状态。工具调用记录属于各轮历史的一部分。
+聊天界面消息与 llmkit 状态在同一事务中分别写入 `chat_messages` 和 `chat_states`。界面消息负责展示和引用，`llm_state_json` 保存模型所需的完整轮次及会话状态。工具调用记录属于各轮历史的一部分。
 
 右侧栏的输入估算包含系统说明、摘要、历史、草稿、图片和工具定义。缓存命中数来自供应商返回的实际用量。多个请求按命中 token 总数与已知输入 token 总数计算比例，部分请求缺少用量时会标注「部分请求」。
 
@@ -109,13 +111,32 @@ hreader/
 
 ## 本地数据
 
-| 默认位置 | 用途 |
-| --- | --- |
-| `~/.hreader/` | 阅读进度 `reading_progress.json`、按书籍存储的 `annotations_<book_hash>.json` 和 `notes_<book_hash>.json`。 |
-| `<用户配置目录>/hreader/config.json` | 应用设置、书架路径、API 供应商凭据及模型选择。 |
-| `<用户配置目录>/hreader/chat_store/scopes/` | `library/` 存放书架侧栏会话，`books/<book_hash>/` 存放单本书的侧栏会话和 `inline_sessions/` 页内对话。 |
+所有路径相对于 `os.UserConfigDir()/hreader/`。macOS 为 `~/Library/Application Support/hreader/`，Windows 为 `%AppData%\hreader\`，Linux 默认为 `~/.config/hreader/` 并遵循 `XDG_CONFIG_HOME`。
 
-用户配置目录由 Go 的 `os.UserConfigDir()` 决定。PDF 保留在原位置。Zotero 的数据库和附件由 Zotero 管理，H-Reader 以只读方式访问。
+| 相对位置 | 用途 |
+| --- | --- |
+| `manifest.json` | 存储版本。版本 2 表示已启用 SQLite。 |
+| `config/settings.json` | 设备上的书库路径、来源、上次选择和引导状态。 |
+| `config/preferences.json` | WebView 首次初始化时导入旧阅读模式、发送快捷键及提示次数。以后以此文件为准。 |
+| `data/providers.json` | 供应商、模型选择及明文 API Key，一起纳入未来的同步范围。 |
+| `data/hreader.db` | SQLite 业务数据库，启用 WAL，运行时可能有同名的 `-wal` 和 `-shm` 文件。 |
+| `data/assets/<前两位>/<SHA-256>` | 聊天消息和模型上下文中可解码的内嵌图片。数据库保存引用，加载时校验并还原。 |
+| `backups/legacy/` | 从最早版本升级时保留的旧文件副本，可能含明文 API Key。 |
+
+### 数据库和变更日志
+
+- `books` 按 PDF 内容的 SHA-1 标识书籍。`reading_progress` 保存页码和更新时间。`notes`、`highlights` 和 `annotations` 以书籍哈希和记录 ID 为复合主键，每行保存一条记录的 JSON。
+- `chat_sessions` 区分书架、单书和原地问。`chat_messages` 每条消息占一行，按会话内位置排序。`inline_anchors` 保存原地问位置。删除原地问和解除关联笔记链接在同一事务中完成。
+- `assets` 和 `session_assets` 记录附件及引用关系。删除会话只清除引用，暂不自动清理无引用的图片。旧的文件路径和远程 URL 保持原样。
+- `devices` 保存本机 ID。业务表的触发器在同一事务中写入 `change_log`，记录序号、变更 ID、设备、记录 ID、修订号、操作和时间。删除事件保留，日志不复制消息正文。`sync_peers` 预留给未来的同步进度。供应商 JSON 独立于数据库日志。网络同步和导出导入尚未启用。
+
+### 启动和迁移
+
+1. 没有版本文件时，`services/storage/` 先从旧版 `config.json`、`~/.hreader/` 和 `chat_store/scopes/` 生成 V1。Linux 旧配置取自首次升级时的工作目录。升级不要求原 PDF 在线。
+2. V1 从 `data/books/` 和 `data/library/` 按文件逐个读入同盘临时数据库，核对记录数、会话索引、外键和 SQLite 完整性。验证成功后通过硬链接发布数据库，最后写入 V2 版本。若中断发生在这两步之间，重启时比对 V1 输入摘要，避免重复导入。迁移冲突时保留文件，按错误路径检查后重试。
+3. V2 直接打开已有数据库。旧版文件和 V1 目录作为升级前副本留在原位，不再参与日常读写。旧版后续修改不会自动合并。首次升级应预留足够空间存放新数据与副本。不要删除版本文件来重新导入。
+
+数据库处于 WAL 模式时，不能仅复制运行中的主文件作为完整备份。后续导出需要使用一致性快照，并包含关联附件及 `providers.json`。PDF 保留在原位置。Zotero 数据库和附件仍由 Zotero 管理，H-Reader 以只读方式访问。
 
 ## 回归测试与构建
 
@@ -132,5 +153,7 @@ go test ./...
 wails3 generate bindings -clean=true
 npm --prefix frontend run build
 ```
+
+运行 `go test ./services/database -run "^$" -bench=BenchmarkUpgrade -benchtime=1x` 可测量 1,000 本书从 V1 迁入 SQLite 的时间。合成样本有 36,000 个小文件、30,000 个会话和 60,000 条短消息，不包含图片、PDF 和长模型上下文。计时排除样本生成和清理。
 
 需要启动 macOS 应用验证时，按 `AGENTS.md` 使用独立的 `HReaderQA.app` 和测试数据目录。发布打包流程见 [PACKAGING.md](PACKAGING.md)。

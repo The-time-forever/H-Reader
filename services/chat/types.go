@@ -5,8 +5,9 @@
 package chat
 
 import (
-	"hreader/services/book"
 	"time"
+
+	"hreader/services/book"
 )
 
 const (
@@ -79,18 +80,17 @@ type ChatSessionDetail struct {
 // 私有的数据结构（内部使用）
 // ============================================================================
 
-// chatScopeMeta 作用域元数据，用于路径解析和文件操作
+// chatScopeMeta 作用域元数据，用于区分书架与单书会话
 //
 // 私有结构体，不直接暴露给前端。
-// 封装了作用域的目录路径和书籍信息。
+// 原文件路径仅在进程内使用。
 type chatScopeMeta struct {
 	ScopeType string // "library" 或 "book"
 	BookHash  string // 书籍内容 SHA1 哈希（仅 book 作用域）
 	BookPath  string // 原始书籍文件路径（仅 book 作用域）
-	ScopeDir  string // 该作用域对应的文件系统目录
 }
 
-// annotationSync is saved before touching the separate pin file, allowing replay.
+// annotationSync represents a pin edit or an interrupted V1 operation.
 type annotationSync struct {
 	RemoveFrom *int              `json:"remove_from,omitempty"`
 	Upserts    []book.Annotation `json:"upserts,omitempty"`
@@ -101,9 +101,9 @@ type editedMessagePins struct {
 	Pins         []book.Annotation `json:"pins"`
 }
 
-// storedChatSession 磁盘上保存的完整会话文件格式
+// storedChatSession 组合数据库中分表保存的会话信息
 //
-// 一个 JSON 文件即为一个会话，包含：
+// 包含：
 //   - LLM 状态（用于恢复对话上下文）
 //   - UI 消息列表（用于前端渲染）
 type storedChatSession struct {
@@ -123,16 +123,6 @@ type storedChatSession struct {
 	LastMessagePreview    string              `json:"last_message_preview"`
 	LLMStateJSON          string              `json:"llm_state_json"` // TracedConversation 状态，恢复时用 ImportJSON() 反序列化
 	Messages              []ChatMessageRecord `json:"messages"`       // 消息历史（应用层维护）
-}
-
-// chatScopeIndex 索引文件结构，存储在 sessions_index.json
-//
-// 用途：
-//   - 快速列表查询，避免遍历 sessions/ 目录下的所有文件
-//   - 按 UpdatedAt 倒序排列（最新会话优先）
-type chatScopeIndex struct {
-	SchemaVersion int                  `json:"schema_version"`
-	Sessions      []ChatSessionSummary `json:"sessions"` // 按UpdatedAt倒序排列
 }
 
 // streamChunk carries the zero-based position assigned before Wails dispatch.

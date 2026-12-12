@@ -66,7 +66,7 @@ export function GetLibraryList() {
  * 
  * 工作流程：
  * 1. 根据文件路径计算 SHA1 哈希
- * 2. 调用 progressStore.GetProgress 查询
+ * 2. 调用 database.Progress 查询
  * 
  * 参数：
  *   - bookPath: PDF 文件的完整路径
@@ -153,7 +153,7 @@ export function ResolveLibraryType(id) {
  * 
  * 工作流程：
  * 1. 根据文件路径计算 SHA1 哈希
- * 2. 调用 progressStore.SaveProgress 保存
+ * 2. 调用 database.SaveProgress 保存
  * 
  * 参数：
  *   - bookPath: PDF 文件的完整路径

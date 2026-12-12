@@ -1,0 +1,140 @@
+// Package database owns the V2 business data. The process opens one profile
+// before registering Wails services and closes it after the event loop exits.
+package database
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sync"
+
+	_ "modernc.org/sqlite"
+)
+
+type Store struct {
+	db  *sql.DB
+	dir string
+}
+
+var active struct {
+	sync.Mutex
+	store *Store
+}
+
+func Current() (*Store, error) {
+	active.Lock()
+	defer active.Unlock()
+	if active.store == nil {
+		return nil, errors.New("阅读数据库尚未初始化")
+	}
+	return active.store, nil
+}
+
+func Close() error {
+	active.Lock()
+	defer active.Unlock()
+	if active.store == nil {
+		return nil
+	}
+	err := active.store.db.Close()
+	active.store = nil
+	return err
+}
+
+func connect(path string) (*sql.DB, error) {
+	p := filepath.ToSlash(path)
+	if !filepath.IsAbs(path) {
+		return nil, errors.New("数据库路径必须为绝对路径")
+	}
+	if p[0] != '/' {
+		p = "/" + p
+	}
+	u := url.URL{Scheme: "file", Path: p, RawQuery: "mode=rw&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"}
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		return nil, err
+	}
+	// Serialize local writers. Each compound read also uses one transaction.
+	db.SetMaxOpenConns(1)
+	return db, nil
+}
+
+func Open(root string, upgrade bool) error {
+	return OpenWithProgress(root, upgrade, nil)
+}
+
+func OpenWithProgress(root string, upgrade bool, report Reporter) error {
+	active.Lock()
+	defer active.Unlock()
+	dir := filepath.Join(root, "data")
+	path := filepath.Join(dir, "hreader.db")
+	if active.store != nil {
+		if active.store.dir == dir && !upgrade {
+			return nil
+		}
+		if err := active.store.db.Close(); err != nil {
+			return err
+		}
+		active.store = nil
+	}
+	if upgrade {
+		if err := migrateWithProgress(dir, report); err != nil {
+			return fmt.Errorf("迁移到 SQLite 失败: %w", err)
+		}
+	}
+	db, err := connect(path)
+	if err != nil {
+		return err
+	}
+	var v int
+	if err = db.QueryRow("PRAGMA user_version").Scan(&v); err == nil && v != 2 {
+		err = fmt.Errorf("不支持的数据库版本 %d", v)
+	}
+	if err == nil {
+		var device string
+		err = db.QueryRow("SELECT id FROM devices WHERE local=1").Scan(&device)
+	}
+	if err == nil {
+		var mode string
+		if err = db.QueryRow("PRAGMA journal_mode=WAL").Scan(&mode); err == nil && mode != "wal" {
+			err = fmt.Errorf("无法启用 WAL (%s)", mode)
+		}
+	}
+	if err != nil {
+		db.Close()
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	active.store = &Store{db: db, dir: dir}
+	return nil
+}
+
+func transaction(db *sql.DB, fn func(*sql.Tx) error) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Run one operation against the initialized profile.
+func run(fn func(*Store, *sql.Tx) error) error {
+	s, err := Current()
+	if err != nil {
+		return err
+	}
+	return transaction(s.db, func(tx *sql.Tx) error { return fn(s, tx) })
+}
+
+func missing(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return os.ErrNotExist
+	}
+	return err
+}

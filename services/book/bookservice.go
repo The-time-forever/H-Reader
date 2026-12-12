@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"hreader/services/database"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -74,7 +76,7 @@ func (a *BookService) OpenInExplorer(path string) {
 //
 // 工作流程：
 // 1. 根据文件路径计算 SHA1 哈希
-// 2. 调用 progressStore.SaveProgress 保存
+// 2. 调用 database.SaveProgress 保存
 //
 // 参数：
 //   - bookPath: PDF 文件的完整路径
@@ -89,14 +91,14 @@ func (a *BookService) SaveReadingProgress(bookPath string, page int) error {
 		return err
 	}
 
-	return progressStore.SaveProgress(bookHash, bookPath, page)
+	return database.SaveProgress(bookHash, bookPath, page)
 }
 
 // GetReadingProgress: 获取阅读进度（对外 API）
 //
 // 工作流程：
 // 1. 根据文件路径计算 SHA1 哈希
-// 2. 调用 progressStore.GetProgress 查询
+// 2. 调用 database.Progress 查询
 //
 // 参数：
 //   - bookPath: PDF 文件的完整路径
@@ -114,6 +116,9 @@ func (a *BookService) GetReadingProgress(bookPath string) int {
 		return 1 // 出错时返回默认值
 	}
 
-	page, _ := progressStore.GetProgress(bookHash)
+	page, err := database.Progress(bookHash)
+	if err != nil {
+		return 1
+	}
 	return page
 }

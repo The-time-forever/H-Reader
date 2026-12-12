@@ -3,9 +3,8 @@ package book
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
-	"sync"
+
+	"hreader/services/database"
 )
 
 // Annotation 大头针数据结构
@@ -25,191 +24,51 @@ type Annotation struct {
 // AnnotationService 大头针服务
 type AnnotationService struct{}
 
-// All service instances share the same on-disk annotation store.
-var annotationMu sync.RWMutex
-
-var annotationStore = &AnnotationService{}
-
-// getAnnotationsFilePath 获取大头针文件路径
-func (s *AnnotationService) getAnnotationsFilePath(bookHash string) string {
-	dataDir := getAppDataDir()
-	filename := fmt.Sprintf("annotations_%s.json", bookHash)
-	return filepath.Join(dataDir, filename)
-}
-
-// loadAnnotations 从文件加载大头针列表
-func (s *AnnotationService) loadAnnotations(bookHash string) ([]Annotation, error) {
-	filePath := s.getAnnotationsFilePath(bookHash)
-
-	// 文件不存在，返回空列表
-	if _, err := os.Stat(filePath); os.IsNotExist(err) {
-		return []Annotation{}, nil
-	}
-
-	data, err := os.ReadFile(filePath)
-	if err != nil {
-		return nil, fmt.Errorf("读取大头针文件失败: %w", err)
-	}
-
-	var annotations []Annotation
-	if err := json.Unmarshal(data, &annotations); err != nil {
-		return nil, fmt.Errorf("解析大头针数据失败: %w", err)
-	}
-
-	return annotations, nil
-}
-
-// saveAnnotations 保存大头针列表到文件
-func (s *AnnotationService) saveAnnotations(bookHash string, annotations []Annotation) error {
-	filePath := s.getAnnotationsFilePath(bookHash)
-
-	data, err := json.MarshalIndent(annotations, "", "  ")
-	if err != nil {
-		return fmt.Errorf("序列化大头针数据失败: %w", err)
-	}
-
-	if err := os.MkdirAll(filepath.Dir(filePath), 0755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(filePath), ".annotations-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp.Name(), filePath); err != nil {
-		return fmt.Errorf("写入大头针文件失败: %w", err)
-	}
-
-	return nil
-}
-
-// AddAnnotation 添加大头针（对外 API）
-//
-// 参数：
-//   - bookPath: PDF 文件的完整路径
-//   - annotation: 大头针数据
-//
-// 返回：
-//   - error: 操作失败时的错误
 func (s *AnnotationService) AddAnnotation(bookPath string, annotation Annotation) error {
-	annotationMu.Lock()
-	defer annotationMu.Unlock()
-
-	// 计算文件哈希
-	bookHash, err := CalculateFileHash(bookPath)
-	if err != nil {
-		return fmt.Errorf("计算文件哈希失败: %w", err)
-	}
-
-	// 加载现有大头针
-	annotations, err := s.loadAnnotations(bookHash)
+	hash, err := CalculateFileHash(bookPath)
 	if err != nil {
 		return err
 	}
-
-	// 检查是否已存在相同 ID 的大头针
-	for i, a := range annotations {
-		if a.ID == annotation.ID {
-			// 更新现有大头针
-			annotations[i] = annotation
-			return s.saveAnnotations(bookHash, annotations)
-		}
-	}
-
-	// 添加新大头针
-	annotations = append(annotations, annotation)
-	return s.saveAnnotations(bookHash, annotations)
+	return database.ChangeRecord(database.Annotations, hash, annotation.ID, func([]byte) (any, error) { return annotation, nil })
 }
 
-// GetAnnotations 获取指定 PDF 的所有大头针（对外 API）
-//
-// 参数：
-//   - bookPath: PDF 文件的完整路径
-//
-// 返回：
-//   - []Annotation: 大头针列表
-//   - error: 操作失败时的错误
 func (s *AnnotationService) GetAnnotations(bookPath string) ([]Annotation, error) {
-	annotationMu.RLock()
-	defer annotationMu.RUnlock()
-
-	// 计算文件哈希
-	bookHash, err := CalculateFileHash(bookPath)
+	hash, err := CalculateFileHash(bookPath)
 	if err != nil {
-		return []Annotation{}, fmt.Errorf("计算文件哈希失败: %w", err)
+		return nil, err
 	}
-
-	return s.loadAnnotations(bookHash)
+	return database.Records[Annotation](database.Annotations, hash)
 }
 
-// RemoveAnnotation 删除大头针（对外 API）
-//
-// 参数：
-//   - bookPath: PDF 文件的完整路径
-//   - annotationID: 要删除的大头针 ID
-//
-// 返回：
-//   - error: 操作失败时的错误
-func (s *AnnotationService) RemoveAnnotation(bookPath string, annotationID string) error {
-	annotationMu.Lock()
-	defer annotationMu.Unlock()
-
-	// 计算文件哈希
-	bookHash, err := CalculateFileHash(bookPath)
-	if err != nil {
-		return fmt.Errorf("计算文件哈希失败: %w", err)
-	}
-
-	// 加载现有大头针
-	annotations, err := s.loadAnnotations(bookHash)
+func (s *AnnotationService) RemoveAnnotation(bookPath, id string) error {
+	hash, err := CalculateFileHash(bookPath)
 	if err != nil {
 		return err
 	}
-
-	// 查找并删除
-	found := false
-	filtered := make([]Annotation, 0, len(annotations))
-	for _, a := range annotations {
-		if a.ID == annotationID {
-			found = true
-		} else {
-			filtered = append(filtered, a)
+	return database.ChangeRecord(database.Annotations, hash, id, func(raw []byte) (any, error) {
+		if raw == nil {
+			return nil, fmt.Errorf("未找到 ID 为 %s 的大头针", id)
 		}
-	}
-
-	if !found {
-		return fmt.Errorf("未找到 ID 为 %s 的大头针", annotationID)
-	}
-
-	return s.saveAnnotations(bookHash, filtered)
+		return nil, nil
+	})
 }
 
-// SetAnnotationUnderlineHidden updates a live pin without replacing or recreating it.
 func (s *AnnotationService) SetAnnotationUnderlineHidden(bookPath, id string, hidden bool) error {
-	annotationMu.Lock()
-	defer annotationMu.Unlock()
-	bookHash, err := CalculateFileHash(bookPath)
+	hash, err := CalculateFileHash(bookPath)
 	if err != nil {
 		return err
 	}
-	annotations, err := s.loadAnnotations(bookHash)
-	if err != nil {
-		return err
-	}
-	for i := range annotations {
-		if annotations[i].ID == id {
-			annotations[i].UnderlineHidden = hidden
-			return s.saveAnnotations(bookHash, annotations)
+	return database.ChangeRecord(database.Annotations, hash, id, func(raw []byte) (any, error) {
+		if raw == nil {
+			return nil, fmt.Errorf("未找到 ID 为 %s 的大头针", id)
 		}
-	}
-	return fmt.Errorf("未找到 ID 为 %s 的大头针", id)
+		var a Annotation
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		a.UnderlineHidden = hidden
+		return a, nil
+	})
 }
 
 // UpdateAnnotation 更新大头针（对外 API）
@@ -227,9 +86,7 @@ func (s *AnnotationService) UpdateAnnotation(bookPath string, annotation Annotat
 
 // AnnotationsForSession reads pins by content hash, including when the PDF moved.
 func AnnotationsForSession(bookHash, sessionID string, from int) ([]Annotation, error) {
-	annotationMu.RLock()
-	defer annotationMu.RUnlock()
-	all, err := annotationStore.loadAnnotations(bookHash)
+	all, err := database.Records[Annotation](database.Annotations, bookHash)
 	if err != nil {
 		return nil, err
 	}
@@ -240,33 +97,4 @@ func AnnotationsForSession(bookHash, sessionID string, from int) ([]Annotation, 
 		}
 	}
 	return result, nil
-}
-
-// ApplySessionAnnotations is idempotent so a saved synchronization can be retried.
-func ApplySessionAnnotations(bookHash, sessionID string, removeFrom *int, upserts []Annotation) error {
-	annotationMu.Lock()
-	defer annotationMu.Unlock()
-	all, err := annotationStore.loadAnnotations(bookHash)
-	if err != nil {
-		return err
-	}
-	replacements := make(map[string]Annotation, len(upserts))
-	for _, pin := range upserts {
-		replacements[pin.ID] = pin
-	}
-	result := make([]Annotation, 0, len(all)+len(upserts))
-	for _, pin := range all {
-		if replacement, ok := replacements[pin.ID]; ok {
-			result = append(result, replacement)
-			delete(replacements, pin.ID)
-		} else if removeFrom == nil || pin.SessionID != sessionID || pin.MessageIndex < *removeFrom {
-			result = append(result, pin)
-		}
-	}
-	for _, pin := range upserts {
-		if _, ok := replacements[pin.ID]; ok {
-			result = append(result, pin)
-		}
-	}
-	return annotationStore.saveAnnotations(bookHash, result)
 }

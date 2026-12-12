@@ -116,7 +116,10 @@ func TestSessionPreviewUsesSavedHistoryAndCurrentPDFWithoutWriting(t *testing.T)
 	if err := service.persistSession(scope, stored); err != nil {
 		t.Fatal(err)
 	}
-	before, _ := os.ReadFile(scope.sessionFilePath(summary.SessionID))
+	var before json.RawMessage
+	if err := scope.session(summary.SessionID).Load(&before); err != nil {
+		t.Fatal(err)
+	}
 	plain, err := service.PreviewSessionQuestion("book", path, summary.SessionID, "continue", 0, nil)
 	if err != nil || !plain.WillCompact || plain.InputTooLarge {
 		t.Fatalf("plain preview: %+v %v", plain, err)
@@ -127,7 +130,10 @@ func TestSessionPreviewUsesSavedHistoryAndCurrentPDFWithoutWriting(t *testing.T)
 	if err != nil || !pdf.WillCompact || pdf.InputTokens <= plain.InputTokens+1536 {
 		t.Fatalf("PDF preview: %+v %v", pdf, err)
 	}
-	after, _ := os.ReadFile(scope.sessionFilePath(summary.SessionID))
+	var after json.RawMessage
+	if err := scope.session(summary.SessionID).Load(&after); err != nil {
+		t.Fatal(err)
+	}
 	if string(after) != string(before) {
 		t.Fatal("preview modified saved conversation")
 	}

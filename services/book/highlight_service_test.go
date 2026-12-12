@@ -5,12 +5,22 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"hreader/services/config"
+	"hreader/services/database"
 )
 
 func TestHighlightPersistenceByPDFContent(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("APPDATA", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", os.Getenv("HOME"))
 	t.Setenv("USERPROFILE", home)
+	t.Chdir(os.Getenv("HOME"))
+	if err := config.InitializeStorage(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Close() })
 	pdf := []byte("%PDF-1.4 test document")
 	original := filepath.Join(home, "original.pdf")
 	if err := os.WriteFile(original, pdf, 0600); err != nil {

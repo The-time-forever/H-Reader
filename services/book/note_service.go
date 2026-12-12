@@ -5,15 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
-	"path/filepath"
-	"slices"
 	"strings"
-	"sync"
 	"time"
-)
 
-const notesVersion = 1
+	"hreader/services/database"
+)
 
 type Note struct {
 	SelectionRegions     []SelectionRegion `json:"selectionRegions,omitempty"`
@@ -28,63 +24,14 @@ type Note struct {
 	UpdatedAt            int64             `json:"updatedAt"`
 }
 
-type notesFile struct {
-	Version int    `json:"version"`
-	Notes   []Note `json:"notes"`
-}
-
-type NoteService struct {
-	mu sync.Mutex
-}
-
-func notesPath(bookPath string) (string, error) {
-	hash, err := CalculateFileHash(bookPath)
-	if err != nil {
-		return "", fmt.Errorf("计算书籍哈希失败: %w", err)
-	}
-	return filepath.Join(getAppDataDir(), "notes_"+hash+".json"), nil
-}
-
-func readNotes(path string) ([]Note, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return []Note{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var stored notesFile
-	if err := json.Unmarshal(data, &stored); err != nil {
-		return nil, err
-	}
-	if stored.Version != notesVersion || stored.Notes == nil {
-		return nil, fmt.Errorf("无法读取笔记文件 %q，版本为 %d", path, stored.Version)
-	}
-	return stored.Notes, nil
-}
-
-func writeNotes(path string, notes []Note) error {
-	file, err := os.CreateTemp(filepath.Dir(path), ".notes-*.json")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	encoder := json.NewEncoder(file)
-	encoder.SetIndent("", "  ")
-	if err := errors.Join(encoder.Encode(notesFile{Version: notesVersion, Notes: notes}), file.Close()); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), path)
-}
+type NoteService struct{}
 
 func (s *NoteService) GetNotes(bookPath string) ([]Note, error) {
-	path, err := notesPath(bookPath)
+	hash, err := CalculateFileHash(bookPath)
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return readNotes(path)
+	return database.Records[Note](database.Notes, hash)
 }
 
 func (s *NoteService) SaveNote(bookPath string, note Note) (Note, error) {
@@ -92,31 +39,29 @@ func (s *NoteService) SaveNote(bookPath string, note Note) (Note, error) {
 		!validNoteCoordinate(note.X) || !validNoteCoordinate(note.Y) {
 		return Note{}, errors.New("笔记位置或标识无效")
 	}
-	path, err := notesPath(bookPath)
+	hash, err := CalculateFileHash(bookPath)
 	if err != nil {
 		return Note{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	notes, err := readNotes(path)
-	if err != nil {
-		return Note{}, err
-	}
-	note.UpdatedAt = time.Now().UnixMilli()
-	for i, existing := range notes {
-		if existing.ID == note.ID {
+	err = database.ChangeRecord(database.Notes, hash, note.ID, func(raw []byte) (any, error) {
+		note.UpdatedAt = time.Now().UnixMilli()
+		if raw != nil {
+			var existing Note
+			if err := json.Unmarshal(raw, &existing); err != nil {
+				return nil, fmt.Errorf("读取笔记: %w", err)
+			}
 			note.CreatedAt = existing.CreatedAt
 			note.InlineConversationID = existing.InlineConversationID
 			note.SelectionRegions = existing.SelectionRegions
-			notes[i] = note
-			return note, writeNotes(path, notes)
+		} else {
+			if strings.TrimSpace(note.Text) == "" {
+				return nil, errors.New("新笔记正文为空")
+			}
+			note.CreatedAt = note.UpdatedAt
 		}
-	}
-	if strings.TrimSpace(note.Text) == "" {
-		return Note{}, errors.New("新笔记正文为空")
-	}
-	note.CreatedAt = note.UpdatedAt
-	return note, writeNotes(path, append(notes, note))
+		return note, nil
+	})
+	return note, err
 }
 
 func validNoteCoordinate(value float64) bool {
@@ -124,55 +69,9 @@ func validNoteCoordinate(value float64) bool {
 }
 
 func (s *NoteService) RemoveNote(bookPath, id string) error {
-	path, err := notesPath(bookPath)
+	hash, err := CalculateFileHash(bookPath)
 	if err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	notes, err := readNotes(path)
-	if err != nil {
-		return err
-	}
-	for i, note := range notes {
-		if note.ID == id {
-			return writeNotes(path, append(notes[:i], notes[i+1:]...))
-		}
-	}
-	return nil
-}
-
-// RemoveInlineConversationLinks keeps notes and their anchors while coordinating
-// removal of their source conversation with other note writes.
-func RemoveInlineConversationLinks(s *NoteService, bookPath, id string, removeConversation func() error) error {
-	path, err := notesPath(bookPath)
-	if err != nil {
-		return err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	notes, err := readNotes(path)
-	if err != nil {
-		return fmt.Errorf("读取关联笔记失败：%w", err)
-	}
-	if !slices.ContainsFunc(notes, func(note Note) bool { return note.InlineConversationID == id }) {
-		return removeConversation()
-	}
-
-	detached := slices.Clone(notes)
-	for i, note := range detached {
-		if note.InlineConversationID == id {
-			detached[i].InlineConversationID = ""
-		}
-	}
-	if err := writeNotes(path, detached); err != nil {
-		return fmt.Errorf("解除笔记关联失败：%w", err)
-	}
-	if err := removeConversation(); err != nil {
-		if restoreErr := writeNotes(path, notes); restoreErr != nil {
-			return errors.Join(err, fmt.Errorf("恢复笔记关联失败：%w", restoreErr))
-		}
-		return err
-	}
-	return nil
+	return database.ChangeRecord(database.Notes, hash, id, func([]byte) (any, error) { return nil, nil })
 }

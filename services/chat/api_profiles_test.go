@@ -16,12 +16,14 @@ import (
 
 	"hreader/llmkit"
 	"hreader/services/config"
+	"hreader/services/database"
+	"hreader/services/storage"
 
 	openai "github.com/sashabaranov/go-openai"
 )
 
 func TestAPIProfileRoutingSurvivesRestartAndRestoresConversations(t *testing.T) {
-	dir, configPath := isolatedAPIConfig(t)
+	dir, configPath := legacyAPIConfig(t)
 	legacy := `{
 		"default_folder":"papers",
 		"api":{
@@ -93,7 +95,8 @@ func TestAPIProfileRoutingSurvivesRestartAndRestoresConversations(t *testing.T) 
 		!reflect.DeepEqual(settings.Profiles[0].Models, []string{"reading-model", "quick-model"}) {
 		t.Fatalf("old models were not merged or restored: %+v", settings)
 	}
-	migrated, err := os.ReadFile(configPath)
+	providerPath, _ := storage.Path("data", "providers.json")
+	migrated, err := os.ReadFile(providerPath)
 	if err != nil || strings.Contains(string(migrated), `"sidebar_profile_id"`) {
 		t.Fatalf("legacy format still on disk: %v", err)
 	}
@@ -207,7 +210,7 @@ func TestAPIProfileRoutingSurvivesRestartAndRestoresConversations(t *testing.T) 
 }
 
 func TestLegacySingleAPIKeyMigratesToBothEntrances(t *testing.T) {
-	_, path := isolatedAPIConfig(t)
+	_, path := legacyAPIConfig(t)
 	legacy := `{"api_key":"single-key","api_keys":{},"provider":"aliyun","model":"custom-qwen"}`
 	if err := os.WriteFile(path, []byte(legacy), 0600); err != nil {
 		t.Fatal(err)
@@ -221,7 +224,8 @@ func TestLegacySingleAPIKeyMigratesToBothEntrances(t *testing.T) {
 	if !exists || settings.Inline != settings.Sidebar || settings.Sidebar.Model != "custom-qwen" || profile.APIKey != "single-key" || !reflect.DeepEqual(profile.Models, []string{"custom-qwen"}) {
 		t.Fatalf("single API key not migrated: selected profile exists = %v", exists)
 	}
-	updated, err := os.ReadFile(path)
+	providerPath, _ := storage.Path("data", "providers.json")
+	updated, err := os.ReadFile(providerPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,15 +235,15 @@ func TestLegacySingleAPIKeyMigratesToBothEntrances(t *testing.T) {
 	}
 	for _, obsolete := range []string{"api_key", "api_keys", "provider", "model"} {
 		if _, found := fields[obsolete]; found {
-			t.Fatalf("legacy field %q was left in config.json", obsolete)
+			t.Fatalf("legacy field %q was left in providers.json", obsolete)
 		}
 	}
 	var persisted config.APISettings
-	if err := json.Unmarshal(fields["api"], &persisted); err != nil {
+	if err := json.Unmarshal(updated, &persisted); err != nil {
 		t.Fatal(err)
 	}
 	if persisted.Version != 2 || !reflect.DeepEqual(settings, persisted) {
-		t.Fatal("migrated key or model choices were not written to config.json")
+		t.Fatal("migrated key or model choices were not written to providers.json")
 	}
 	reopened, err := config.LoadConfig()
 	if err != nil {
@@ -252,10 +256,21 @@ func TestLegacySingleAPIKeyMigratesToBothEntrances(t *testing.T) {
 }
 
 // Verify the platform's configuration resolution before reading or writing fixtures.
-func isolatedAPIConfig(t *testing.T) (dir, path string) {
+func isolatedAPIConfig(t *testing.T) (string, string) {
+	t.Helper()
+	dir, path := legacyAPIConfig(t)
+	if err := config.InitializeStorage(); err != nil {
+		t.Fatal(err)
+	}
+	return dir, path
+}
+
+func legacyAPIConfig(t *testing.T) (dir, path string) {
 	t.Helper()
 	dir = t.TempDir()
+	t.Cleanup(func() { database.Close() })
 	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
 	t.Setenv("APPDATA", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Chdir(dir)
@@ -279,7 +294,7 @@ func isolatedAPIConfig(t *testing.T) (dir, path string) {
 }
 
 func TestMigrationPreservesSelectedModelWithoutKey(t *testing.T) {
-	_, path := isolatedAPIConfig(t)
+	_, path := legacyAPIConfig(t)
 	legacy := `{"api_keys":{"deepseek":"other-key"},"provider":"aliyun","model":"saved-custom-model"}`
 	if err := os.WriteFile(path, []byte(legacy), 0600); err != nil {
 		t.Fatal(err)

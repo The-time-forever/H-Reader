@@ -1,23 +1,23 @@
 package chat
 
 import (
-	"hreader/llmkit"
-	"hreader/services/book"
-	"hreader/services/config"
 	"sync"
+
+	"hreader/llmkit"
+	"hreader/services/config"
 )
 
 type ChatService struct {
-	mu             sync.Mutex
-	config         *config.Config
-	newClient      func(llmkit.Config) (*llmkit.Client, error)
-	sidebar        apiRoute
-	inline         apiRoute
-	notes          *book.NoteService
+	mu        sync.Mutex
+	config    *config.Config
+	newClient func(llmkit.Config) (*llmkit.Client, error)
+	sidebar   apiRoute
+	inline    apiRoute
+
 	streamRequests sync.Map
 	pdfCalls       sync.Map
 	inlineWriteMu  sync.Mutex
-	inlineRequests sync.Map // Absolute session path -> active request.
+	inlineRequests sync.Map // Session key -> active request.
 }
 
 type apiRoute struct {
@@ -26,14 +26,26 @@ type apiRoute struct {
 	client *llmkit.Client
 }
 
-func NewChatService(notes *book.NoteService) *ChatService {
-	service := newChatService(config.GetConfig(), llmkit.NewClient)
-	service.notes = notes
-	return service
-}
+func NewChatService() *ChatService { return newChatService(config.GetConfig(), llmkit.NewClient) }
 
 func newChatService(cfg *config.Config, newClient func(llmkit.Config) (*llmkit.Client, error)) *ChatService {
 	service := &ChatService{config: cfg, newClient: newClient}
 	service.applyAPISettingsLocked(cfg.ReadAPISettings())
 	return service
+}
+
+// InitializeAfterStorage attaches the real configuration only once the
+// startup worker has finished. Registering Wails services must not migrate data.
+func InitializeAfterStorage(service *ChatService) error {
+	cfg := config.GetConfig()
+	if _, err := cfg.ReadLibrarySettings(); err != nil {
+		config.InvalidateConfigCache()
+		return err
+	}
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	service.config = cfg
+	service.newClient = llmkit.NewClient
+	service.applyAPISettingsLocked(cfg.ReadAPISettings())
+	return nil
 }

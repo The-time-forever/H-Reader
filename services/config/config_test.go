@@ -19,14 +19,13 @@ func TestSavePreservesConfigThatFailedToLoad(t *testing.T) {
 			dir := t.TempDir()
 			t.Setenv("APPDATA", dir)
 			t.Setenv("HOME", dir)
+			t.Setenv("USERPROFILE", dir)
+			t.Setenv("XDG_CONFIG_HOME", dir)
 			t.Chdir(dir)
 			InvalidateConfigCache()
 			t.Cleanup(InvalidateConfigCache)
 
-			path, err := configFilePath()
-			if err != nil {
-				t.Fatal(err)
-			}
+			path := filepath.Join(dir, "config.json")
 			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 				t.Fatal(err)
 			}

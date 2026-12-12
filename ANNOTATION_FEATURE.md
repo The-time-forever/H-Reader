@@ -68,7 +68,7 @@ type Annotation struct {
 - `UpdateAnnotation(bookPath, annotation)` - 更新大头针
 
 **存储方式**：
-- 文件路径：`~/.hreader/annotations_{sha1_hash}.json`
+- 数据库位于 `<用户配置目录>/hreader/data/hreader.db`，大头针保存在 `annotations` 表，主键为 `(book_hash, id)`。
 - 基于 PDF 内容 SHA1 哈希，确保同一本书的不同副本共享大头针
 
 ### 前端（Vue）

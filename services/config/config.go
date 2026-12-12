@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hreader/services/database"
+	"hreader/services/storage"
 	"log"
 	"os"
 	"path/filepath"
@@ -12,7 +14,7 @@ import (
 	"sync"
 )
 
-// Config holds the settings stored in the user's config.json.
+// Config holds the settings stored in local library settings and portable API profiles.
 type Config struct {
 	LibrarySettings
 	API     *APISettings `json:"api,omitempty"`
@@ -69,18 +71,42 @@ func InvalidateConfigCache() {
 
 const configFileName = "config.json"
 
-func configFilePath() (string, error) {
-	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
-		return filepath.Abs(configFileName)
+func migrationPaths() ([]string, error) {
+	paths := legacyConfigPaths()
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		path, err := storage.Path(configFileName)
+		if err != nil {
+			return nil, err
+		}
+		paths = append([]string{path}, paths...)
+	} else if len(paths) > 1 {
+		paths = paths[:1]
 	}
-	dir, err := os.UserConfigDir()
+	return paths, nil
+}
+
+func NeedsMigration() bool {
+	paths, err := migrationPaths()
+	return err != nil || storage.NeedsMigration(paths)
+}
+
+func InitializeStorage() error { return InitializeWithProgress(nil) }
+
+func InitializeWithProgress(report database.Reporter) error {
+	paths, err := migrationPaths()
 	if err != nil {
-		return "", fmt.Errorf("locate user configuration directory: %w", err)
+		return err
 	}
-	if !filepath.IsAbs(dir) {
-		return "", fmt.Errorf("user configuration directory must be absolute: %q", dir)
-	}
-	return filepath.Join(dir, "hreader", configFileName), nil
+	return storage.Initialize(paths, func(b []byte) (any, any, error) {
+		var c Config
+		if _, err := c.decode(b); err != nil {
+			return nil, nil, err
+		}
+		if c.API == nil {
+			return c.LibrarySettings, nil, nil
+		}
+		return c.LibrarySettings, c.API, nil
+	}, report)
 }
 
 func legacyConfigPaths() []string {
@@ -111,93 +137,45 @@ func LoadConfig() (*Config, error) {
 	return config, nil
 }
 
-// LoadFromFile loads the current configuration or imports an older configuration
-// when the destination file is missing.
-func (c *Config) LoadFromFile() error {
-	path, err := configFilePath()
+func readOptional(dest any, parts ...string) error {
+	path, err := storage.Path(parts...)
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(path)
+	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-			for _, legacyPath := range legacyConfigPaths() {
-				if legacyPath == path {
-					continue
-				}
-				data, err := os.ReadFile(legacyPath)
-				if errors.Is(err, os.ErrNotExist) {
-					continue
-				}
-				var legacy Config
-				if err == nil {
-					_, err = legacy.decode(data)
-				}
-				if err != nil {
-					log.Printf("load legacy config %q: %v", legacyPath, err)
-					continue
-				}
-				*c = legacy
-				if err := c.SaveToFile(); err != nil {
-					log.Printf("migrate legacy config %q: %v", legacyPath, err)
-				}
-				return nil
-			}
-		}
-		return c.SaveToFile()
+		return nil
 	}
 	if err != nil {
 		return err
 	}
-	upgraded, err := c.decode(data)
-	if upgraded {
-		if saveErr := c.SaveToFile(); saveErr != nil {
-			log.Print(saveErr)
-		}
-	}
-	return err
-}
-
-// SaveToFile replaces the configuration with a private file in the same directory.
-func (c *Config) SaveToFile() error {
-	dataMutex.Lock()
-	defer dataMutex.Unlock()
-	return c.saveToFileLocked()
-}
-
-func (c *Config) saveToFileLocked() error {
-	if c.loadErr != nil {
-		return fmt.Errorf("配置读取失败，已保留原文件。修复配置后请重启 H-Reader：%w", c.loadErr)
-	}
-	path, err := configFilePath()
-	if err != nil {
-		return err
-	}
-	if err := c.save(path); err != nil {
-		return fmt.Errorf("save config %q: %w", path, err)
+	if err = json.Unmarshal(b, dest); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	return nil
 }
 
-func (c *Config) save(path string) error {
-	data, err := json.MarshalIndent(c, "", "  ")
+func (c *Config) LoadFromFile() error {
+	if err := InitializeStorage(); err != nil {
+		return err
+	}
+	var next Config
+	if err := readOptional(&next.LibrarySettings, "config", "settings.json"); err != nil {
+		return err
+	}
+	if err := readOptional(&next.API, "data", "providers.json"); err != nil {
+		return err
+	}
+	*c = next
+	return nil
+}
+
+func writeSettings(value any, parts ...string) error {
+	path, err := storage.Path(parts...)
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(dir, ".config-*.json")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	_, writeErr := file.Write(data)
-	if err := errors.Join(writeErr, file.Close()); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), path)
+	return storage.WriteJSON(path, value)
 }
 
 func (c *Config) ReadDefaultFolder() string {
@@ -236,7 +214,7 @@ func (c *Config) UpdateLibrarySettings(update func(*LibrarySettings) error) erro
 	if err := update(&next.LibrarySettings); err != nil {
 		return err
 	}
-	if err := next.saveToFileLocked(); err != nil {
+	if err := writeSettings(next.LibrarySettings, "config", "settings.json"); err != nil {
 		return err
 	}
 	c.LibrarySettings = next.LibrarySettings

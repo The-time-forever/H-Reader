@@ -10,8 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	openai "github.com/sashabaranov/go-openai"
 	"hreader/llmkit"
+
+	openai "github.com/sashabaranov/go-openai"
 )
 
 func TestPDFReferenceCanBeRecalledAndReadAfterSummaryAndReload(t *testing.T) {
@@ -120,14 +121,16 @@ func TestPDFCitationLocationSurvivesSessionSave(t *testing.T) {
 	if !strings.Contains(text, sources[0].Ref) || sources[0].Text != "" {
 		t.Fatal("citation lost or text duplicated")
 	}
-	file := t.TempDir() + "/session.json"
-	if err := writeJSONAtomic(file, []ChatMessageRecord{{Role: "assistant", PDFSources: sources}}); err != nil {
+	isolatedAPIConfig(t)
+	session := (&chatScopeMeta{}).session("citation")
+	if err := session.Save(storedChatSession{SessionID: "citation", Messages: []ChatMessageRecord{{Role: "assistant", PDFSources: sources}}}); err != nil {
 		t.Fatal(err)
 	}
-	var messages []ChatMessageRecord
-	if err := readJSONFile(file, &messages); err != nil {
+	var restoredSession storedChatSession
+	if err := session.Load(&restoredSession); err != nil {
 		t.Fatal(err)
 	}
+	messages := restoredSession.Messages
 	source := messages[0].PDFSources[0]
 	if source.Page != 2 || source.Part != "left" || source.Ref != sources[0].Ref || source.DocumentID != "document-A" {
 		t.Fatalf("citation location lost: %+v", source)
