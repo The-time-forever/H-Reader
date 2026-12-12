@@ -142,8 +142,8 @@ func applyCatalogInstalledState(entry *ACPCatalogAgentView, settings config.ACPS
 	entry.Installed = true
 	entry.InstalledVersion = installed.Version
 	entry.UpdateAvailable = installed.Version != "" && installed.Version != agent.Version
-	if storeErr == nil {
-		entry.InstalledReady = storeFilesPresent(store, installed)
+	if storeErr == nil && store != nil && installed.RegistryID != "" && installed.Version != "" {
+		entry.InstalledReady = store.FilesPresent(installed.RegistryID, installed.Version)
 	}
 }
 
@@ -168,13 +168,6 @@ func catalogInstallState(target registry.Target, nodeAvailable, npmAvailable boo
 	default:
 		return true, label, ""
 	}
-}
-
-func storeFilesPresent(store *registry.Store, agent config.ACPAgentConfig) bool {
-	if store == nil || agent.RegistryID == "" || agent.Version == "" {
-		return false
-	}
-	return store.FilesPresent(agent.RegistryID, agent.Version)
 }
 
 func acpLocalView(discovery registry.LocalDiscovery) ACPLocalView {
