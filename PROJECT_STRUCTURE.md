@@ -107,7 +107,7 @@ hreader/
 
 ## 外部 Agent
 
-设置页的「外部 Agent」有三类来源：官方 ACP Registry、连接本机已安装入口、自定义命令。目录索引来自 `https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json`，读取后缓存到 `<用户配置目录>/hreader/acp/registry.json`。安装时按当前系统和架构选择原生包或 npm 包：原生包下载到临时目录，校验 SHA-256 后解包并检查启动文件；npm 包使用检测到的 Node.js 和 npm 安装到应用管理的版本目录。只有安装记录完整后才更新 `config.json`，因此设置列表和新建会话选择器不会出现半安装条目。
+设置页的「外部 Agent」有三类来源：官方 ACP Registry、连接本机已安装入口、自定义命令。目录索引来自 `https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json`，读取后缓存到 `<用户配置目录>/hreader/acp/registry.json`。安装时按当前系统和架构选择原生包或 npm 包：原生包下载到临时目录；目录提供 SHA-256 时强制校验，缺失时尝试读取 GitHub Release digest，仍无法获取时允许安装并在界面标记为未校验。npm 包使用检测到的 Node.js 和 npm 安装到应用管理的版本目录。只有安装记录完整后才更新 `config.json`，因此设置列表和新建会话选择器不会出现半安装条目。
 
 目录安装和本机连接都保存为 `services/config.ACPAgentConfig`。自定义与本机条目直接用 `Executable`、`Args` 启动；目录条目用 `RegistryID`、`Version` 解析托管文件。测试连接和右侧栏会话共用 `acp_runtime.go` 的启动解析与 MCP 桥接；原地问继续使用内置 Agent 和同一套 PDF 工具。更新会先准备新版本再切换记录，运行中的会话继续使用原进程。移除目录条目只删除托管文件，自定义和本机条目只删除登记。
 
