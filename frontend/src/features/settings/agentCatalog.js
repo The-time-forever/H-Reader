@@ -38,3 +38,11 @@ export function canInstallCatalogItem(item) {
 export function canReinstallCatalogItem(item) {
   return !!item?.installable && !!item.installed && !item.installedReady;
 }
+
+// canReinstallAgent reports whether a managed agent can be repaired from the
+// catalog. Entries with no platform target must not show the action.
+export function canReinstallAgent(agent, catalogAgents) {
+  if (agent.source !== 'registry' || agent.status !== 'missing') return false;
+  const item = catalogAgentFor(agent, catalogAgents);
+  return !!item && !!item.installable && !!item.installed && !item.installedReady;
+}

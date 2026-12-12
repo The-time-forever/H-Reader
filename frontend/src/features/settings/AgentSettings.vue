@@ -39,7 +39,7 @@
               {{ testState(agent.id).loading ? '正在测试…' : '测试连接' }}
             </button>
             <button v-if="canUpdateAgent(agent)" class="settings-button secondary" type="button" :disabled="saving" @click="updateAgent(agent)">更新</button>
-            <button v-if="agent.status === 'missing' && agent.source === 'registry'" class="settings-button secondary" type="button" :disabled="saving" @click="reinstallAgent(agent)">重新安装</button>
+            <button v-if="canReinstallAgent(agent, catalog.agents)" class="settings-button secondary" type="button" :disabled="saving" @click="reinstallAgent(agent)">重新安装</button>
             <button v-if="agent.canEdit" class="settings-button secondary" type="button" :disabled="saving" @click="openEditor(agent)">编辑</button>
             <button class="settings-button secondary danger" type="button" :disabled="saving" @click="removeAgent(agent)">移除</button>
           </div>
@@ -196,7 +196,7 @@ import { Dialogs, Events } from '@wailsio/runtime';
 import { ChatService } from '../../../bindings/hreader/services/chat';
 import { confirm, confirmDelete } from '../../composables/useToast';
 import {
-  canInstallCatalogItem, canReinstallCatalogItem, catalogAgentFor, catalogUpdateVersion,
+  canInstallCatalogItem, canReinstallAgent, canReinstallCatalogItem, catalogAgentFor, catalogUpdateVersion,
   filterCatalogAgents, installedAgentFor, localAgentFor,
 } from './agentCatalog.js';
 

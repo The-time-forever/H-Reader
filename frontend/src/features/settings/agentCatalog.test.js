@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  canInstallCatalogItem, canReinstallCatalogItem, catalogUpdateVersion, filterCatalogAgents,
-  installedAgentFor, localAgentFor,
+  canInstallCatalogItem, canReinstallAgent, canReinstallCatalogItem, catalogUpdateVersion,
+  filterCatalogAgents, installedAgentFor, localAgentFor,
 } from './agentCatalog.js';
 
 const catalog = [
@@ -48,4 +48,14 @@ test('install actions repair a managed entry whose files are missing', () => {
   assert.equal(canInstallCatalogItem({ installable: true, installed: true, installedReady: true }), false);
   assert.equal(canReinstallCatalogItem({ installable: true, installed: true, installedReady: false }), true);
   assert.equal(canReinstallCatalogItem({ installable: false, installed: true, installedReady: false }), false);
+});
+
+test('agent-list reinstall is gated by the platform installable flag', () => {
+  const catalogAgents = [
+    { id: 'opencode', installable: true, installed: true, installedReady: false },
+    { id: 'elsewhere', installable: false, installed: true, installedReady: false },
+  ];
+  assert.equal(canReinstallAgent({ source: 'registry', status: 'missing', registryId: 'opencode' }, catalogAgents), true);
+  assert.equal(canReinstallAgent({ source: 'registry', status: 'missing', registryId: 'elsewhere' }, catalogAgents), false);
+  assert.equal(canReinstallAgent({ source: 'custom', status: 'missing', registryId: 'opencode' }, catalogAgents), false);
 });
