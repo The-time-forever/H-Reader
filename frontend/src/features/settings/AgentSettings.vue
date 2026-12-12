@@ -163,6 +163,10 @@
           <button type="button" class="settings-button secondary" :disabled="saving" @click="chooseExecutable">选择文件</button>
         </div>
         <p class="settings-hint">名称会通过 PATH 查找，也可以填写绝对路径。启动 npm 安装的 JavaScript 入口时，请选择 node 可执行文件，并将入口路径填为参数。</p>
+        <button v-if="editor.registryId" type="button" class="settings-button secondary" :disabled="saving" @click="redetectLocalAgent">
+          重新检测本机入口
+        </button>
+        <p v-if="localDetectionMessage" class="settings-hint" role="status">{{ localDetectionMessage }}</p>
 
         <label class="settings-label">启动参数</label>
         <div v-for="(_, index) in editor.args" :key="index" class="arg-row">
@@ -223,6 +227,7 @@ const progress = reactive({});
 const testStates = reactive({});
 const editor = ref(null);
 const editorTest = reactive({ loading: false, error: '', result: null });
+const localDetectionMessage = ref('');
 const defaultChoice = ref('');
 let stopProgress;
 
@@ -451,8 +456,26 @@ function openNewEditor() {
 }
 
 function openEditorWithName(name) {
-  editor.value = { id: '', name, executable: '', args: [] };
+  editor.value = { id: '', name, executable: '', args: [], registryId: '' };
   resetEditorTest();
+  localDetectionMessage.value = '';
+}
+
+async function redetectLocalAgent() {
+  if (!editor.value?.registryId) return;
+  localDetectionMessage.value = '';
+  try {
+    const discovery = await ChatService.GetACPLocalDiscovery(editor.value.registryId);
+    if (!discovery.ready || !discovery.acp) {
+      localDetectionMessage.value = discovery.message || '未找到可用的本机 ACP 入口。';
+      return;
+    }
+    editor.value.executable = discovery.acp.executable;
+    editor.value.args = [...(discovery.acp.args || [])];
+    localDetectionMessage.value = '已填入本机 ACP 入口。';
+  } catch (error) {
+    localDetectionMessage.value = error?.message || String(error);
+  }
 }
 
 async function chooseExecutable() {
@@ -476,13 +499,16 @@ function openEditor(agent) {
     name: agent.name,
     executable: agent.executable || '',
     args: [...(agent.args || [])],
+    registryId: agent.registryId || '',
   };
   resetEditorTest();
+  localDetectionMessage.value = '';
 }
 
 function closeEditor() {
   editor.value = null;
   resetEditorTest();
+  localDetectionMessage.value = '';
 }
 
 function resetEditorTest() {

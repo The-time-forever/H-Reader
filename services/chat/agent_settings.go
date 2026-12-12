@@ -498,6 +498,16 @@ func (c *ChatService) SetSessionAgent(scopeType, bookPath, sessionID string, cho
 // Registry and install settings endpoints. The registry mechanics live in
 // acp_registry.go so this file stays focused on the settings-facing API.
 
+// GetACPLocalDiscovery reports local candidates for an Agent ID, including
+// IDs that are no longer present in the current catalog.
+func (c *ChatService) GetACPLocalDiscovery(registryID string) (ACPLocalView, error) {
+	registryID = strings.TrimSpace(registryID)
+	if registryID == "" {
+		return ACPLocalView{}, errors.New("请选择 Agent")
+	}
+	return acpLocalView(registry.DetectLocal(registryID)), nil
+}
+
 // ListACPRegistry loads the registry catalog, using the local cache first.
 func (c *ChatService) ListACPRegistry() (ACPCatalogView, error) {
 	return c.listRegistryCatalog()
