@@ -126,10 +126,10 @@
             <button v-if="item.local?.ready && !localAgentFor(item, agents)" class="settings-button secondary" type="button" :disabled="saving" @click="connectLocal(item)">
               连接本机安装
             </button>
-            <button v-if="canInstallCatalogItem(item)" class="settings-button primary" type="button" :disabled="saving" @click="installAgent(item.id)">
+            <button v-if="canInstallCatalogItem(item)" class="settings-button primary" type="button" :disabled="saving" @click="installCatalogItem(item)">
               安装
             </button>
-            <button v-else-if="canReinstallCatalogItem(item)" class="settings-button secondary" type="button" :disabled="saving" @click="installAgent(item.id)">
+            <button v-else-if="canReinstallCatalogItem(item)" class="settings-button secondary" type="button" :disabled="saving" @click="installCatalogItem(item)">
               重新安装
             </button>
             <button v-if="item.installed && item.installedReady && item.updateAvailable && installedAgentFor(item, agents)" class="settings-button primary" type="button" :disabled="saving" @click="updateCatalogAgent(item)">
@@ -191,7 +191,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { Events } from '@wailsio/runtime';
 import { ChatService } from '../../../bindings/hreader/services/chat';
-import { confirmDelete } from '../../composables/useToast';
+import { confirm, confirmDelete } from '../../composables/useToast';
 import {
   canInstallCatalogItem, canReinstallCatalogItem, catalogAgentFor, catalogUpdateVersion,
   filterCatalogAgents, installedAgentFor, localAgentFor,
@@ -370,6 +370,20 @@ async function runRegistryOperation(registryID, preparingMessage, doneMessage, o
   return ok;
 }
 
+async function installCatalogItem(item) {
+  if (item.distribution === 'binary' && !item.checksumAvailable) {
+    const proceed = await confirm({
+      title: '未提供完整性校验值',
+      message: `${item.name} 的目录条目没有 SHA-256。安装时会尝试读取 GitHub Release digest；如果仍无法获取，将跳过完整性校验。是否继续？`,
+      confirmText: '仍然安装',
+      cancelText: '取消',
+      danger: true,
+    });
+    if (!proceed) return;
+  }
+  await installAgent(item.id);
+}
+
 async function installAgent(registryID) {
   return runRegistryOperation(registryID, '正在准备安装', '安装完成', () => props.installAcpAgent(registryID));
 }
@@ -389,7 +403,12 @@ async function updateAgent(agent) {
 }
 
 async function reinstallAgent(agent) {
-  await installAgent(agent.registryId);
+  const item = catalogAgentFor(agent, catalog.value.agents);
+  if (item) {
+    await installCatalogItem(item);
+  } else {
+    await installAgent(agent.registryId);
+  }
 }
 
 async function cancelInstall(item) {
