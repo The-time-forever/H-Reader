@@ -300,7 +300,9 @@ func TestACPRegistryRejectsDuplicateInstall(t *testing.T) {
 	}
 	go func() {
 		defer done()
-		_, err := service.runRegistryInstall(ctx, agent, target, service.acpRegistry)
+		_, err := service.runRegistryInstall(ctx, acpRegistryInstallPlan{
+			store: service.acpRegistry, agent: agent, target: target,
+		})
 		firstDone <- err
 	}()
 	<-requestStarted

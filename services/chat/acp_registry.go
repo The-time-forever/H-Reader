@@ -200,13 +200,19 @@ func acpLocalView(discovery registry.LocalDiscovery) ACPLocalView {
 	return view
 }
 
-func (c *ChatService) loadRegistryTarget(ctx context.Context, registryID string, refresh bool) (*registry.Store, registry.Agent, registry.Target, error) {
+type acpRegistryInstallPlan struct {
+	store  *registry.Store
+	agent  registry.Agent
+	target registry.Target
+}
+
+func (c *ChatService) loadRegistryTarget(ctx context.Context, registryID string, refresh bool) (acpRegistryInstallPlan, error) {
 	if c.config == nil {
-		return nil, registry.Agent{}, registry.Target{}, errors.New("配置尚未加载")
+		return acpRegistryInstallPlan{}, errors.New("配置尚未加载")
 	}
 	store, err := c.acpRegistryStore()
 	if err != nil {
-		return nil, registry.Agent{}, registry.Target{}, err
+		return acpRegistryInstallPlan{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
@@ -218,25 +224,25 @@ func (c *ChatService) loadRegistryTarget(ctx context.Context, registryID string,
 	}
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, registry.Agent{}, registry.Target{}, errors.New("安装已取消")
+			return acpRegistryInstallPlan{}, errors.New("安装已取消")
 		}
-		return nil, registry.Agent{}, registry.Target{}, err
+		return acpRegistryInstallPlan{}, err
 	}
 	agent, ok := catalog.Index.AgentByID(registryID)
 	if !ok {
-		return nil, registry.Agent{}, registry.Target{}, errors.New("目录中没有此 Agent，请刷新目录后重试")
+		return acpRegistryInstallPlan{}, errors.New("目录中没有此 Agent，请刷新目录后重试")
 	}
 	target, ok := agent.TargetFor(registry.PlatformKey())
 	if !ok {
-		return nil, registry.Agent{}, registry.Target{}, errors.New("此 Agent 没有适用于当前平台的安装包")
+		return acpRegistryInstallPlan{}, errors.New("此 Agent 没有适用于当前平台的安装包")
 	}
 	if !target.DirectlyLaunchable() {
-		return nil, registry.Agent{}, registry.Target{}, errors.New("此平台的启动命令是命令行脚本，首版暂不支持托管安装")
+		return acpRegistryInstallPlan{}, errors.New("此平台的启动命令是命令行脚本，首版暂不支持托管安装")
 	}
 	if target.Kind == registry.KindUVX {
-		return nil, registry.Agent{}, registry.Target{}, errors.New("首版尚未支持 uvx 分发，请使用本机安装或手动添加 Agent")
+		return acpRegistryInstallPlan{}, errors.New("首版尚未支持 uvx 分发，请使用本机安装或手动添加 Agent")
 	}
-	return store, agent, target, nil
+	return acpRegistryInstallPlan{store: store, agent: agent, target: target}, nil
 }
 
 // beginACPOperation reserves the per-registry install slot before any network
@@ -262,24 +268,24 @@ func (c *ChatService) emitACPCancel(registryID string) {
 	})
 }
 
-func (c *ChatService) runRegistryInstall(ctx context.Context, agent registry.Agent, target registry.Target, store *registry.Store) (registry.InstallResult, error) {
+func (c *ChatService) runRegistryInstall(ctx context.Context, plan acpRegistryInstallPlan) (registry.InstallResult, error) {
 	c.emit("acp_install_progress", ACPInstallProgress{
-		RegistryID: agent.ID, Phase: registry.PhaseDownload,
-		Message: "正在准备 " + agent.Name,
+		RegistryID: plan.agent.ID, Phase: registry.PhaseDownload,
+		Message: "正在准备 " + plan.agent.Name,
 	})
-	result, err := store.Install(ctx, agent, target, func(progress registry.Progress) {
+	result, err := plan.store.Install(ctx, plan.agent, plan.target, func(progress registry.Progress) {
 		c.emit("acp_install_progress", ACPInstallProgress{
-			RegistryID: agent.ID, Phase: progress.Phase,
+			RegistryID: plan.agent.ID, Phase: progress.Phase,
 			Percent: progress.Percent, Message: progress.Message,
 		})
 	})
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, registry.ErrInstallCancelled) || ctx.Err() != nil {
-			c.emitACPCancel(agent.ID)
+			c.emitACPCancel(plan.agent.ID)
 			return registry.InstallResult{}, errors.New("安装已取消")
 		}
 		c.emit("acp_install_progress", ACPInstallProgress{
-			RegistryID: agent.ID, Phase: "failed", Message: err.Error(),
+			RegistryID: plan.agent.ID, Phase: "failed", Message: err.Error(),
 		})
 		return registry.InstallResult{}, err
 	}
@@ -307,10 +313,10 @@ func (c *ChatService) applyRegistryInstall(registryID string, installed registry
 	})
 }
 
-func (c *ChatService) failAppliedInstall(store *registry.Store, registryID string, installed registry.InstallResult, err error) {
-	_ = store.RemoveVersion(installed.AgentID, installed.Version)
+func (c *ChatService) failAppliedInstall(plan acpRegistryInstallPlan, installed registry.InstallResult, err error) {
+	_ = plan.store.RemoveVersion(installed.AgentID, installed.Version)
 	c.emit("acp_install_progress", ACPInstallProgress{
-		RegistryID: registryID, Phase: "failed", Message: err.Error(),
+		RegistryID: plan.agent.ID, Phase: "failed", Message: err.Error(),
 	})
 }
 
@@ -353,7 +359,7 @@ func (c *ChatService) installRegistryAgent(registryID string) (ACPSettingsView, 
 		return ACPSettingsView{}, err
 	}
 	defer done()
-	store, agent, target, err := c.loadRegistryTarget(ctx, registryID, false)
+	plan, err := c.loadRegistryTarget(ctx, registryID, false)
 	if err != nil {
 		if ctx.Err() != nil {
 			c.emitACPCancel(registryID)
@@ -361,12 +367,12 @@ func (c *ChatService) installRegistryAgent(registryID string) (ACPSettingsView, 
 		}
 		return ACPSettingsView{}, err
 	}
-	installed, err := c.runRegistryInstall(ctx, agent, target, store)
+	installed, err := c.runRegistryInstall(ctx, plan)
 	if err != nil {
 		return ACPSettingsView{}, err
 	}
 	if err := c.applyRegistryInstall(registryID, installed); err != nil {
-		c.failAppliedInstall(store, registryID, installed, err)
+		c.failAppliedInstall(plan, installed, err)
 		return ACPSettingsView{}, err
 	}
 	c.emit("acp_install_progress", ACPInstallProgress{
@@ -394,7 +400,7 @@ func (c *ChatService) updateRegistryAgent(id string) (ACPSettingsView, error) {
 		return ACPSettingsView{}, err
 	}
 	defer done()
-	store, agent, target, err := c.loadRegistryTarget(ctx, existing.RegistryID, true)
+	plan, err := c.loadRegistryTarget(ctx, existing.RegistryID, true)
 	if err != nil {
 		if ctx.Err() != nil {
 			c.emitACPCancel(existing.RegistryID)
@@ -402,12 +408,12 @@ func (c *ChatService) updateRegistryAgent(id string) (ACPSettingsView, error) {
 		}
 		return ACPSettingsView{}, err
 	}
-	if existing.Version == agent.Version {
-		if _, resolveErr := store.Resolve(agent.ID, agent.Version); resolveErr == nil {
+	if existing.Version == plan.agent.Version {
+		if _, resolveErr := plan.store.Resolve(plan.agent.ID, plan.agent.Version); resolveErr == nil {
 			return c.GetACPSettings(), nil
 		}
 	}
-	installed, err := c.runRegistryInstall(ctx, agent, target, store)
+	installed, err := c.runRegistryInstall(ctx, plan)
 	if err != nil {
 		return ACPSettingsView{}, err
 	}
@@ -423,7 +429,7 @@ func (c *ChatService) updateRegistryAgent(id string) (ACPSettingsView, error) {
 		return nil
 	})
 	if err != nil {
-		c.failAppliedInstall(store, existing.RegistryID, installed, err)
+		c.failAppliedInstall(plan, installed, err)
 		return ACPSettingsView{}, err
 	}
 	c.setACPSessionStatus(existing.ID, false, nil)

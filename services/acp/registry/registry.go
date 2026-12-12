@@ -213,27 +213,33 @@ func NewStore(dir string, options ...Option) *Store {
 	return store
 }
 
+type userDir struct {
+	path string
+	err  error
+}
+
 // DefaultRoot returns the application data directory for managed agents.
 func DefaultRoot() (string, error) {
 	base, err := os.UserConfigDir()
 	cache, cacheErr := os.UserCacheDir()
-	return defaultRootFrom(base, err, cache, cacheErr)
+	return defaultRootFrom(userDir{path: base, err: err}, userDir{path: cache, err: cacheErr})
 }
 
-func defaultRootFrom(base string, err error, cache string, cacheErr error) (string, error) {
-	if err != nil || strings.TrimSpace(base) == "" {
+func defaultRootFrom(configDir, cacheDir userDir) (string, error) {
+	if configDir.err != nil || strings.TrimSpace(configDir.path) == "" {
+		err := configDir.err
 		if err == nil {
 			err = errors.New("用户配置目录为空")
 		}
-		if cacheErr == nil && strings.TrimSpace(cache) != "" {
-			return filepath.Join(cache, "hreader", "acp"), nil
+		if cacheDir.err == nil && strings.TrimSpace(cacheDir.path) != "" {
+			return filepath.Join(cacheDir.path, "hreader", "acp"), nil
 		}
-		if cacheErr != nil {
-			err = cacheErr
+		if cacheDir.err != nil {
+			err = cacheDir.err
 		}
 		return "", fmt.Errorf("定位 ACP 安装目录失败：%w", err)
 	}
-	return filepath.Join(base, "hreader", "acp"), nil
+	return filepath.Join(configDir.path, "hreader", "acp"), nil
 }
 
 // DefaultStore creates the store rooted in the user's application data.
