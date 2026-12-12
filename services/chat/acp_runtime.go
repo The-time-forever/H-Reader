@@ -10,10 +10,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
 	"hreader/services/acp"
+	"hreader/services/acp/registry"
+	"hreader/services/config"
 )
 
 const (
@@ -116,6 +119,100 @@ func acpEnvironment() []string {
 		env = append(env, entry)
 	}
 	return env
+}
+
+// acpRegistryStore returns the shared registry store, creating the default
+// application-managed store on first use.
+func (c *ChatService) acpRegistryStore() (*registry.Store, error) {
+	c.acpRegistryMu.Lock()
+	defer c.acpRegistryMu.Unlock()
+	if c.acpRegistry != nil {
+		return c.acpRegistry, nil
+	}
+	store, err := registry.DefaultStore()
+	if err != nil {
+		return nil, err
+	}
+	c.acpRegistry = store
+	return store, nil
+}
+
+type acpLaunchSpec struct {
+	Executable string
+	Args       []string
+	Env        map[string]string
+}
+
+// resolveACPAgentLaunch turns a saved agent configuration into one verified
+// launch command. Registry installs and custom/local commands share this path
+// for both connection tests and chat sessions.
+func (c *ChatService) resolveACPAgentLaunch(agent config.ACPAgentConfig) (acpLaunchSpec, error) {
+	switch agent.AgentSource() {
+	case config.ACPAgentSourceRegistry:
+		store, err := c.acpRegistryStore()
+		if err != nil {
+			return acpLaunchSpec{}, err
+		}
+		if strings.TrimSpace(agent.RegistryID) == "" || strings.TrimSpace(agent.Version) == "" {
+			return acpLaunchSpec{}, errors.New("目录安装的 Agent 缺少安装记录，请在设置中重新安装")
+		}
+		installed, err := store.Resolve(agent.RegistryID, agent.Version)
+		if err != nil {
+			if errors.Is(err, registry.ErrNotInstalled) {
+				return acpLaunchSpec{}, errors.New("此外部 Agent 的安装文件缺失，请在设置中重新安装或移除")
+			}
+			return acpLaunchSpec{}, err
+		}
+		return acpLaunchSpec{
+			Executable: installed.Executable, Args: append([]string{}, installed.Args...),
+			Env: installed.Env,
+		}, nil
+	case config.ACPAgentSourceCustom, config.ACPAgentSourceLocal:
+		if strings.TrimSpace(agent.Executable) == "" {
+			return acpLaunchSpec{}, errors.New("此外部 Agent 缺少可执行文件，请在设置中重新填写")
+		}
+		return acpLaunchSpec{Executable: agent.Executable, Args: append([]string{}, agent.Args...)}, nil
+	default:
+		return acpLaunchSpec{}, errors.New("此外部 Agent 的来源无效，请在设置中重新添加")
+	}
+}
+
+func acpOptionsForLaunch(launch acpLaunchSpec, workDir string) acp.Options {
+	return acp.Options{
+		Executable: launch.Executable, Args: append([]string{}, launch.Args...),
+		Dir: workDir, Env: mergeACPEnvironment(acpEnvironment(), launch.Env),
+	}
+}
+
+// mergeACPEnvironment adds distribution-specific variables to the allowlisted
+// user environment. Existing names are replaced case-insensitively and the
+// result is sorted for deterministic child environments.
+func mergeACPEnvironment(base []string, extra map[string]string) []string {
+	if len(extra) == 0 {
+		return base
+	}
+	result := append([]string{}, base...)
+	indexByName := make(map[string]int, len(result))
+	for index, entry := range result {
+		name, _, _ := strings.Cut(entry, "=")
+		indexByName[strings.ToUpper(name)] = index
+	}
+	keys := make([]string, 0, len(extra))
+	for key := range extra {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		name := strings.ToUpper(key)
+		entry := key + "=" + extra[key]
+		if index, ok := indexByName[name]; ok {
+			result[index] = entry
+		} else {
+			indexByName[name] = len(result)
+			result = append(result, entry)
+		}
+	}
+	return result
 }
 
 func (c *ChatService) ensureACPBridgeCommand() (string, []string, error) {
@@ -260,18 +357,20 @@ func (c *ChatService) ensureACPConnectionLocked(ctx context.Context, scope *chat
 	if c.config == nil {
 		return nil, errors.New("外部 Agent 配置尚未加载")
 	}
-	profile, ok := c.config.ReadACPSettings().Agent(stored.AgentProfileID)
-	if !ok {
-		return nil, errors.New("此外部 Agent 配置已不存在，请在设置中重新选择")
-	}
 	key := acpSessionKey(scope, stored.SessionID)
 	c.acpMu.Lock()
 	connection := c.acpConnections[key]
 	c.acpMu.Unlock()
-	if connection != nil && connection.ProfileID == profile.ID &&
+	// Keep an already started process usable even after its settings entry was
+	// removed or updated. New sessions always resolve the current record.
+	if connection != nil && connection.ProfileID == stored.AgentProfileID &&
 		(stored.ACPSessionID == "" || connection.SessionID == stored.ACPSessionID) {
 		c.touchACPConnection(connection)
 		return connection, nil
+	}
+	profile, ok := c.config.ReadACPSettings().Agent(stored.AgentProfileID)
+	if !ok {
+		return nil, errors.New("此外部 Agent 配置已不存在，请在设置中重新选择")
 	}
 	if connection != nil {
 		c.closeACPConnectionLocked(key)
@@ -287,10 +386,12 @@ func (c *ChatService) ensureACPConnectionLocked(ctx context.Context, scope *chat
 		c.removePDFBridgeSession(token)
 		return nil, err
 	}
-	client, err := acp.Start(acp.Options{
-		Executable: profile.Executable, Args: append([]string{}, profile.Args...),
-		Dir: workDir, Env: acpEnvironment(),
-	})
+	launch, err := c.resolveACPAgentLaunch(profile)
+	if err != nil {
+		c.removePDFBridgeSession(token)
+		return nil, err
+	}
+	client, err := acp.Start(acpOptionsForLaunch(launch, workDir))
 	if err != nil {
 		c.removePDFBridgeSession(token)
 		return nil, err

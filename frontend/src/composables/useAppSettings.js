@@ -31,7 +31,7 @@ export function useAppSettings({ chatService }) {
     if (settingsOpen.value && !settingsLoading.value) void loadSettings();
   };
 
-  const save = async (operation) => {
+  const run = async (operation, failureLabel) => {
     if (settingsSaving.value) return false;
     settingsSaving.value = true;
     settingsError.value = '';
@@ -41,12 +41,14 @@ export function useAppSettings({ chatService }) {
       else apiSettings.value = result;
       return true;
     } catch (err) {
-      settingsError.value = '保存失败：' + (err?.message || String(err));
+      settingsError.value = failureLabel + (err?.message || String(err));
       return false;
     } finally {
       settingsSaving.value = false;
     }
   };
+
+  const save = (operation) => run(operation, '保存失败：');
 
   const saveApiProfile = (profile) => save(() => chatService.SaveAPIProfile(profile));
 
@@ -63,7 +65,11 @@ export function useAppSettings({ chatService }) {
 
   const saveAcpAgent = (agent) => save(() => chatService.SaveACPAgent(agent));
   const deleteAcpAgent = (id) => save(() => chatService.DeleteACPAgent(id));
+  const removeAcpAgent = (id) => run(() => chatService.RemoveACPAgent(id), '移除失败：');
   const setDefaultAcpAgent = (id) => save(() => chatService.SetDefaultACPProfile(id));
+  const installAcpAgent = (id) => run(() => chatService.InstallACPAgent(id), '安装失败：');
+  const updateAcpAgent = (id) => run(() => chatService.UpdateACPAgent(id), '更新失败：');
+  const connectLocalAcpAgent = (id) => run(() => chatService.ConnectACPLocalAgent(id), '连接失败：');
 
   return {
     apiSettings,
@@ -80,6 +86,10 @@ export function useAppSettings({ chatService }) {
     saveSidebarModel,
     saveAcpAgent,
     deleteAcpAgent,
+    removeAcpAgent,
     setDefaultAcpAgent,
+    installAcpAgent,
+    updateAcpAgent,
+    connectLocalAcpAgent,
   };
 }

@@ -8,15 +8,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
 
 	"hreader/services/acp"
+	"hreader/services/acp/registry"
 	"hreader/services/config"
 )
 
+// ACPAgentInput is the custom-agent form payload. Registry installations and
+// locally discovered entries are created through their dedicated methods.
 type ACPAgentInput struct {
 	ID         string   `json:"id"`
 	Name       string   `json:"name"`
@@ -24,26 +26,42 @@ type ACPAgentInput struct {
 	Args       []string `json:"args"`
 }
 
+// ACPAgentView is one added agent in the settings list.
 type ACPAgentView struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	Executable string   `json:"executable"`
-	Args       []string `json:"args"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Source        string   `json:"source"`
+	RegistryID    string   `json:"registryId,omitempty"`
+	Version       string   `json:"version,omitempty"`
+	Executable    string   `json:"executable,omitempty"`
+	Args          []string `json:"args"`
+	Status        string   `json:"status"`
+	LaunchError   string   `json:"launchError,omitempty"`
+	LatestVersion string   `json:"latestVersion,omitempty"`
+	CanEdit       bool     `json:"canEdit"`
+	CanUpdate     bool     `json:"canUpdate"`
+	CanRemove     bool     `json:"canRemove"`
 }
 
+// ACPSettingsView is returned by every settings mutation.
 type ACPSettingsView struct {
 	Agents       []ACPAgentView `json:"agents"`
 	DefaultAgent string         `json:"defaultAgent"`
+	Warning      string         `json:"warning,omitempty"`
 }
 
+// ACPTestResult describes a completed ACP initialize handshake. Session
+// readiness and the Agent's own login flow remain separate states.
 type ACPTestResult struct {
-	AgentName       string `json:"agentName"`
-	ProtocolVersion int    `json:"protocolVersion"`
-	SupportsImages  bool   `json:"supportsImages"`
-	SupportsLoad    bool   `json:"supportsLoad"`
-	SupportsResume  bool   `json:"supportsResume"`
+	AgentName       string   `json:"agentName"`
+	ProtocolVersion int      `json:"protocolVersion"`
+	SupportsImages  bool     `json:"supportsImages"`
+	SupportsLoad    bool     `json:"supportsLoad"`
+	SupportsResume  bool     `json:"supportsResume"`
+	AuthMethods     []string `json:"authMethods"`
 }
 
+// CodexACPDetection is kept for the existing settings API and Codex preset.
 type CodexACPDetection struct {
 	Found      bool     `json:"found"`
 	Kind       string   `json:"kind"`
@@ -53,146 +71,40 @@ type CodexACPDetection struct {
 	Message    string   `json:"message"`
 }
 
-const codexACPNPMPackage = "@agentclientprotocol/codex-acp"
-
 // DetectCodexACPAgent looks for a native adapter or the published npm package.
 // It never installs or authenticates anything.
 func (c *ChatService) DetectCodexACPAgent() CodexACPDetection {
-	if native := findNativeCodexACP(); native != "" {
+	discovery := registry.DetectLocal("codex-acp")
+	if len(discovery.ACP) > 0 {
+		candidate := discovery.ACP[0]
+		kind := "native"
+		if candidate.Source == "npm" {
+			kind = "npm"
+		}
 		return CodexACPDetection{
-			Found: true, Kind: "native", Name: "Codex ACP",
-			Executable: native, Args: []string{},
-			Message: "已找到原生 Codex ACP 可执行文件。",
+			Found: true, Kind: kind, Name: "Codex ACP",
+			Executable: candidate.Executable, Args: append([]string{}, candidate.Args...),
+			Message: discovery.Message,
 		}
 	}
-	entry := findNPMCodexACPEntry()
-	node := findNodeExecutable()
-	switch {
-	case entry != "" && node != "":
-		return CodexACPDetection{
-			Found: true, Kind: "npm", Name: "Codex ACP",
-			Executable: node, Args: []string{entry},
-			Message: "已找到 npm 安装的 Codex ACP，将通过 node 启动该入口。",
-		}
-	case entry != "":
-		return CodexACPDetection{
-			Message: "找到 Codex ACP 入口 " + entry + "，但未找到 node 可执行文件。请安装 Node.js 或手动指定 node.exe。",
-		}
-	default:
-		return CodexACPDetection{
-			Message: "未找到 Codex ACP。请先运行 npm install -g @agentclientprotocol/codex-acp@2.14.0，然后重新检测；也可手动选择 node 可执行文件，并将该包的 dist/index.js 填为唯一参数。",
-		}
+	if len(discovery.CLI) > 0 {
+		return CodexACPDetection{Message: discovery.Message + "（" + discovery.CLI[0].Executable + "）"}
 	}
-}
-
-func findNativeCodexACP() string {
-	for _, name := range []string{"codex-acp", "codex-acp.exe"} {
-		path, err := exec.LookPath(name)
-		if err != nil || !isNativeExecutable(path) {
-			continue
-		}
-		return path
-	}
-	return ""
-}
-
-func isNativeExecutable(path string) bool {
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return false
-	}
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(filepath.Ext(path), ".exe")
-	}
-	return info.Mode()&0o111 != 0
-}
-
-func findNodeExecutable() string {
-	for _, name := range []string{"node", "node.exe"} {
-		if path, err := exec.LookPath(name); err == nil && isNativeExecutable(path) {
-			return path
-		}
-	}
-	for _, candidate := range []string{
-		filepath.Join(os.Getenv("ProgramFiles"), "nodejs", "node.exe"),
-		filepath.Join(os.Getenv("ProgramFiles(x86)"), "nodejs", "node.exe"),
-		filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "nodejs", "node.exe"),
-	} {
-		if candidate == "" {
-			continue
-		}
-		if isNativeExecutable(candidate) {
-			return candidate
-		}
-	}
-	return ""
-}
-
-func findNPMCodexACPEntry() string {
-	home, _ := os.UserHomeDir()
-	cwd, _ := os.Getwd()
-	var prefixes []string
-	addPrefix := func(prefix string) {
-		if prefix != "" {
-			prefixes = append(prefixes, prefix)
-		}
-	}
-	addPrefix(os.Getenv("npm_config_prefix"))
-	addPrefix(os.Getenv("NPM_CONFIG_PREFIX"))
-	if base := os.Getenv("APPDATA"); base != "" {
-		addPrefix(filepath.Join(base, "npm"))
-	}
-	if base := os.Getenv("LOCALAPPDATA"); base != "" {
-		addPrefix(filepath.Join(base, "npm"))
-	}
-	if base := os.Getenv("ProgramFiles"); base != "" {
-		addPrefix(filepath.Join(base, "nodejs"))
-	}
-	if home != "" {
-		addPrefix(filepath.Join(home, ".npm-global"))
-		addPrefix(filepath.Join(home, ".local"))
-	}
-	if runtime.GOOS != "windows" {
-		addPrefix("/usr/local")
-		addPrefix("/usr")
-	}
-	var candidates []string
-	seen := map[string]bool{}
-	add := func(path string) {
-		if path == "" || seen[path] {
-			return
-		}
-		seen[path] = true
-		candidates = append(candidates, path)
-	}
-	for _, prefix := range prefixes {
-		add(filepath.Join(prefix, "node_modules", codexACPNPMPackage, "dist", "index.js"))
-		add(filepath.Join(prefix, "lib", "node_modules", codexACPNPMPackage, "dist", "index.js"))
-	}
-	if cwd != "" {
-		add(filepath.Join(cwd, "node_modules", codexACPNPMPackage, "dist", "index.js"))
-	}
-	for _, candidate := range candidates {
-		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
-			return candidate
-		}
-	}
-	return ""
+	return CodexACPDetection{Message: discovery.Message}
 }
 
 func (c *ChatService) GetACPSettings() ACPSettingsView {
 	if c.config == nil {
 		return ACPSettingsView{Agents: []ACPAgentView{}}
 	}
-	return acpSettingsView(c.config.ReadACPSettings())
+	return c.acpSettingsView(c.config.ReadACPSettings())
 }
 
-func acpSettingsView(settings config.ACPSettings) ACPSettingsView {
+func (c *ChatService) acpSettingsView(settings config.ACPSettings) ACPSettingsView {
 	view := ACPSettingsView{Agents: make([]ACPAgentView, 0, len(settings.Agents)), DefaultAgent: settings.DefaultAgent}
+	catalog, hasCatalog := c.cachedACPCatalog()
 	for _, agent := range settings.Agents {
-		view.Agents = append(view.Agents, ACPAgentView{
-			ID: agent.ID, Name: agent.Name, Executable: agent.Executable, Args: append([]string{}, agent.Args...),
-		})
+		view.Agents = append(view.Agents, c.acpAgentView(agent, catalog, hasCatalog))
 	}
 	if view.DefaultAgent != "" && !slices.ContainsFunc(settings.Agents, func(agent config.ACPAgentConfig) bool {
 		return agent.ID == view.DefaultAgent
@@ -202,9 +114,76 @@ func acpSettingsView(settings config.ACPSettings) ACPSettingsView {
 	return view
 }
 
+func (c *ChatService) cachedACPCatalog() (registry.Catalog, bool) {
+	store, err := c.acpRegistryStore()
+	if err != nil {
+		return registry.Catalog{}, false
+	}
+	return store.CachedCatalog()
+}
+
+func (c *ChatService) acpAgentView(agent config.ACPAgentConfig, catalog registry.Catalog, hasCatalog bool) ACPAgentView {
+	view := ACPAgentView{
+		ID: agent.ID, Name: agent.Name, Source: agent.AgentSource(),
+		RegistryID: agent.RegistryID, Version: agent.Version,
+		Executable: agent.Executable, Args: append([]string{}, agent.Args...),
+		Status: "ready", CanEdit: agent.AgentSource() != config.ACPAgentSourceRegistry,
+		CanRemove: true,
+	}
+	if hasCatalog && agent.RegistryID != "" {
+		if entry, ok := catalog.Index.AgentByID(agent.RegistryID); ok {
+			view.LatestVersion = entry.Version
+			view.CanUpdate = agent.AgentSource() == config.ACPAgentSourceRegistry &&
+				entry.Version != "" && entry.Version != agent.Version
+		}
+	}
+	if agent.AgentSource() == config.ACPAgentSourceRegistry {
+		store, err := c.acpRegistryStore()
+		if err != nil {
+			view.Status = "missing"
+			view.LaunchError = err.Error()
+			return view
+		}
+		installed, err := store.Resolve(agent.RegistryID, agent.Version)
+		if err != nil {
+			view.Status = "missing"
+			view.Executable = ""
+			view.Args = []string{}
+			if errors.Is(err, registry.ErrNotInstalled) {
+				view.LaunchError = "安装文件缺失，请重新安装或移除"
+			} else {
+				view.LaunchError = err.Error()
+			}
+			return view
+		}
+		view.Executable = installed.Executable
+		view.Args = append([]string{}, installed.Args...)
+		return view
+	}
+	if !executableAvailable(agent.Executable) {
+		view.Status = "missing"
+		view.LaunchError = "找不到可执行文件，请检查路径或重新编辑"
+	}
+	return view
+}
+
+func executableAvailable(executable string) bool {
+	executable = strings.TrimSpace(executable)
+	if executable == "" {
+		return false
+	}
+	if filepath.IsAbs(executable) || strings.ContainsAny(executable, `/\`) {
+		info, err := os.Stat(executable)
+		return err == nil && info.Mode().IsRegular()
+	}
+	_, err := exec.LookPath(executable)
+	return err == nil
+}
+
 func validateACPAgentInput(input ACPAgentInput) (config.ACPAgentConfig, error) {
 	agent := config.ACPAgentConfig{
 		ID: strings.TrimSpace(input.ID), Name: strings.TrimSpace(input.Name),
+		Source:     config.ACPAgentSourceCustom,
 		Executable: strings.TrimSpace(input.Executable), Args: []string{},
 	}
 	if agent.Name == "" || agent.Executable == "" {
@@ -240,10 +219,14 @@ func (c *ChatService) SaveACPAgent(input ACPAgentInput) (ACPSettingsView, error)
 		if agent.ID != "" && index < 0 {
 			return errors.New("此 Agent 配置已不存在，请重新打开设置")
 		}
+		if index >= 0 && settings.Agents[index].AgentSource() == config.ACPAgentSourceRegistry {
+			return errors.New("目录安装的 Agent 不能手动编辑；请使用更新或移除")
+		}
 		if index < 0 {
 			agent.ID = rand.Text()
 			settings.Agents = append(settings.Agents, agent)
 		} else {
+			// Editing a locally connected entry turns it into a custom command.
 			settings.Agents[index] = agent
 		}
 		return nil
@@ -254,27 +237,10 @@ func (c *ChatService) SaveACPAgent(input ACPAgentInput) (ACPSettingsView, error)
 	return c.GetACPSettings(), nil
 }
 
+// DeleteACPAgent keeps the previous API name and now also removes managed
+// files for registry installations.
 func (c *ChatService) DeleteACPAgent(id string) (ACPSettingsView, error) {
-	if c.config == nil {
-		return ACPSettingsView{}, errors.New("配置尚未加载")
-	}
-	err := c.config.UpdateACPSettings(func(settings *config.ACPSettings) error {
-		index := slices.IndexFunc(settings.Agents, func(old config.ACPAgentConfig) bool {
-			return old.ID == id
-		})
-		if index < 0 {
-			return errors.New("此 Agent 配置已不存在")
-		}
-		settings.Agents = append(settings.Agents[:index], settings.Agents[index+1:]...)
-		if settings.DefaultAgent == id {
-			settings.DefaultAgent = ""
-		}
-		return nil
-	})
-	if err != nil {
-		return ACPSettingsView{}, err
-	}
-	return c.GetACPSettings(), nil
+	return c.RemoveACPAgent(id)
 }
 
 // SetDefaultACPProfile selects the shared default for new sidebar chats.
@@ -299,21 +265,44 @@ func (c *ChatService) SetDefaultACPProfile(id string) (ACPSettingsView, error) {
 	return c.GetACPSettings(), nil
 }
 
-// TestACPAgent starts the configured program and performs only the ACP
+// TestACPAgent starts the entered command and performs only the ACP
 // initialize handshake. It is bounded and leaves no session behind.
 func (c *ChatService) TestACPAgent(input ACPAgentInput) (ACPTestResult, error) {
 	agent, err := validateACPAgentInput(input)
 	if err != nil {
 		return ACPTestResult{}, err
 	}
+	launch, err := c.resolveACPAgentLaunch(agent)
+	if err != nil {
+		return ACPTestResult{}, err
+	}
+	return c.testACPLaunch(agent.Name, launch)
+}
+
+// TestACPSavedAgent tests an already added agent, using the same launch
+// resolution as real chat sessions.
+func (c *ChatService) TestACPSavedAgent(id string) (ACPTestResult, error) {
+	if c.config == nil {
+		return ACPTestResult{}, errors.New("配置尚未加载")
+	}
+	agent, ok := c.config.ReadACPSettings().Agent(strings.TrimSpace(id))
+	if !ok {
+		return ACPTestResult{}, errors.New("此 Agent 配置已不存在")
+	}
+	launch, err := c.resolveACPAgentLaunch(agent)
+	if err != nil {
+		return ACPTestResult{}, err
+	}
+	return c.testACPLaunch(agent.Name, launch)
+}
+
+func (c *ChatService) testACPLaunch(agentName string, launch acpLaunchSpec) (ACPTestResult, error) {
 	workDir, err := c.acpWorkingDirectoryForTest()
 	if err != nil {
 		return ACPTestResult{}, err
 	}
 	defer os.RemoveAll(workDir)
-	client, err := acp.Start(acp.Options{
-		Executable: agent.Executable, Args: agent.Args, Dir: workDir, Env: acpEnvironment(),
-	})
+	client, err := acp.Start(acpOptionsForLaunch(launch, workDir))
 	if err != nil {
 		return ACPTestResult{}, err
 	}
@@ -329,10 +318,22 @@ func (c *ChatService) TestACPAgent(input ACPAgentInput) (ACPTestResult, error) {
 		SupportsImages:  info.AgentCapabilities.PromptCapabilities.Image,
 		SupportsLoad:    info.AgentCapabilities.LoadSession,
 		SupportsResume:  info.AgentCapabilities.SessionCapabilities.SupportsResume(),
+		AuthMethods:     []string{},
 	}
+	for _, method := range info.AuthMethods {
+		name := strings.TrimSpace(method.Name)
+		if name == "" {
+			name = strings.TrimSpace(method.ID)
+		}
+		if name != "" {
+			result.AuthMethods = append(result.AuthMethods, name)
+		}
+	}
+	result.AgentName = strings.TrimSpace(agentName)
 	if info.AgentInfo != nil {
-		result.AgentName = strings.TrimSpace(info.AgentInfo.Title)
-		if result.AgentName == "" {
+		if title := strings.TrimSpace(info.AgentInfo.Title); title != "" {
+			result.AgentName = title
+		} else if info.AgentInfo.Name != "" {
 			result.AgentName = info.AgentInfo.Name
 		}
 	}
@@ -343,11 +344,12 @@ func (c *ChatService) defaultAgentChoiceLocked() AgentChoice {
 	if c.config == nil {
 		return AgentChoice{Kind: agentKindBuiltin}
 	}
-	id := strings.TrimSpace(c.config.ReadACPSettings().DefaultAgent)
+	settings := c.config.ReadACPSettings()
+	id := strings.TrimSpace(settings.DefaultAgent)
 	if id == "" {
 		return AgentChoice{Kind: agentKindBuiltin}
 	}
-	if _, ok := c.config.ReadACPSettings().Agent(id); !ok {
+	if _, ok := settings.Agent(id); !ok {
 		return AgentChoice{Kind: agentKindBuiltin}
 	}
 	return AgentChoice{Kind: agentKindACP, ProfileID: id}

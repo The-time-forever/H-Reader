@@ -33,7 +33,10 @@
               :error="settingsError"
               :save-profile="saveApiProfile"
               :save-acp-agent="saveAcpAgent"
-              :delete-acp-agent="deleteAcpAgent"
+              :remove-acp-agent="removeAcpAgent"
+              :install-acp-agent="installAcpAgent"
+              :update-acp-agent="updateAcpAgent"
+              :connect-local-acp-agent="connectLocalAcpAgent"
               :set-default-acp-agent="setDefaultAcpAgent"
               :update="update"
               @check-update="checkUpdate"
@@ -288,7 +291,10 @@ const {
   saveApiSelections,
   saveSidebarModel,
   saveAcpAgent,
-  deleteAcpAgent,
+  removeAcpAgent,
+  installAcpAgent,
+  updateAcpAgent,
+  connectLocalAcpAgent,
   setDefaultAcpAgent,
 } = useAppSettings({ chatService: ChatService });
 

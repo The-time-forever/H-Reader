@@ -2,15 +2,36 @@ package config
 
 import "slices"
 
-const acpSettingsVersion = 1
+const acpSettingsVersion = 2
 
-// ACPAgentConfig describes a user-installed Agent Client Protocol program.
-// It is started with exactly Executable and Args, without a shell.
+// ACP agent sources. Old configurations without a source are read as custom
+// entries, preserving their IDs and session associations.
+const (
+	ACPAgentSourceCustom   = "custom"
+	ACPAgentSourceLocal    = "local"
+	ACPAgentSourceRegistry = "registry"
+)
+
+// ACPAgentConfig describes one external Agent Client Protocol program.
+// Registry entries are launched from the app-managed installation identified
+// by RegistryID and Version. Custom and locally connected entries are started
+// with exactly Executable and Args, without a shell.
 type ACPAgentConfig struct {
 	ID         string   `json:"id"`
 	Name       string   `json:"name"`
-	Executable string   `json:"executable"`
-	Args       []string `json:"args"`
+	Source     string   `json:"source,omitempty"`
+	RegistryID string   `json:"registry_id,omitempty"`
+	Version    string   `json:"version,omitempty"`
+	Executable string   `json:"executable,omitempty"`
+	Args       []string `json:"args,omitempty"`
+}
+
+// AgentSource returns the normalized source for legacy entries.
+func (a ACPAgentConfig) AgentSource() string {
+	if a.Source == "" {
+		return ACPAgentSourceCustom
+	}
+	return a.Source
 }
 
 // ACPSettings stores external agents and the shared default for new chats.
@@ -24,6 +45,24 @@ type ACPSettings struct {
 func (s ACPSettings) Agent(id string) (ACPAgentConfig, bool) {
 	for _, agent := range s.Agents {
 		if agent.ID == id {
+			return agent, true
+		}
+	}
+	return ACPAgentConfig{}, false
+}
+
+func (s ACPSettings) AgentByRegistry(registryID string) (ACPAgentConfig, bool) {
+	for _, agent := range s.Agents {
+		if agent.RegistryID == registryID && agent.AgentSource() == ACPAgentSourceRegistry {
+			return agent, true
+		}
+	}
+	return ACPAgentConfig{}, false
+}
+
+func (s ACPSettings) LocalAgentByRegistry(registryID string) (ACPAgentConfig, bool) {
+	for _, agent := range s.Agents {
+		if agent.RegistryID == registryID && agent.AgentSource() == ACPAgentSourceLocal {
 			return agent, true
 		}
 	}
@@ -60,9 +99,12 @@ func (c *Config) copyACPSettings() ACPSettings {
 		return ACPSettings{}
 	}
 	settings := *c.ACP
-	settings.Agents = slices.Clone(settings.Agents)
+	settings.Agents = slices.Clone(c.ACP.Agents)
 	for i := range settings.Agents {
 		settings.Agents[i].Args = slices.Clone(settings.Agents[i].Args)
+		if settings.Agents[i].Source == "" {
+			settings.Agents[i].Source = ACPAgentSourceCustom
+		}
 	}
 	return settings
 }

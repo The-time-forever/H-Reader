@@ -9,6 +9,7 @@ hreader/
 ├── services/
 │   ├── book/                   # 书架、阅读进度、大头针、笔记、截图剪贴板
 │   ├── chat/                   # 侧栏与页内对话、PDF 工具桥接、上下文统计、会话存储
+│   ├── acp/                    # ACP v1 客户端、进程隔离和 ACP Agent 目录与安装
 │   ├── config/                 # 应用设置、API 供应商及模型配置
 │   └── dictionary/             # 内置 ECDICT 词库和离线查询
 ├── llmkit/                     # 模型请求、工具注册与执行、统一历史、窗口与摘要管理
@@ -20,6 +21,7 @@ hreader/
 │   │   │   ├── Bookshelf/      # 文件夹与 Zotero 书架、网格和列表、首次启动引导
 │   │   │   ├── Reader/         # PDF 阅读器、选文菜单和页内交互
 │   │   │   ├── ChatPanel/      # 侧栏会话列表、消息展示和输入
+│   │   │   ├── settings/       # 外部 Agent 目录、安装进度和自定义命令
 │   │   │   └── SettingsMenu.vue # 应用设置及 AI 供应商和模型选择
 │   │   ├── components/        # 图片预览和操作确认组件
 │   │   └── composables/       # 应用级设置、阅读器控制、截图交付和标注导航
@@ -40,8 +42,9 @@ hreader/
 | 模块 | 主要入口和职责 |
 | --- | --- |
 | `services/book/` | `bookservice.go` 管理书籍目录与 PDF 文件访问，`zotero.go` 检测 Zotero 数据目录并只读查询 SQLite，`zotero_local_api.go` 在数据库锁定时通过 Zotero 本地 API 读取文库。`reading_progress.go` 保存阅读位置，`annotation_service.go` 保存关联侧栏消息的大头针，`note_service.go` 管理页内笔记。截图相关文件提供 Go 端剪贴板接口。 |
-| `services/chat/` | `service.go` 提供 Wails 聊天接口。侧栏会话由 `session_manager.go`、`global_session.go`、`message_handler.go` 和 `store.go` 协作处理。`inline_conversation.go` 管理页内对话。`pdf_tools.go` 定义 PDF 工具并转发前端执行请求，`pdf_context.go` 生成引用和限制返回文本量，`session_context.go` 管理每会话输入上限、草稿估算和缓存用量。`config_manager.go` 负责聊天服务的模型配置。 |
-| `services/config/` | `config.go` 负责应用配置的读取与写入，`api_profiles.go` 定义 API 供应商、模型、侧栏与页内模型选择及旧配置迁移。 |
+| `services/chat/` | `service.go` 提供 Wails 聊天接口。侧栏会话由 `session_manager.go`、`global_session.go`、`message_handler.go` 和 `store.go` 协作处理。`inline_conversation.go` 管理页内对话。`pdf_tools.go` 定义 PDF 工具并转发前端执行请求，`pdf_context.go` 生成引用和限制返回文本量，`session_context.go` 管理每会话输入上限、草稿估算和缓存用量。`config_manager.go` 负责聊天服务的模型配置。`acp_runtime.go` 启动和恢复外部 ACP 会话，`agent_settings.go` 与 `acp_registry.go` 提供设置页接口。 |
+| `services/acp/registry/` | `registry.go` 读取并缓存 ACP 官方稳定索引，`install.go` 下载、校验并激活应用托管的二进制或 npm 版本，`local.go` 查找本机 Codex 与 OpenCode 入口及 Node/npm 运行时。 |
+| `services/config/` | `config.go` 负责应用配置的读取与写入，`api_profiles.go` 定义 API 供应商、模型、侧栏与页内模型选择及旧配置迁移，`acp.go` 保存外部 Agent 来源、目录版本和共享默认项。 |
 | `services/dictionary/` | `dictionary.go` 读取嵌入的 `ecdict.csv`，为 PDF 选文提供离线英文查词。 |
 | `llmkit/` | `client.go` 封装 OpenAI 兼容客户端，`conversation.go` 和 `traced_conversation.go` 管理对话。`context_window.go` 管理最近轮次窗口，`context_budget.go` 管理预算和摘要，`stream_timeout.go` 管理流式超时。工具和历史的具体分工见下文。 |
 
@@ -101,6 +104,12 @@ hreader/
 
 右侧栏的输入估算包含系统说明、摘要、历史、草稿、图片和工具定义。缓存命中数来自供应商返回的实际用量。多个请求按命中 token 总数与已知输入 token 总数计算比例，部分请求缺少用量时会标注「部分请求」。
 
+## 外部 Agent
+
+设置页的「外部 Agent」有三类来源：官方 ACP Registry、连接本机已安装入口、自定义命令。目录索引来自 `https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json`，读取后缓存到 `<用户配置目录>/hreader/acp/registry.json`。安装时按当前系统和架构选择原生包或 npm 包：原生包下载到临时目录，校验 SHA-256 后解包并检查启动文件；npm 包使用检测到的 Node.js 和 npm 安装到应用管理的版本目录。只有安装记录完整后才更新 `config.json`，因此设置列表和新建会话选择器不会出现半安装条目。
+
+目录安装和本机连接都保存为 `services/config.ACPAgentConfig`。自定义与本机条目直接用 `Executable`、`Args` 启动；目录条目用 `RegistryID`、`Version` 解析托管文件。测试连接和右侧栏会话共用 `acp_runtime.go` 的启动解析与 MCP 桥接；原地问继续使用内置 Agent 和同一套 PDF 工具。更新会先准备新版本再切换记录，运行中的会话继续使用原进程。移除目录条目只删除托管文件，自定义和本机条目只删除登记。
+
 ## 书架数据流
 
 - **文件夹模式**递归扫描所选目录中的 PDF。前端根据相对路径构建目录树，并按文件名筛选。
@@ -112,7 +121,8 @@ hreader/
 | 默认位置 | 用途 |
 | --- | --- |
 | `~/.hreader/` | 阅读进度 `reading_progress.json`、按书籍存储的 `annotations_<book_hash>.json` 和 `notes_<book_hash>.json`。 |
-| `<用户配置目录>/hreader/config.json` | 应用设置、书架路径、API 供应商凭据及模型选择。 |
+| `<用户配置目录>/hreader/config.json` | 应用设置、书架路径、API 供应商凭据及模型选择、外部 Agent 来源与目录安装版本。 |
+| `<用户配置目录>/hreader/acp/` | ACP 官方目录缓存 `registry.json` 和按 Agent ID、版本保存的托管安装副本。 |
 | `<用户配置目录>/hreader/chat_store/scopes/` | `library/` 存放书架侧栏会话，`books/<book_hash>/` 存放单本书的侧栏会话和 `inline_sessions/` 页内对话。 |
 
 用户配置目录由 Go 的 `os.UserConfigDir()` 决定。PDF 保留在原位置。Zotero 的数据库和附件由 Zotero 管理，H-Reader 以只读方式访问。

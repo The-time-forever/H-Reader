@@ -10,6 +10,10 @@ export {
 export {
     ACPAgentInput,
     ACPAgentView,
+    ACPCatalogAgentView,
+    ACPCatalogView,
+    ACPLocalCandidateView,
+    ACPLocalView,
     ACPSettingsView,
     ACPTestResult,
     APIProfileInput,

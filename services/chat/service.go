@@ -2,6 +2,7 @@ package chat
 
 import (
 	"hreader/llmkit"
+	"hreader/services/acp/registry"
 	"hreader/services/book"
 	"hreader/services/config"
 	"sync"
@@ -31,6 +32,9 @@ type ChatService struct {
 	acpBridge      *pdfMCPBridge
 	acpBridgeCmd   string
 	acpBridgeArgs  []string
+	acpRegistryMu  sync.Mutex
+	acpRegistry    *registry.Store
+	acpInstalls    sync.Map                            // Registry ID -> install context cancel function.
 	emitEvent      func(name string, payload any) bool // test seam
 }
 

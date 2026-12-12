@@ -16,6 +16,7 @@ import (
 
 	"hreader/llmkit"
 	"hreader/services/acp"
+	"hreader/services/acp/registry"
 	"hreader/services/config"
 )
 
@@ -238,10 +239,11 @@ func TestACPRoutingPinsAgentAndKeepsPromptLocal(t *testing.T) {
 }
 
 func TestDetectCodexACPNPMInstallation(t *testing.T) {
-	nodePath := findNodeExecutable()
-	if nodePath == "" {
+	nodeRuntime, found := registry.FindNodeRuntime()
+	if !found {
 		t.Skip("Node.js is not available")
 	}
+	nodePath := nodeRuntime.Node
 	dir, _ := isolatedAPIConfig(t)
 	entry := filepath.Join(dir, "node_modules", "@agentclientprotocol", "codex-acp", "dist", "index.js")
 	if err := os.MkdirAll(filepath.Dir(entry), 0o755); err != nil {
@@ -274,10 +276,11 @@ func TestOptInOfficialCodexACPAdapterInitializes(t *testing.T) {
 	if info, err := os.Stat(entry); err != nil || !info.Mode().IsRegular() {
 		t.Fatalf("HREADER_QA_CODEX_ACP_ENTRY is not a file: %v", err)
 	}
-	nodePath := findNodeExecutable()
-	if nodePath == "" {
+	nodeRuntime, found := registry.FindNodeRuntime()
+	if !found {
 		t.Skip("Node.js is not available")
 	}
+	nodePath := nodeRuntime.Node
 	client, err := acp.Start(acp.Options{
 		Executable: nodePath, Args: []string{entry}, Dir: t.TempDir(),
 		Env: isolatedCodexChildEnv(t.TempDir()),
