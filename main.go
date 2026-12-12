@@ -27,6 +27,8 @@ func main() {
 	migration := newMigrationService(chats)
 	defer database.Close()
 	notes := &book.NoteService{}
+	imports := &ImportService{chats: chats}
+	defer imports.Cancel()
 
 	wailApp := application.New(application.Options{
 		Name:        "hreader",
@@ -41,6 +43,7 @@ func main() {
 			application.NewService(chats),
 			application.NewService(migration),
 			application.NewService(&ExportService{}),
+			application.NewService(imports),
 			application.NewService(&dictionary.DictionaryService{}),
 		},
 		Assets: application.AssetOptions{

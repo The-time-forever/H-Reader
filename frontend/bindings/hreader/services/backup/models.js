@@ -6,6 +6,10 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as exchange$0 from "../exchange/models.js";
+
 export class Options {
     /**
      * Creates a new Options instance.
@@ -59,5 +63,130 @@ export class Options {
     }
 }
 
+export class Preview {
+    /**
+     * Creates a new Preview instance.
+     * @param {Partial<Preview>} [$$source = {}] - The source object to create the Preview.
+     */
+    constructor($$source = {}) {
+        if (!("file" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["file"] = "";
+        }
+        if (!("scope" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["scope"] = "";
+        }
+        if (!("created" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["created"] = "";
+        }
+        if (!("device" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["device"] = "";
+        }
+        if (!("mode" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["mode"] = "";
+        }
+        if (!("books" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["books"] = 0;
+        }
+        if (!("providers" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["providers"] = false;
+        }
+        if (!("preferences" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["preferences"] = false;
+        }
+        if (!("added" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["added"] = 0;
+        }
+        if (!("updated" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["updated"] = 0;
+        }
+        if (!("deleted" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["deleted"] = 0;
+        }
+        if (!("skipped" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["skipped"] = 0;
+        }
+        if (!("branches" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["branches"] = 0;
+        }
+        if (!("conflicts" in $$source)) {
+            /**
+             * @member
+             * @type {exchange$0.Conflict[]}
+             */
+            this["conflicts"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Preview instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {Preview}
+     */
+    static createFrom($$source = {}) {
+        const $$createField13_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("conflicts" in $$parsedSource) {
+            $$parsedSource["conflicts"] = $$createField13_0($$parsedSource["conflicts"]);
+        }
+        return new Preview(/** @type {Partial<Preview>} */($$parsedSource));
+    }
+}
+
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = exchange$0.Conflict.createFrom;
+const $$createType2 = $Create.Array($$createType1);

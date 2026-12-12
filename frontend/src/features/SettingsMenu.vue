@@ -8,9 +8,9 @@
         </div>
 
         <nav class="settings-tabs" aria-label="设置分类">
-          <button type="button" :aria-pressed="section === 'general'" @click="section = 'general'">通用</button>
-          <button type="button" :aria-pressed="section === 'ai'" @click="section = 'ai'">AI 配置</button>
-          <button type="button" :aria-pressed="section === 'data'" @click="section = 'data'">数据管理</button>
+          <button type="button" :disabled="importBusy" :aria-pressed="section === 'general'" @click="section = 'general'">通用</button>
+          <button type="button" :disabled="importBusy" :aria-pressed="section === 'ai'" @click="section = 'ai'">AI 配置</button>
+          <button type="button" :disabled="importBusy" :aria-pressed="section === 'data'" @click="section = 'data'">数据管理</button>
         </nav>
 
         <section v-if="section === 'general'" class="settings-section">
@@ -29,9 +29,10 @@
           <p v-if="includeProviders" class="settings-hint">API Key 将以明文保存，请妥善保管备份文件。</p>
           <label><input type="checkbox" v-model="includePreferences"> 包含本机软件偏好</label>
           <div class="settings-actions">
-            <button type="button" class="settings-button primary" :disabled="exporting || saving"
+            <button type="button" class="settings-button primary" :disabled="exporting || saving || importBusy"
               @click="exportData({ full: true, paths: [], providers: includeProviders, preferences: includePreferences })">导出备份</button>
           </div>
+          <ImportPanel :before-import="beforeImport" :after-import="afterImport" @busy="importBusy = $event" />
         </section>
 
         <template v-else>
@@ -162,12 +163,15 @@
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue';
+import ImportPanel from './DataManagement/ImportPanel.vue';
 import { exporting, exportData } from './DataManagement/export.js';
 import { sidebarSendShortcut } from '../composables/useChatShortcut';
 import { ChatService } from '../../bindings/hreader/services/chat';
 
 const props = defineProps({
   open: Boolean,
+  beforeImport: Function,
+  afterImport: Function,
   settings: { type: Object, required: true },
   loading: Boolean,
   saving: Boolean,
@@ -213,6 +217,7 @@ const routes = [
   { id: 'sidebar', label: '右侧栏对话' },
   { id: 'inline', label: '原地问' },
 ];
+const importBusy = ref(false);
 const section = ref('general');
 const includeProviders = ref(true);
 const includePreferences = ref(false);
@@ -374,7 +379,7 @@ function dismissEditor() {
 }
 
 function close() {
-  if (!props.saving) {
+  if (!props.saving && !importBusy.value) {
     dismissEditor();
     emit('update:open', false);
   }

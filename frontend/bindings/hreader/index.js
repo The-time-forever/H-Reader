@@ -4,10 +4,12 @@
 
 import * as ExportService from "./exportservice.js";
 import * as GreetService from "./greetservice.js";
+import * as ImportService from "./importservice.js";
 import * as MigrationService from "./migrationservice.js";
 export {
     ExportService,
     GreetService,
+    ImportService,
     MigrationService
 };
 

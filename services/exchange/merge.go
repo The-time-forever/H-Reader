@@ -122,6 +122,12 @@ func Merge(local, other State, opt Options) (Plan, error) {
 	if err := p.links(local, other, routes, opt.OnlyNew); err != nil {
 		return Plan{}, err
 	}
+	p.diff(local, other)
+	return p, nil
+}
+
+func (p *Plan) diff(local, other State) {
+	result := p.Result
 	for _, k := range sorted(result.Records) {
 		r := result.Records[k]
 		old, exists := local.Records[k]
@@ -149,7 +155,6 @@ func Merge(local, other State, opt Options) (Plan, error) {
 			p.Updated = append(p.Updated, k)
 		}
 	}
-	return p, nil
 }
 
 type link struct {

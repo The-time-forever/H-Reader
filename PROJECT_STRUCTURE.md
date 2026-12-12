@@ -123,12 +123,16 @@ hreader/
 | `data/assets/<前两位>/<SHA-256>` | 聊天消息和模型上下文中可解码的内嵌图片。数据库保存引用，加载时校验并还原。 |
 | `backups/legacy/` | 从最早版本升级时保留的旧文件副本，可能含明文 API Key。 |
 
+### 备份导入与恢复
+
+`import_service.go` 管理文件选择、预览和确认。`services/backup/` 校验归档、读写快照及配置，`services/exchange/` 比较两端记录和聊天历史，`services/database/import.go` 管理事务及配置中断恢复。完整恢复前的本机备份位于 `backups/restore/`。界面入口在设置的数据管理页。详见[数据交换规则](docs/data-exchange.md)与[验收路线](docs/data-roadmap.md)。
+
 ### 数据库和变更日志
 
 - `books` 按 PDF 内容的 SHA-1 标识书籍。`reading_progress` 保存页码和更新时间。`notes`、`highlights` 和 `annotations` 以书籍哈希和记录 ID 为复合主键，每行保存一条记录的 JSON。
 - `chat_sessions` 区分书架、单书和原地问。`chat_messages` 每条消息占一行，按会话内位置排序。`inline_anchors` 保存原地问位置。删除原地问和解除关联笔记链接在同一事务中完成。
 - `assets` 和 `session_assets` 记录附件及引用关系。删除会话只清除引用，暂不自动清理无引用的图片。旧的文件路径和远程 URL 保持原样。
-- `devices` 保存本机 ID。业务表的触发器在同一事务中写入 `change_log`，记录序号、变更 ID、设备、记录 ID、修订号、操作和时间。删除事件保留，日志不复制消息正文。`sync_peers` 预留给未来的同步进度。目录清单版本仍为 2，SQLite user_version 为 3。origin_seq 记录来源序号，record_versions 包括删除标记。供应商和偏好 JSON 保留原路径，settings 仅追踪可交换项的摘要。导入和网络同步尚未启用。
+- `devices` 保存本机 ID。业务表的触发器在同一事务中写入 `change_log`，记录序号、变更 ID、设备、记录 ID、修订号、操作和时间。删除事件保留，日志不复制消息正文。`sync_peers` 预留给未来的同步进度。目录清单版本仍为 2，SQLite user_version 为 3。origin_seq 记录来源序号，record_versions 包括删除标记。供应商和偏好 JSON 保留原路径，settings 仅追踪可交换项的摘要。网络同步尚未启用。
 
 ### 启动和迁移
 

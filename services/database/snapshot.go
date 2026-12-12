@@ -12,11 +12,12 @@ import (
 
 // Snapshot contains portable business tables only. Dir is never serialized.
 type Snapshot struct {
-	Device string
-	Dir    string
-	Counts map[string]int64
-	Assets map[string]int64
-	Files  map[string][]byte
+	Device   string
+	Sequence int64
+	Dir      string
+	Counts   map[string]int64
+	Assets   map[string]int64
+	Files    map[string][]byte
 }
 
 // SnapshotTo populates an empty file. nil hashes means the entire profile.
@@ -53,7 +54,7 @@ func SnapshotTo(ctx context.Context, path string, hashes []string, providers, pr
 			return err
 		}
 		defer lock.Close()
-		if err = tx.QueryRowContext(ctx, "SELECT id FROM src.devices WHERE local=1").Scan(&snap.Device); err != nil {
+		if err = tx.QueryRowContext(ctx, "SELECT id,(SELECT coalesce(max(seq),0) FROM src.change_log) FROM src.devices WHERE local=1").Scan(&snap.Device, &snap.Sequence); err != nil {
 			return err
 		}
 		if hashes != nil {
@@ -115,7 +116,7 @@ func SnapshotTo(ctx context.Context, path string, hashes []string, providers, pr
 	if full {
 		versions += ` OR (operation='delete' AND entity IN ('books','chat_messages','chat_rollbacks')) OR (entity='settings' AND record_id='preferences:pdfReadingMode')`
 		if providers {
-			versions += ` OR (operation='delete' AND entity IN ('books','chat_messages','chat_rollbacks')) OR (entity='settings' AND record_id LIKE 'api:%')`
+			versions += ` OR (entity='settings' AND record_id LIKE 'api:%')`
 		}
 	}
 	tables = append(tables, table{"record_versions", versions})

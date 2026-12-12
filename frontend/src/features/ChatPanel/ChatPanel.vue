@@ -572,6 +572,10 @@ const addScreenshotToDraft = async (dataUrl, onSaved, screenshotRegion) => {
 
 defineExpose({
   canLeaveSession,
+  async refreshImported() {
+    await refreshSessions();
+    if (activeSessionId.value) await loadSessionKeepingScroll(activeSessionId.value);
+  },
   applyPdfSelection,
   addScreenshotToDraft,
   /** 切换到指定会话（不自动滚动） */
