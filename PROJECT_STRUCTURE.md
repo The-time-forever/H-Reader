@@ -128,7 +128,7 @@ hreader/
 - `books` 按 PDF 内容的 SHA-1 标识书籍。`reading_progress` 保存页码和更新时间。`notes`、`highlights` 和 `annotations` 以书籍哈希和记录 ID 为复合主键，每行保存一条记录的 JSON。
 - `chat_sessions` 区分书架、单书和原地问。`chat_messages` 每条消息占一行，按会话内位置排序。`inline_anchors` 保存原地问位置。删除原地问和解除关联笔记链接在同一事务中完成。
 - `assets` 和 `session_assets` 记录附件及引用关系。删除会话只清除引用，暂不自动清理无引用的图片。旧的文件路径和远程 URL 保持原样。
-- `devices` 保存本机 ID。业务表的触发器在同一事务中写入 `change_log`，记录序号、变更 ID、设备、记录 ID、修订号、操作和时间。删除事件保留，日志不复制消息正文。`sync_peers` 预留给未来的同步进度。供应商 JSON 独立于数据库日志。网络同步和导出导入尚未启用。
+- `devices` 保存本机 ID。业务表的触发器在同一事务中写入 `change_log`，记录序号、变更 ID、设备、记录 ID、修订号、操作和时间。删除事件保留，日志不复制消息正文。`sync_peers` 预留给未来的同步进度。目录清单版本仍为 2，SQLite user_version 为 3。origin_seq 记录来源序号，record_versions 包括删除标记。供应商和偏好 JSON 保留原路径，settings 仅追踪可交换项的摘要。导入和网络同步尚未启用。
 
 ### 启动和迁移
 
@@ -136,7 +136,7 @@ hreader/
 2. V1 从 `data/books/` 和 `data/library/` 按文件逐个读入同盘临时数据库，核对记录数、会话索引、外键和 SQLite 完整性。验证成功后通过硬链接发布数据库，最后写入 V2 版本。若中断发生在这两步之间，重启时比对 V1 输入摘要，避免重复导入。迁移冲突时保留文件，按错误路径检查后重试。
 3. V2 直接打开已有数据库。旧版文件和 V1 目录作为升级前副本留在原位，不再参与日常读写。旧版后续修改不会自动合并。首次升级应预留足够空间存放新数据与副本。不要删除版本文件来重新导入。
 
-数据库处于 WAL 模式时，不能仅复制运行中的主文件作为完整备份。后续导出需要使用一致性快照，并包含关联附件及 `providers.json`。PDF 保留在原位置。Zotero 数据库和附件仍由 Zotero 管理，H-Reader 以只读方式访问。
+数据库处于 WAL 模式时，不能仅复制运行中的主文件作为完整备份。`export_service.go` 负责原生保存对话框、进度和取消。`services/database/snapshot.go` 通过独立连接读取一致性快照，`services/backup/` 生成带校验清单的 .hreader 文件。完整备份默认包含供应商和明文 Key，可在设置的数据管理页取消。书架的单书及多书导出仅包含对应记录和关联附件。PDF 保留在原位置。Zotero 数据库和附件仍由 Zotero 管理，H-Reader 以只读方式访问。
 
 ## 回归测试与构建
 

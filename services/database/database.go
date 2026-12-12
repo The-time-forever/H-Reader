@@ -90,7 +90,9 @@ func OpenWithProgress(root string, upgrade bool, report Reporter) error {
 		return err
 	}
 	var v int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&v); err == nil && v != 2 {
+	if err = db.QueryRow("PRAGMA user_version").Scan(&v); err == nil && v == 2 {
+		err = transaction(db, upgradeExchange)
+	} else if err == nil && v != 3 {
 		err = fmt.Errorf("不支持的数据库版本 %d", v)
 	}
 	if err == nil {

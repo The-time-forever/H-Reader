@@ -40,6 +40,7 @@ func main() {
 			application.NewService(&book.HighlightService{}),
 			application.NewService(chats),
 			application.NewService(migration),
+			application.NewService(&ExportService{}),
 			application.NewService(&dictionary.DictionaryService{}),
 		},
 		Assets: application.AssetOptions{

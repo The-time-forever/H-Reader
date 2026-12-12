@@ -85,14 +85,18 @@
             <input v-model="query" type="search" :aria-label="searchLabel" :placeholder="searchLabel">
             <label><input v-model="searchAll" type="checkbox"> 搜索全书架</label>
             <button type="button" :aria-pressed="listView" @click="listView = !listView">列表视图</button>
+            <button type="button" :aria-pressed="selecting" @click="toggleSelection">{{ selecting ? '取消多选' : '多选' }}</button>
+            <button v-if="selecting" type="button" :disabled="exporting || !selected.size" @click="exportBooks([...selected])">导出阅读数据（{{ selected.size }}）</button>
           </div>
+          <p v-if="selecting" class="location">仅导出所选书籍的阅读数据和聊天图片，不含 PDF、供应商和 API Key。</p>
           <p class="location" aria-live="polite">
             {{ searchingEverywhere ? '全部 PDF' : activeFolderLabel }} · {{ visibleBooks.length }} 份
           </p>
           <p v-if="zoteroMode && zoteroLibrary?.missing" class="location">
             文库中有 {{ zoteroLibrary.missing }} 份 PDF 缺少本地文件
           </p>
-          <BookGrid v-if="visibleBooks.length" :books="visibleBooks" :cover-cache="previewCache" :list-view="listView" :show-item-title="zoteroMode" @select="selectBook" />
+          <BookGrid v-if="visibleBooks.length" :books="visibleBooks" :cover-cache="previewCache" :list-view="listView" :show-item-title="zoteroMode"  :selected="selecting ? selected : null"
+            @toggle="toggleBook" @export="exportBooks([$event.path])" @select="selectBook" />
           <p v-else class="empty-msg">
             {{ searchTerm ? '没有匹配的 PDF' : zoteroMode ? '这里没有可打开的 PDF' : books.length ? '此目录下没有 PDF，可展开查看子目录' : '扫描目录中没有 PDF' }}
           </p>
@@ -126,6 +130,7 @@
  * - 双击打开图书
  */
 import { computed, ref, shallowRef, watch } from 'vue';
+import { exporting, exportData } from '../DataManagement/export.js';
 import { useLibrary } from './composables';
 import { BookService } from '../../../bindings/hreader/services/book';
 import { BookGrid } from './components';
@@ -140,6 +145,19 @@ const {
   chooseFolder, openLibrary, removeLibrary, answerZoteroOffer,
 } = useLibrary(BookService);
 
+const selecting = ref(false);
+const selected = ref(new Set());
+function toggleSelection() {
+  selecting.value = !selecting.value;
+  selected.value.clear();
+}
+function toggleBook(book) {
+  if (selected.value.has(book.path)) selected.value.delete(book.path);
+  else selected.value.add(book.path);
+}
+async function exportBooks(paths) {
+  if (await exportData({ paths, full: false, providers: false, preferences: false }) && selecting.value) toggleSelection();
+}
 const managerOpen = ref(false);
 function closeSources() {
   managerOpen.value = false;
@@ -165,6 +183,7 @@ const searchingEverywhere = computed(() => Boolean(searchTerm.value && searchAll
 const searchLabel = computed(() => zoteroMode.value ? '搜索 Zotero 标题或文件名' : '搜索 PDF 文件名');
 
 watch([scanDir, zoteroMode], () => {
+  if (selecting.value) toggleSelection();
   activeFolder.value = '';
   expandedFolders.value = new Set();
   query.value = '';

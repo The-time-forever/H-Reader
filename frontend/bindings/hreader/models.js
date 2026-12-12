@@ -10,6 +10,48 @@ import { Create as $Create } from "@wailsio/runtime";
 // @ts-ignore: Unused imports
 import * as database$0 from "./services/database/models.js";
 
+export class ExportProgress {
+    /**
+     * Creates a new ExportProgress instance.
+     * @param {Partial<ExportProgress>} [$$source = {}] - The source object to create the ExportProgress.
+     */
+    constructor($$source = {}) {
+        if (!("stage" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["stage"] = "";
+        }
+        if (!("done" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["done"] = 0;
+        }
+        if (!("total" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["total"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ExportProgress instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {ExportProgress}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ExportProgress(/** @type {Partial<ExportProgress>} */($$parsedSource));
+    }
+}
+
 export class MigrationStatus {
     /**
      * Creates a new MigrationStatus instance.

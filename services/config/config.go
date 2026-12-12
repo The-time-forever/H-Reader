@@ -166,6 +166,9 @@ func (c *Config) LoadFromFile() error {
 	if err := readOptional(&next.API, "data", "providers.json"); err != nil {
 		return err
 	}
+	if err := trackAPI(next.API, nil); err != nil {
+		return err
+	}
 	*c = next
 	return nil
 }

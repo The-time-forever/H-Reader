@@ -10,6 +10,7 @@
         <nav class="settings-tabs" aria-label="设置分类">
           <button type="button" :aria-pressed="section === 'general'" @click="section = 'general'">通用</button>
           <button type="button" :aria-pressed="section === 'ai'" @click="section = 'ai'">AI 配置</button>
+          <button type="button" :aria-pressed="section === 'data'" @click="section = 'data'">数据管理</button>
         </nav>
 
         <section v-if="section === 'general'" class="settings-section">
@@ -19,6 +20,18 @@
             <option value="enter">Enter 发送</option>
             <option value="modified-enter">⌘ / Ctrl + Enter 发送</option>
           </select>
+        </section>
+
+        <section v-else-if="section === 'data'" class="settings-section">
+          <h4>导出备份</h4>
+          <p class="settings-hint">将全部书籍的阅读记录、笔记、聊天、图片和 AI 阅读模式保存为 .hreader 文件。备份不包含 PDF 原文件和书库路径。</p>
+          <label><input type="checkbox" v-model="includeProviders"> 包含供应商、模型选择和 API Key</label>
+          <p v-if="includeProviders" class="settings-hint">API Key 将以明文保存，请妥善保管备份文件。</p>
+          <label><input type="checkbox" v-model="includePreferences"> 包含本机软件偏好</label>
+          <div class="settings-actions">
+            <button type="button" class="settings-button primary" :disabled="exporting || saving"
+              @click="exportData({ full: true, paths: [], providers: includeProviders, preferences: includePreferences })">导出备份</button>
+          </div>
         </section>
 
         <template v-else>
@@ -149,6 +162,7 @@
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue';
+import { exporting, exportData } from './DataManagement/export.js';
 import { sidebarSendShortcut } from '../composables/useChatShortcut';
 import { ChatService } from '../../bindings/hreader/services/chat';
 
@@ -200,6 +214,8 @@ const routes = [
   { id: 'inline', label: '原地问' },
 ];
 const section = ref('general');
+const includeProviders = ref(true);
+const includePreferences = ref(false);
 const draft = ref(null);
 const modelDiscovery = ref({});
 const modelName = ref('');

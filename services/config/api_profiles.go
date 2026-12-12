@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"hreader/services/database"
 	"slices"
 	"strings"
 )
@@ -72,7 +73,7 @@ func (c *Config) UpdateAPISettings(update func(*APISettings) error) error {
 	if c.loadErr != nil {
 		return c.loadErr
 	}
-	if err := writeSettings(settings, "data", "providers.json"); err != nil {
+	if err := trackAPI(&settings, func() error { return writeSettings(settings, "data", "providers.json") }); err != nil {
 		return err
 	}
 	c.API = &settings
@@ -223,4 +224,19 @@ func legacyDefaultModel(provider string) string {
 	default:
 		return ""
 	}
+}
+
+// Track keys separately so a model list edit cannot be mistaken for a key conflict.
+func trackAPI(api *APISettings, publish func() error) error {
+	entries := map[string]any{}
+	if api != nil {
+		for _, profile := range api.Profiles {
+			entries["key:"+profile.ID] = profile.APIKey
+			profile.APIKey = ""
+			entries["profile:"+profile.ID] = profile
+		}
+		entries["sidebar"] = api.Sidebar
+		entries["inline"] = api.Inline
+	}
+	return database.TrackSettings("api", entries, publish)
 }

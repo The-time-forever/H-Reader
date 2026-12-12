@@ -1,5 +1,6 @@
 <template>
   <div class="app-container">
+    <ExportStatus />
     <!-- 顶部栏：现代简洁风格 -->
     <header class="header" :class="{ 'mac-header': isMac, 'mac-fullscreen': isMacFullscreen, 'reader-header': view === 'reader' }">
       <div class="header-left">
@@ -183,6 +184,7 @@ import { isMacPlatform } from './composables/keyboardPlatform.js';
 import Bookshelf from './features/Bookshelf/Bookshelf.vue';
 import Reader from './features/Reader/Reader.vue';
 import ChatPanel from './features/ChatPanel/ChatPanel.vue';
+import ExportStatus from './features/DataManagement/ExportStatus.vue';
 import SettingsMenu from './features/SettingsMenu.vue';
 import ToastConfirm from './components/ToastConfirm.vue';
 import ToastNotice from './components/ToastNotice.vue';
