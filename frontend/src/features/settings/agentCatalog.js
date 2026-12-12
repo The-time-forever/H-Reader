@@ -29,10 +29,12 @@ export function catalogUpdateVersion(agent, catalogAgents) {
   return item.version;
 }
 
-// catalogInstallAction distinguishes a first install from repairing a managed
-// version whose files disappeared.
-export function catalogInstallAction(item) {
-  if (!item?.installable) return '';
-  if (!item.installed) return 'install';
-  return item.installedReady ? '' : 'reinstall';
+// canInstallCatalogItem reports whether the item needs a first-time install.
+export function canInstallCatalogItem(item) {
+  return !!item?.installable && !item.installed;
+}
+
+// canReinstallCatalogItem reports whether a managed version needs repair.
+export function canReinstallCatalogItem(item) {
+  return !!item?.installable && !!item.installed && !item.installedReady;
 }

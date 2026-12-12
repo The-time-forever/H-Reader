@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  catalogInstallAction, catalogUpdateVersion, filterCatalogAgents,
+  canInstallCatalogItem, canReinstallCatalogItem, catalogUpdateVersion, filterCatalogAgents,
   installedAgentFor, localAgentFor,
 } from './agentCatalog.js';
 
@@ -43,9 +43,9 @@ test('update version appears only for a different ready registry install', () =>
   assert.equal(catalogUpdateVersion({ source: 'local', registryId: 'opencode', version: '' }, catalogAgents), '');
 });
 
-test('install action repairs a managed entry whose files are missing', () => {
-  assert.equal(catalogInstallAction({ installable: true, installed: false }), 'install');
-  assert.equal(catalogInstallAction({ installable: true, installed: true, installedReady: true }), '');
-  assert.equal(catalogInstallAction({ installable: true, installed: true, installedReady: false }), 'reinstall');
-  assert.equal(catalogInstallAction({ installable: false, installed: true, installedReady: false }), '');
+test('install actions repair a managed entry whose files are missing', () => {
+  assert.equal(canInstallCatalogItem({ installable: true, installed: false }), true);
+  assert.equal(canInstallCatalogItem({ installable: true, installed: true, installedReady: true }), false);
+  assert.equal(canReinstallCatalogItem({ installable: true, installed: true, installedReady: false }), true);
+  assert.equal(canReinstallCatalogItem({ installable: false, installed: true, installedReady: false }), false);
 });

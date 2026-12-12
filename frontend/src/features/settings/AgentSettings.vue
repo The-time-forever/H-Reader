@@ -126,10 +126,10 @@
             <button v-if="item.local?.ready && !localAgentFor(item, agents)" class="settings-button secondary" type="button" :disabled="saving" @click="connectLocal(item)">
               连接本机安装
             </button>
-            <button v-if="catalogInstallAction(item) === 'install'" class="settings-button primary" type="button" :disabled="saving" @click="installAgent(item.id)">
+            <button v-if="canInstallCatalogItem(item)" class="settings-button primary" type="button" :disabled="saving" @click="installAgent(item.id)">
               安装
             </button>
-            <button v-else-if="catalogInstallAction(item) === 'reinstall'" class="settings-button secondary" type="button" :disabled="saving" @click="installAgent(item.id)">
+            <button v-else-if="canReinstallCatalogItem(item)" class="settings-button secondary" type="button" :disabled="saving" @click="installAgent(item.id)">
               重新安装
             </button>
             <button v-if="item.installed && item.installedReady && item.updateAvailable && installedAgentFor(item, agents)" class="settings-button primary" type="button" :disabled="saving" @click="updateCatalogAgent(item)">
@@ -193,7 +193,7 @@ import { Events } from '@wailsio/runtime';
 import { ChatService } from '../../../bindings/hreader/services/chat';
 import { confirmDelete } from '../../composables/useToast';
 import {
-  catalogAgentFor, catalogInstallAction, catalogUpdateVersion,
+  canInstallCatalogItem, canReinstallCatalogItem, catalogAgentFor, catalogUpdateVersion,
   filterCatalogAgents, installedAgentFor, localAgentFor,
 } from './agentCatalog.js';
 
