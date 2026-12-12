@@ -149,24 +149,25 @@ func applyCatalogInstalledState(entry *ACPCatalogAgentView, settings config.ACPS
 }
 
 func catalogInstallState(target registry.Target, nodeAvailable, npmAvailable bool) (bool, string, string) {
-	switch target.Kind {
-	case registry.KindBinary:
-		if !target.DirectlyLaunchable() {
-			return false, "原生安装包", "此平台的启动命令是命令行脚本，首版暂不支持托管安装。"
-		}
-		return true, "原生安装包", ""
-	case registry.KindNPX:
-		if !nodeAvailable {
-			return false, "npm", "安装此 Agent 需要 Node.js，请先安装 Node.js 后重试。"
-		}
-		if !npmAvailable {
-			return false, "npm", "已找到 Node.js，但未找到 npm，请修复 Node.js 安装后重试。"
-		}
-		return true, "npm", ""
-	case registry.KindUVX:
-		return false, "uvx", "首版尚未支持 uvx 分发，可从本机安装或手动添加启动命令。"
-	default:
+	capabilities := target.Capabilities()
+	label := map[string]string{
+		registry.KindBinary: "原生安装包",
+		registry.KindNPX:    "npm",
+		registry.KindUVX:    "uvx",
+	}[capabilities.Kind]
+	switch {
+	case capabilities.Kind == "":
 		return false, "当前平台不可用", "此 Agent 没有适用于当前平台的安装包。"
+	case !capabilities.Direct:
+		return false, label, "此平台的启动命令是命令行脚本，首版暂不支持托管安装。"
+	case capabilities.Kind == registry.KindUVX:
+		return false, label, "首版尚未支持 uvx 分发，可从本机安装或手动添加启动命令。"
+	case capabilities.NeedsNode && !nodeAvailable:
+		return false, label, "安装此 Agent 需要 Node.js，请先安装 Node.js 后重试。"
+	case capabilities.NeedsNode && !npmAvailable:
+		return false, label, "已找到 Node.js，但未找到 npm，请修复 Node.js 安装后重试。"
+	default:
+		return true, label, ""
 	}
 }
 

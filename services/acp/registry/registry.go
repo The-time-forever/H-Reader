@@ -98,25 +98,41 @@ type Target struct {
 	UVX    UVXDistribution
 }
 
+// TargetCapabilities describes how a target starts and what verification it
+// needs. It centralizes distribution-kind branching.
+type TargetCapabilities struct {
+	Kind      string
+	Direct    bool
+	Checksum  bool
+	NeedsNode bool
+}
+
+// Capabilities returns the behavior for this target's distribution kind.
+func (t Target) Capabilities() TargetCapabilities {
+	switch t.Kind {
+	case KindBinary:
+		return TargetCapabilities{
+			Kind: KindBinary, Direct: LaunchesDirectly(t.Binary.Cmd),
+			Checksum: strings.TrimSpace(t.Binary.SHA256) != "",
+		}
+	case KindNPX:
+		return TargetCapabilities{Kind: KindNPX, Direct: true, Checksum: true, NeedsNode: true}
+	case KindUVX:
+		return TargetCapabilities{Kind: KindUVX, Direct: true}
+	default:
+		return TargetCapabilities{}
+	}
+}
+
 // ChecksumAvailable reports whether the registry published an archive
 // checksum. npm installations rely on npm's own package integrity instead.
 func (t Target) ChecksumAvailable() bool {
-	switch t.Kind {
-	case KindBinary:
-		return strings.TrimSpace(t.Binary.SHA256) != ""
-	case KindNPX:
-		return true
-	default:
-		return false
-	}
+	return t.Capabilities().Checksum
 }
 
 // DirectlyLaunchable reports whether the target starts without a shell.
 func (t Target) DirectlyLaunchable() bool {
-	if t.Kind != KindBinary {
-		return t.Kind == KindNPX || t.Kind == KindUVX
-	}
-	return LaunchesDirectly(t.Binary.Cmd)
+	return t.Capabilities().Direct
 }
 
 // Catalog is a loaded index and its cache state.
