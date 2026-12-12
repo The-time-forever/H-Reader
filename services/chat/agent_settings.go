@@ -336,8 +336,6 @@ func (c *ChatService) TestACPSavedAgent(id string) (ACPTestResult, error) {
 	result, err := c.testACPLaunch(agent.Name, launch)
 	if err == nil {
 		c.setACPAuthMethods(agent.ID, result.AuthMethods)
-	} else {
-		c.setACPAuthMethods(agent.ID, nil)
 	}
 	return result, err
 }
