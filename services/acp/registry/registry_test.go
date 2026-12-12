@@ -394,6 +394,28 @@ func TestStoreGitHubDigestUsesInjectedClient(t *testing.T) {
 	}
 }
 
+func TestPackageEntryUsesSortedFallback(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{
+		"main":"index.js",
+		"bin":{"zeta":"z.js","alpha":"a.js"}
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a.js", "z.js", "index.js"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("// synthetic"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entry, relative, err := packageEntry(dir, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(entry) != "a.js" || relative != "a.js" {
+		t.Fatalf("npm bin fallback was not deterministic: %q, %q", entry, relative)
+	}
+}
+
 func TestNPXInstallResolvesPackageEntry(t *testing.T) {
 	node := os.Args[0]
 	store := NewStore(t.TempDir(),
