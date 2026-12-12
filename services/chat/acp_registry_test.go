@@ -3,6 +3,7 @@ package chat
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -379,6 +380,23 @@ func TestACPCatalogMarksMissingChecksumInstallable(t *testing.T) {
 	entry := catalog.Agents[0]
 	if !entry.Installable || entry.ChecksumAvailable {
 		t.Fatalf("missing checksum should stay installable and be flagged: %+v", entry)
+	}
+	service.ServiceShutdown()
+}
+
+type deadlineTransport struct{}
+
+func (deadlineTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, context.DeadlineExceeded
+}
+
+func TestACPInstallCatalogTimeoutIsNotCancellation(t *testing.T) {
+	service := newACPTestService(t)
+	service.acpRegistry = registry.NewStore(t.TempDir(),
+		registry.WithHTTPClient(&http.Client{Transport: deadlineTransport{}}))
+	if _, err := service.InstallACPAgent("codex-acp"); err == nil ||
+		!strings.Contains(err.Error(), "超时") || strings.Contains(err.Error(), "取消") {
+		t.Fatalf("catalog timeout was misreported: %v", err)
 	}
 	service.ServiceShutdown()
 }

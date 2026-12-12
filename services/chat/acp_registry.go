@@ -206,17 +206,21 @@ func (c *ChatService) loadRegistryTarget(ctx context.Context, registryID string,
 	if err != nil {
 		return acpRegistryInstallPlan{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	parentCtx := ctx
+	loadCtx, cancel := context.WithTimeout(parentCtx, 40*time.Second)
 	defer cancel()
 	var catalog registry.Catalog
 	if refresh {
-		catalog, err = store.RefreshCatalog(ctx)
+		catalog, err = store.RefreshCatalog(loadCtx)
 	} else {
-		catalog, err = store.LoadCatalog(ctx)
+		catalog, err = store.LoadCatalog(loadCtx)
 	}
 	if err != nil {
-		if ctx.Err() != nil {
+		if parentCtx.Err() != nil {
 			return acpRegistryInstallPlan{}, errors.New("安装已取消")
+		}
+		if errors.Is(loadCtx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+			return acpRegistryInstallPlan{}, errors.New("读取 Agent 目录超时，请重试")
 		}
 		return acpRegistryInstallPlan{}, err
 	}
