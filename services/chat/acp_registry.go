@@ -106,14 +106,7 @@ func (c *ChatService) acpCatalogView(catalog registry.Catalog) ACPCatalogView {
 			entry.Distribution = ""
 			entry.DistributionLabel = "当前平台不可用"
 			entry.UnavailableReason = "此 Agent 没有适用于当前平台的安装包。"
-			if installed, installedOK := settings.AgentByRegistry(agent.ID); installedOK {
-				entry.Installed = true
-				entry.InstalledVersion = installed.Version
-				entry.UpdateAvailable = installed.Version != "" && installed.Version != agent.Version
-				if storeErr == nil {
-					entry.InstalledReady = storeFilesPresent(store, installed)
-				}
-			}
+			applyCatalogInstalledState(&entry, settings, store, storeErr, agent)
 			if registry.SupportsLocal(agent.ID) {
 				entry.Local = acpLocalView(registry.DetectLocal(agent.ID))
 			}
@@ -127,14 +120,7 @@ func (c *ChatService) acpCatalogView(catalog registry.Catalog) ACPCatalogView {
 		entry.ChecksumAvailable = target.ChecksumAvailable()
 		entry.Installable, entry.DistributionLabel, entry.UnavailableReason =
 			catalogInstallState(target, view.NodeAvailable, view.NpmAvailable)
-		if installed, ok := settings.AgentByRegistry(agent.ID); ok {
-			entry.Installed = true
-			entry.InstalledVersion = installed.Version
-			entry.UpdateAvailable = installed.Version != "" && installed.Version != agent.Version
-			if storeErr == nil {
-				entry.InstalledReady = storeFilesPresent(store, installed)
-			}
-		}
+		applyCatalogInstalledState(&entry, settings, store, storeErr, agent)
 		if registry.SupportsLocal(agent.ID) {
 			entry.Local = acpLocalView(registry.DetectLocal(agent.ID))
 		}
@@ -147,6 +133,19 @@ func (c *ChatService) acpCatalogView(catalog registry.Catalog) ACPCatalogView {
 		return false
 	})
 	return view
+}
+
+func applyCatalogInstalledState(entry *ACPCatalogAgentView, settings config.ACPSettings, store *registry.Store, storeErr error, agent registry.Agent) {
+	installed, ok := settings.AgentByRegistry(agent.ID)
+	if !ok {
+		return
+	}
+	entry.Installed = true
+	entry.InstalledVersion = installed.Version
+	entry.UpdateAvailable = installed.Version != "" && installed.Version != agent.Version
+	if storeErr == nil {
+		entry.InstalledReady = storeFilesPresent(store, installed)
+	}
 }
 
 func catalogInstallState(target registry.Target, nodeAvailable, npmAvailable bool) (bool, string, string) {
