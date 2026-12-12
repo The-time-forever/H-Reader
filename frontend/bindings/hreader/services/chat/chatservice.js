@@ -72,6 +72,31 @@ export function CreateSession(scopeType, bookPath, title) {
 }
 
 /**
+ * CreateSessionWithAgent creates a chat with an explicit agent selection.
+ * The shared configured default is used by CreateSession.
+ * @param {string} scopeType
+ * @param {string} bookPath
+ * @param {string} title
+ * @param {$models.AgentChoice} choice
+ * @returns {$CancellablePromise<$models.ChatSessionSummary>}
+ */
+export function CreateSessionWithAgent(scopeType, bookPath, title, choice) {
+    return $Call.ByID(305912450, scopeType, bookPath, title, choice).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType1($result);
+    }));
+}
+
+/**
+ * @param {string} id
+ * @returns {$CancellablePromise<$models.ACPSettingsView>}
+ */
+export function DeleteACPAgent(id) {
+    return $Call.ByID(3582586665, id).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType2($result);
+    }));
+}
+
+/**
  * DeleteEmptySession discards a draft only if no messages have been saved.
  * @param {string} scopeType
  * @param {string} bookPath
@@ -115,6 +140,26 @@ export function DeleteSession(scopeType, bookPath, sessionID) {
 }
 
 /**
+ * DetectCodexACPAgent looks for a native adapter or the published npm package.
+ * It never installs or authenticates anything.
+ * @returns {$CancellablePromise<$models.CodexACPDetection>}
+ */
+export function DetectCodexACPAgent() {
+    return $Call.ByID(4048392910).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType3($result);
+    }));
+}
+
+/**
+ * @returns {$CancellablePromise<$models.ACPSettingsView>}
+ */
+export function GetACPSettings() {
+    return $Call.ByID(3842778666).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType2($result);
+    }));
+}
+
+/**
  * GetAPIProfileKey returns the saved key for a single profile being edited.
  * @param {string} id
  * @returns {$CancellablePromise<string>}
@@ -128,7 +173,7 @@ export function GetAPIProfileKey(id) {
  */
 export function GetAPISettings() {
     return $Call.ByID(543681242).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType2($result);
+        return $$createType4($result);
     }));
 }
 
@@ -139,7 +184,7 @@ export function GetAPISettings() {
  */
 export function ListAPIModels(input) {
     return $Call.ByID(3834073183, input).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType3($result);
+        return $$createType5($result);
     }));
 }
 
@@ -149,7 +194,7 @@ export function ListAPIModels(input) {
  */
 export function ListInlineConversations(bookPath) {
     return $Call.ByID(3179582622, bookPath).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType5($result);
+        return $$createType7($result);
     }));
 }
 
@@ -169,7 +214,7 @@ export function ListInlineConversations(bookPath) {
  */
 export function ListSessions(scopeType, bookPath) {
     return $Call.ByID(4236221610, scopeType, bookPath).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType6($result);
+        return $$createType8($result);
     }));
 }
 
@@ -202,7 +247,7 @@ export function LoadInlineConversation(bookPath, id) {
  */
 export function LoadSession(scopeType, bookPath, sessionID) {
     return $Call.ByID(3040301557, scopeType, bookPath, sessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType7($result);
+        return $$createType9($result);
     }));
 }
 
@@ -230,8 +275,20 @@ export function PrepareSessionMessageEdit(scopeType, bookPath, sessionID) {
  */
 export function PreviewSessionQuestion(scopeType, bookPath, sessionID, message, imageCount, pdf) {
     return $Call.ByID(3625152075, scopeType, bookPath, sessionID, message, imageCount, pdf).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType8($result);
+        return $$createType10($result);
     }));
+}
+
+/**
+ * ResolveACPPermission answers one pending permission request. Empty optionID
+ * denies; the only grant option accepted is an allow_once option.
+ * @param {string} requestID
+ * @param {string} permissionID
+ * @param {string} optionID
+ * @returns {$CancellablePromise<void>}
+ */
+export function ResolveACPPermission(requestID, permissionID, optionID) {
+    return $Call.ByID(3625310504, requestID, permissionID, optionID);
 }
 
 /**
@@ -262,12 +319,22 @@ export function RollbackSessionMessages(scopeType, bookPath, sessionID, n) {
 }
 
 /**
+ * @param {$models.ACPAgentInput} input
+ * @returns {$CancellablePromise<$models.ACPSettingsView>}
+ */
+export function SaveACPAgent(input) {
+    return $Call.ByID(2499963795, input).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType2($result);
+    }));
+}
+
+/**
  * @param {$models.APIProfileInput} input
  * @returns {$CancellablePromise<$models.APISettingsView>}
  */
 export function SaveAPIProfile(input) {
     return $Call.ByID(66398767, input).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType2($result);
+        return $$createType4($result);
     }));
 }
 
@@ -277,7 +344,7 @@ export function SaveAPIProfile(input) {
  */
 export function SaveAPISelections(selections) {
     return $Call.ByID(2350364981, selections).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType2($result);
+        return $$createType4($result);
     }));
 }
 
@@ -326,6 +393,18 @@ export function SendMessageInSession(scopeType, bookPath, sessionID, message, im
 }
 
 /**
+ * SetDefaultACPProfile selects the shared default for new sidebar chats.
+ * An empty ID selects the built-in agent.
+ * @param {string} id
+ * @returns {$CancellablePromise<$models.ACPSettingsView>}
+ */
+export function SetDefaultACPProfile(id) {
+    return $Call.ByID(281156143, id).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType2($result);
+    }));
+}
+
+/**
  * @param {string} bookPath
  * @param {string} id
  * @param {boolean} hidden
@@ -339,12 +418,25 @@ export function SetInlineUnderlineHidden(bookPath, id, hidden) {
  * @param {string} scopeType
  * @param {string} bookPath
  * @param {string} sessionID
+ * @param {$models.AgentChoice} choice
+ * @returns {$CancellablePromise<$models.ChatSessionSummary>}
+ */
+export function SetSessionAgent(scopeType, bookPath, sessionID, choice) {
+    return $Call.ByID(3243155912, scopeType, bookPath, sessionID, choice).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType1($result);
+    }));
+}
+
+/**
+ * @param {string} scopeType
+ * @param {string} bookPath
+ * @param {string} sessionID
  * @param {number} budget
  * @returns {$CancellablePromise<$models.SessionContext>}
  */
 export function SetSessionContextBudget(scopeType, bookPath, sessionID, budget) {
     return $Call.ByID(965985315, scopeType, bookPath, sessionID, budget).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType9($result);
+        return $$createType11($result);
     }));
 }
 
@@ -418,6 +510,18 @@ export function SubmitPdfToolResult(result) {
 }
 
 /**
+ * TestACPAgent starts the configured program and performs only the ACP
+ * initialize handshake. It is bounded and leaves no session behind.
+ * @param {$models.ACPAgentInput} input
+ * @returns {$CancellablePromise<$models.ACPTestResult>}
+ */
+export function TestACPAgent(input) {
+    return $Call.ByID(3740408042, input).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType12($result);
+    }));
+}
+
+/**
  * UpdateSessionTitle 更新会话标题
  * 
  * 参数：
@@ -446,11 +550,14 @@ export function UpdateSessionTitle(scopeType, bookPath, sessionID, title) {
 // Private type creation functions
 const $$createType0 = $models.InlineConversation.createFrom;
 const $$createType1 = $models.ChatSessionSummary.createFrom;
-const $$createType2 = $models.APISettingsView.createFrom;
-const $$createType3 = $Create.Array($Create.Any);
-const $$createType4 = $models.InlineConversationMarker.createFrom;
-const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = $Create.Array($$createType1);
-const $$createType7 = $models.ChatSessionDetail.createFrom;
-const $$createType8 = llmkit$0.ContextPreview.createFrom;
-const $$createType9 = $models.SessionContext.createFrom;
+const $$createType2 = $models.ACPSettingsView.createFrom;
+const $$createType3 = $models.CodexACPDetection.createFrom;
+const $$createType4 = $models.APISettingsView.createFrom;
+const $$createType5 = $Create.Array($Create.Any);
+const $$createType6 = $models.InlineConversationMarker.createFrom;
+const $$createType7 = $Create.Array($$createType6);
+const $$createType8 = $Create.Array($$createType1);
+const $$createType9 = $models.ChatSessionDetail.createFrom;
+const $$createType10 = llmkit$0.ContextPreview.createFrom;
+const $$createType11 = $models.SessionContext.createFrom;
+const $$createType12 = $models.ACPTestResult.createFrom;

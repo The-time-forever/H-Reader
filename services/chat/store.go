@@ -357,7 +357,7 @@ func (c *ChatService) saveScopeIndex(scope *chatScopeMeta, idx *chatScopeIndex) 
 //
 // 返回：
 //   - 会话摘要对象
-func summaryFromStoredSession(s *storedChatSession) ChatSessionSummary {
+func (c *ChatService) summaryFromStoredSession(s *storedChatSession) ChatSessionSummary {
 	return ChatSessionSummary{
 		SessionID:          s.SessionID,
 		ScopeType:          s.ScopeType,
@@ -368,6 +368,7 @@ func summaryFromStoredSession(s *storedChatSession) ChatSessionSummary {
 		UpdatedAt:          s.UpdatedAt,
 		MessageCount:       s.MessageCount,
 		LastMessagePreview: s.LastMessagePreview,
+		Agent:              c.agentInfo(s),
 	}
 }
 
@@ -499,7 +500,7 @@ func (c *ChatService) persistSession(scope *chatScopeMeta, stored *storedChatSes
 		return err
 	}
 
-	upsertSessionSummary(idx, summaryFromStoredSession(stored))
+	upsertSessionSummary(idx, c.summaryFromStoredSession(stored))
 	return c.saveScopeIndex(scope, idx)
 }
 

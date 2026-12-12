@@ -10,6 +10,7 @@
         <nav class="settings-tabs" aria-label="设置分类">
           <button type="button" :aria-pressed="section === 'general'" @click="section = 'general'">通用</button>
           <button type="button" :aria-pressed="section === 'ai'" @click="section = 'ai'">AI 配置</button>
+          <button type="button" :aria-pressed="section === 'agents'" @click="section = 'agents'">外部 Agent</button>
         </nav>
 
         <template v-if="section === 'general'">
@@ -38,7 +39,7 @@
           </section>
         </template>
 
-        <template v-else>
+        <template v-else-if="section === 'ai'">
           <p v-if="loading" class="settings-hint" role="status">正在读取设置…</p>
           <p v-if="error && !editing" class="settings-error" role="alert">{{ error }}</p>
 
@@ -159,6 +160,75 @@
             </section>
           </template>
         </template>
+
+        <template v-else>
+          <p v-if="loading" class="settings-hint" role="status">正在读取设置…</p>
+          <p v-if="error && !agentDraft" class="settings-error" role="alert">{{ error }}</p>
+          <section class="settings-section">
+            <h4>外部 Agent（ACP v1）</h4>
+            <p class="settings-hint">H-Reader 只以你填写的可执行文件和参数启动程序，不经过 shell，也不会安装外部适配器。Agent 使用它自己的登录、模型和模式设置。</p>
+            <ul v-if="acpSettings.agents.length" class="profile-list">
+              <li v-for="agent in acpSettings.agents" :key="agent.id" class="profile-row">
+                <div>
+                  <strong>{{ agent.name }}</strong>
+                  <small>{{ agent.executable }}{{ agent.args.length ? ` · ${agent.args.length} 个参数` : '' }}</small>
+                </div>
+                <div class="settings-inline-actions">
+                  <button class="settings-button secondary" type="button" :disabled="saving" @click="editAgent(agent)">编辑</button>
+                  <button class="settings-button secondary danger" type="button" :disabled="saving" @click="deleteAgent(agent)">删除</button>
+                </div>
+              </li>
+            </ul>
+            <button v-if="!agentDraft" class="settings-button secondary" type="button" :disabled="saving" @click="editAgent()">新增 Agent</button>
+
+            <form v-if="agentDraft" class="profile-editor" @submit.prevent="submitAgent">
+              <label class="settings-label" for="acp-agent-name">Agent 名称</label>
+              <input id="acp-agent-name" v-model.trim="agentDraft.name" class="settings-input" :disabled="saving" required />
+
+              <label class="settings-label" for="acp-agent-executable">可执行文件</label>
+              <input id="acp-agent-executable" v-model.trim="agentDraft.executable" class="settings-input" spellcheck="false"
+                placeholder="例如 codex-acp.exe 或完整路径" :disabled="saving" required />
+              <p class="settings-hint">名称会通过 PATH 查找，也可以填写绝对路径。不会启动命令行 shell。</p>
+
+              <label class="settings-label">启动参数</label>
+              <div v-for="(_, index) in agentDraft.args" :key="index" class="arg-row">
+                <input v-model="agentDraft.args[index]" class="settings-input" spellcheck="false" :disabled="saving" :aria-label="`参数 ${index + 1}`" />
+                <button type="button" class="settings-button secondary" :disabled="saving" @click="removeArg(index)">删除</button>
+              </div>
+              <button type="button" class="settings-button secondary" :disabled="saving" @click="addArg">添加参数</button>
+              <button type="button" class="settings-button secondary" :disabled="saving" @click="useCodexPreset">检测并填入 Windows Codex ACP</button>
+              <p v-if="presetMessage" :class="presetFailed ? 'settings-error' : 'settings-hint'" role="status">{{ presetMessage }}</p>
+              <p class="settings-hint">检测原生 <code>codex-acp.exe</code>，或 npm 全局安装的 <code>@agentclientprotocol/codex-acp@2.14.0</code>，使用 <code>node.exe</code> 加上该包的 <code>dist/index.js</code> 启动。需要你自行安装并已用 Codex 登录；H-Reader 不会自动安装或登录。</p>
+
+              <div class="settings-actions">
+                <button type="button" class="settings-button secondary" :disabled="saving || agentTest.loading" @click="testAgent">
+                  {{ agentTest.loading ? '正在连接…' : '测试连接' }}
+                </button>
+                <button type="button" class="settings-button secondary" :disabled="saving" @click="dismissAgentEditor">取消编辑</button>
+                <button type="submit" class="settings-button primary" :disabled="saving">保存 Agent</button>
+              </div>
+              <p v-if="agentTest.error" class="settings-error" role="alert">{{ agentTest.error }}</p>
+              <p v-else-if="agentTest.result" class="settings-hint" role="status">
+                连接成功：{{ agentTest.result.agentName || '外部 Agent' }} · 协议 v{{ agentTest.result.protocolVersion }}
+                · {{ agentTest.result.supportsImages ? '支持图片' : '不支持图片' }}
+                · {{ agentTest.result.supportsResume ? '支持恢复' : agentTest.result.supportsLoad ? '支持载入' : '不支持恢复' }}
+              </p>
+            </form>
+          </section>
+
+          <section class="settings-section">
+            <h4>新会话默认 Agent</h4>
+            <label class="settings-label" for="acp-default-agent">右侧栏新会话</label>
+            <select id="acp-default-agent" v-model="defaultAgentChoice" class="settings-select" :disabled="saving">
+              <option value="">H-Reader 内置</option>
+              <option v-for="agent in acpSettings.agents" :key="agent.id" :value="agent.id">{{ agent.name }}</option>
+            </select>
+            <p class="settings-hint">默认值只用于新建的右侧栏会话。原地问始终使用 H-Reader 内置 Agent。</p>
+            <div class="settings-actions">
+              <button class="settings-button primary" type="button" :disabled="saving || !defaultAgentChanged" @click="saveDefaultAgent">保存默认 Agent</button>
+            </div>
+          </section>
+        </template>
       </div>
     </div>
   </Teleport>
@@ -168,14 +238,19 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { sidebarSendShortcut } from '../composables/useChatShortcut';
 import { ChatService } from '../../bindings/hreader/services/chat';
+import { confirmDelete } from '../composables/useToast';
 
 const props = defineProps({
   open: Boolean,
   settings: { type: Object, required: true },
+  acpSettings: { type: Object, default: () => ({ agents: [], defaultAgent: '' }) },
   loading: Boolean,
   saving: Boolean,
   error: String,
   saveProfile: { type: Function, required: true },
+  saveAcpAgent: { type: Function, required: true },
+  deleteAcpAgent: { type: Function, required: true },
+  setDefaultAcpAgent: { type: Function, required: true },
   update: Object,
 });
 
@@ -222,6 +297,12 @@ const draft = ref(null);
 const modelDiscovery = ref({});
 const modelName = ref('');
 const choices = reactive({});
+const agentDraft = ref(null);
+const agentTest = ref({ loading: false, error: '', result: null });
+const presetMessage = ref('');
+const presetFailed = ref(false);
+const defaultAgentChoice = ref('');
+const defaultAgentChanged = computed(() => defaultAgentChoice.value !== (props.acpSettings.defaultAgent || ''));
 const editing = computed(() => draft.value !== null);
 const selectableProfiles = computed(() => props.settings.profiles.filter(profile => profile.hasKey));
 const canAddModel = computed(() => modelName.value !== '' && !draft.value?.models.includes(modelName.value));
@@ -286,10 +367,19 @@ function sameSelection(a, b) {
 }
 
 watch(() => props.open, (open) => {
-  if (open) section.value = 'general';
-  else dismissEditor();
+  if (open) {
+    section.value = 'general';
+    defaultAgentChoice.value = props.acpSettings.defaultAgent || '';
+  } else {
+    dismissEditor();
+    dismissAgentEditor();
+  }
   for (const { id } of routes) choices[id] = { ...props.settings.selections[id] };
 }, { immediate: true });
+
+watch(() => props.acpSettings.defaultAgent, (value) => {
+  if (!defaultAgentChanged.value) defaultAgentChoice.value = value || '';
+});
 
 watch(() => props.settings.selections, (next, previous) => {
   for (const { id } of routes) {
@@ -373,6 +463,86 @@ function removeModel(model) {
 function dismissEditor() {
   draft.value = null;
   modelName.value = '';
+}
+
+function editAgent(agent) {
+  agentTest.value = { loading: false, error: '', result: null };
+  presetMessage.value = '';
+  presetFailed.value = false;
+  if (agent) {
+    agentDraft.value = { id: agent.id, name: agent.name, executable: agent.executable, args: [...(agent.args || [])] };
+    return;
+  }
+  agentDraft.value = { id: '', name: '', executable: '', args: [] };
+}
+
+function dismissAgentEditor() {
+  agentDraft.value = null;
+  agentTest.value = { loading: false, error: '', result: null };
+  presetMessage.value = '';
+  presetFailed.value = false;
+}
+
+function addArg() {
+  if (!agentDraft.value || props.saving) return;
+  agentDraft.value.args.push('');
+}
+
+function removeArg(index) {
+  agentDraft.value?.args.splice(index, 1);
+}
+
+async function useCodexPreset() {
+  if (!agentDraft.value || props.saving) return;
+  presetMessage.value = '';
+  presetFailed.value = false;
+  try {
+    const detected = await ChatService.DetectCodexACPAgent();
+    presetMessage.value = detected.message || '';
+    presetFailed.value = !detected.found;
+    if (!detected.found) return;
+    agentDraft.value.name = detected.name || 'Codex ACP';
+    agentDraft.value.executable = detected.executable;
+    agentDraft.value.args = [...(detected.args || [])];
+    agentTest.value = { loading: false, error: '', result: null };
+  } catch (error) {
+    presetFailed.value = true;
+    presetMessage.value = error?.message || String(error);
+  }
+}
+
+async function testAgent() {
+  if (!agentDraft.value || agentTest.value.loading) return;
+  agentTest.value = { loading: true, error: '', result: null };
+  try {
+    agentTest.value.result = await ChatService.TestACPAgent({
+      id: agentDraft.value.id, name: agentDraft.value.name,
+      executable: agentDraft.value.executable, args: [...agentDraft.value.args],
+    });
+  } catch (error) {
+    agentTest.value.error = error?.message || String(error);
+  } finally {
+    agentTest.value.loading = false;
+  }
+}
+
+async function submitAgent() {
+  if (props.saving || !agentDraft.value) return;
+  const { id, name, executable, args } = agentDraft.value;
+  if (await props.saveAcpAgent({ id, name, executable, args: [...args] })) dismissAgentEditor();
+}
+
+async function deleteAgent(agent) {
+  if (props.saving) return;
+  if (!await confirmDelete(agent.name, false)) return;
+  if (await props.deleteAcpAgent(agent.id)) {
+    if (agentDraft.value?.id === agent.id) dismissAgentEditor();
+    if (defaultAgentChoice.value === agent.id) defaultAgentChoice.value = '';
+  }
+}
+
+async function saveDefaultAgent() {
+  await props.setDefaultAcpAgent(defaultAgentChoice.value);
 }
 
 function close() {
@@ -588,6 +758,34 @@ function submitSelections() {
 .profile-row strong, .profile-row small {
   display: block;
   overflow-wrap: anywhere;
+}
+
+.settings-inline-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+
+.settings-button.danger {
+  color: #a22626;
+}
+
+.arg-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.arg-row .settings-button {
+  flex: none;
+}
+
+.settings-hint code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.06);
+  font-size: 11px;
 }
 
 .profile-row strong {

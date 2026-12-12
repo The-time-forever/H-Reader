@@ -10,6 +10,207 @@ import { Create as $Create } from "@wailsio/runtime";
 // @ts-ignore: Unused imports
 import * as config$0 from "../config/models.js";
 
+export class ACPAgentInput {
+    /**
+     * Creates a new ACPAgentInput instance.
+     * @param {Partial<ACPAgentInput>} [$$source = {}] - The source object to create the ACPAgentInput.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+        if (!("executable" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["executable"] = "";
+        }
+        if (!("args" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["args"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ACPAgentInput instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {ACPAgentInput}
+     */
+    static createFrom($$source = {}) {
+        const $$createField3_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("args" in $$parsedSource) {
+            $$parsedSource["args"] = $$createField3_0($$parsedSource["args"]);
+        }
+        return new ACPAgentInput(/** @type {Partial<ACPAgentInput>} */($$parsedSource));
+    }
+}
+
+export class ACPAgentView {
+    /**
+     * Creates a new ACPAgentView instance.
+     * @param {Partial<ACPAgentView>} [$$source = {}] - The source object to create the ACPAgentView.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+        if (!("executable" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["executable"] = "";
+        }
+        if (!("args" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["args"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ACPAgentView instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {ACPAgentView}
+     */
+    static createFrom($$source = {}) {
+        const $$createField3_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("args" in $$parsedSource) {
+            $$parsedSource["args"] = $$createField3_0($$parsedSource["args"]);
+        }
+        return new ACPAgentView(/** @type {Partial<ACPAgentView>} */($$parsedSource));
+    }
+}
+
+export class ACPSettingsView {
+    /**
+     * Creates a new ACPSettingsView instance.
+     * @param {Partial<ACPSettingsView>} [$$source = {}] - The source object to create the ACPSettingsView.
+     */
+    constructor($$source = {}) {
+        if (!("agents" in $$source)) {
+            /**
+             * @member
+             * @type {ACPAgentView[]}
+             */
+            this["agents"] = [];
+        }
+        if (!("defaultAgent" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["defaultAgent"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ACPSettingsView instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {ACPSettingsView}
+     */
+    static createFrom($$source = {}) {
+        const $$createField0_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("agents" in $$parsedSource) {
+            $$parsedSource["agents"] = $$createField0_0($$parsedSource["agents"]);
+        }
+        return new ACPSettingsView(/** @type {Partial<ACPSettingsView>} */($$parsedSource));
+    }
+}
+
+export class ACPTestResult {
+    /**
+     * Creates a new ACPTestResult instance.
+     * @param {Partial<ACPTestResult>} [$$source = {}] - The source object to create the ACPTestResult.
+     */
+    constructor($$source = {}) {
+        if (!("agentName" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["agentName"] = "";
+        }
+        if (!("protocolVersion" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["protocolVersion"] = 0;
+        }
+        if (!("supportsImages" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["supportsImages"] = false;
+        }
+        if (!("supportsLoad" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["supportsLoad"] = false;
+        }
+        if (!("supportsResume" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["supportsResume"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ACPTestResult instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {ACPTestResult}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ACPTestResult(/** @type {Partial<ACPTestResult>} */($$parsedSource));
+    }
+}
+
 export class APIProfileInput {
     /**
      * Creates a new APIProfileInput instance.
@@ -174,8 +375,8 @@ export class APISelections {
      * @returns {APISelections}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType1;
-        const $$createField1_0 = $$createType1;
+        const $$createField0_0 = $$createType3;
+        const $$createField1_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("sidebar" in $$parsedSource) {
             $$parsedSource["sidebar"] = $$createField0_0($$parsedSource["sidebar"]);
@@ -217,8 +418,8 @@ export class APISettingsView {
      * @returns {APISettingsView}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType3;
-        const $$createField1_0 = $$createType4;
+        const $$createField0_0 = $$createType5;
+        const $$createField1_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("profiles" in $$parsedSource) {
             $$parsedSource["profiles"] = $$createField0_0($$parsedSource["profiles"]);
@@ -227,6 +428,104 @@ export class APISettingsView {
             $$parsedSource["selections"] = $$createField1_0($$parsedSource["selections"]);
         }
         return new APISettingsView(/** @type {Partial<APISettingsView>} */($$parsedSource));
+    }
+}
+
+/**
+ * AgentChoice is the agent selected for a chat. An empty kind means the
+ * built-in H-Reader agent; old sessions therefore need no migration.
+ */
+export class AgentChoice {
+    /**
+     * Creates a new AgentChoice instance.
+     * @param {Partial<AgentChoice>} [$$source = {}] - The source object to create the AgentChoice.
+     */
+    constructor($$source = {}) {
+        if (!("kind" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["kind"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["profileId"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AgentChoice instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {AgentChoice}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new AgentChoice(/** @type {Partial<AgentChoice>} */($$parsedSource));
+    }
+}
+
+/**
+ * AgentInfo describes the pinned agent of a saved chat session.
+ */
+export class AgentInfo {
+    /**
+     * Creates a new AgentInfo instance.
+     * @param {Partial<AgentInfo>} [$$source = {}] - The source object to create the AgentInfo.
+     */
+    constructor($$source = {}) {
+        if (!("kind" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["kind"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["profileId"] = undefined;
+        }
+        if (!("name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+        if (!("pinned" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["pinned"] = false;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["restoreFailed"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AgentInfo instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {AgentInfo}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new AgentInfo(/** @type {Partial<AgentInfo>} */($$parsedSource));
     }
 }
 
@@ -313,10 +612,10 @@ export class ChatMessageRecord {
      * @returns {ChatMessageRecord}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType6;
-        const $$createField1_0 = $$createType8;
-        const $$createField2_0 = $$createType9;
-        const $$createField3_0 = $$createType11;
+        const $$createField0_0 = $$createType8;
+        const $$createField1_0 = $$createType10;
+        const $$createField2_0 = $$createType11;
+        const $$createField3_0 = $$createType13;
         const $$createField6_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("modelUsage" in $$parsedSource) {
@@ -393,9 +692,9 @@ export class ChatSessionDetail {
      * @returns {ChatSessionDetail}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType12;
-        const $$createField1_0 = $$createType13;
-        const $$createField2_0 = $$createType15;
+        const $$createField0_0 = $$createType14;
+        const $$createField1_0 = $$createType15;
+        const $$createField2_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("context" in $$parsedSource) {
             $$parsedSource["context"] = $$createField0_0($$parsedSource["context"]);
@@ -495,6 +794,13 @@ export class ChatSessionSummary {
              */
             this["last_message_preview"] = "";
         }
+        if (!("agent" in $$source)) {
+            /**
+             * @member
+             * @type {AgentInfo}
+             */
+            this["agent"] = (new AgentInfo());
+        }
 
         Object.assign(this, $$source);
     }
@@ -505,8 +811,79 @@ export class ChatSessionSummary {
      * @returns {ChatSessionSummary}
      */
     static createFrom($$source = {}) {
+        const $$createField9_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("agent" in $$parsedSource) {
+            $$parsedSource["agent"] = $$createField9_0($$parsedSource["agent"]);
+        }
         return new ChatSessionSummary(/** @type {Partial<ChatSessionSummary>} */($$parsedSource));
+    }
+}
+
+export class CodexACPDetection {
+    /**
+     * Creates a new CodexACPDetection instance.
+     * @param {Partial<CodexACPDetection>} [$$source = {}] - The source object to create the CodexACPDetection.
+     */
+    constructor($$source = {}) {
+        if (!("found" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["found"] = false;
+        }
+        if (!("kind" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["kind"] = "";
+        }
+        if (!("name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+        if (!("executable" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["executable"] = "";
+        }
+        if (!("args" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["args"] = [];
+        }
+        if (!("message" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["message"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CodexACPDetection instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {CodexACPDetection}
+     */
+    static createFrom($$source = {}) {
+        const $$createField4_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("args" in $$parsedSource) {
+            $$parsedSource["args"] = $$createField4_0($$parsedSource["args"]);
+        }
+        return new CodexACPDetection(/** @type {Partial<CodexACPDetection>} */($$parsedSource));
     }
 }
 
@@ -568,7 +945,7 @@ export class InlineAnchor {
      * @returns {InlineAnchor}
      */
     static createFrom($$source = {}) {
-        const $$createField5_0 = $$createType8;
+        const $$createField5_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("selection" in $$parsedSource) {
             $$parsedSource["selection"] = $$createField5_0($$parsedSource["selection"]);
@@ -614,8 +991,8 @@ export class InlineConversation {
      * @returns {InlineConversation}
      */
     static createFrom($$source = {}) {
-        const $$createField1_0 = $$createType16;
-        const $$createField2_0 = $$createType15;
+        const $$createField1_0 = $$createType19;
+        const $$createField2_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("anchor" in $$parsedSource) {
             $$parsedSource["anchor"] = $$createField1_0($$parsedSource["anchor"]);
@@ -685,7 +1062,7 @@ export class InlineConversationMarker {
      * @returns {InlineConversationMarker}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType8;
+        const $$createField0_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("selection" in $$parsedSource) {
             $$parsedSource["selection"] = $$createField0_0($$parsedSource["selection"]);
@@ -766,7 +1143,7 @@ export class PDFAnchor {
      * @returns {PDFAnchor}
      */
     static createFrom($$source = {}) {
-        const $$createField1_0 = $$createType18;
+        const $$createField1_0 = $$createType21;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("regions" in $$parsedSource) {
             $$parsedSource["regions"] = $$createField1_0($$parsedSource["regions"]);
@@ -847,7 +1224,7 @@ export class PDFLocation {
      * @returns {PDFLocation}
      */
     static createFrom($$source = {}) {
-        const $$createField4_0 = $$createType19;
+        const $$createField4_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rects" in $$parsedSource) {
             $$parsedSource["rects"] = $$createField4_0($$parsedSource["rects"]);
@@ -971,10 +1348,10 @@ export class PDFQuestion {
      */
     static createFrom($$source = {}) {
         const $$createField6_0 = $$createType0;
-        const $$createField7_0 = $$createType21;
-        const $$createField8_0 = $$createType8;
-        const $$createField9_0 = $$createType9;
-        const $$createField10_0 = $$createType11;
+        const $$createField7_0 = $$createType24;
+        const $$createField8_0 = $$createType10;
+        const $$createField9_0 = $$createType11;
+        const $$createField10_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("images" in $$parsedSource) {
             $$parsedSource["images"] = $$createField6_0($$parsedSource["images"]);
@@ -1053,7 +1430,7 @@ export class PDFRegion {
      * @returns {PDFRegion}
      */
     static createFrom($$source = {}) {
-        const $$createField2_0 = $$createType19;
+        const $$createField2_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rects" in $$parsedSource) {
             $$parsedSource["rects"] = $$createField2_0($$parsedSource["rects"]);
@@ -1099,7 +1476,7 @@ export class PDFScreenshotRegion {
      * @returns {PDFScreenshotRegion}
      */
     static createFrom($$source = {}) {
-        const $$createField2_0 = $$createType22;
+        const $$createField2_0 = $$createType25;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rectPercent" in $$parsedSource) {
             $$parsedSource["rectPercent"] = $$createField2_0($$parsedSource["rectPercent"]);
@@ -1243,9 +1620,9 @@ export class PDFSource {
      * @returns {PDFSource}
      */
     static createFrom($$source = {}) {
-        const $$createField5_0 = $$createType19;
-        const $$createField12_0 = $$createType24;
-        const $$createField13_0 = $$createType24;
+        const $$createField5_0 = $$createType22;
+        const $$createField12_0 = $$createType27;
+        const $$createField13_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rects" in $$parsedSource) {
             $$parsedSource["rects"] = $$createField5_0($$parsedSource["rects"]);
@@ -1318,7 +1695,7 @@ export class PDFToolResult {
      * @returns {PDFToolResult}
      */
     static createFrom($$source = {}) {
-        const $$createField3_0 = $$createType11;
+        const $$createField3_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("sources" in $$parsedSource) {
             $$parsedSource["sources"] = $$createField3_0($$parsedSource["sources"]);
@@ -1378,7 +1755,7 @@ export class SessionContext {
      * @returns {SessionContext}
      */
     static createFrom($$source = {}) {
-        const $$createField4_0 = $$createType25;
+        const $$createField4_0 = $$createType28;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("budgets" in $$parsedSource) {
             $$parsedSource["budgets"] = $$createField4_0($$parsedSource["budgets"]);
@@ -1389,28 +1766,31 @@ export class SessionContext {
 
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = config$0.APISelection.createFrom;
-const $$createType2 = APIProfileView.createFrom;
-const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = APISelections.createFrom;
-const $$createType5 = ModelRequestUsage.createFrom;
-const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = PDFAnchor.createFrom;
-const $$createType8 = $Create.Nullable($$createType7);
-const $$createType9 = $Create.Array($$createType7);
-const $$createType10 = PDFSource.createFrom;
-const $$createType11 = $Create.Array($$createType10);
-const $$createType12 = SessionContext.createFrom;
-const $$createType13 = ChatSessionSummary.createFrom;
-const $$createType14 = ChatMessageRecord.createFrom;
-const $$createType15 = $Create.Array($$createType14);
-const $$createType16 = InlineAnchor.createFrom;
-const $$createType17 = PDFRegion.createFrom;
-const $$createType18 = $Create.Array($$createType17);
-const $$createType19 = $Create.Array($Create.Any);
-const $$createType20 = PDFScreenshotRegion.createFrom;
+const $$createType1 = ACPAgentView.createFrom;
+const $$createType2 = $Create.Array($$createType1);
+const $$createType3 = config$0.APISelection.createFrom;
+const $$createType4 = APIProfileView.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = APISelections.createFrom;
+const $$createType7 = ModelRequestUsage.createFrom;
+const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = PDFAnchor.createFrom;
+const $$createType10 = $Create.Nullable($$createType9);
+const $$createType11 = $Create.Array($$createType9);
+const $$createType12 = PDFSource.createFrom;
+const $$createType13 = $Create.Array($$createType12);
+const $$createType14 = SessionContext.createFrom;
+const $$createType15 = ChatSessionSummary.createFrom;
+const $$createType16 = ChatMessageRecord.createFrom;
+const $$createType17 = $Create.Array($$createType16);
+const $$createType18 = AgentInfo.createFrom;
+const $$createType19 = InlineAnchor.createFrom;
+const $$createType20 = PDFRegion.createFrom;
 const $$createType21 = $Create.Array($$createType20);
 const $$createType22 = $Create.Array($Create.Any);
-const $$createType23 = PDFLocation.createFrom;
-const $$createType24 = $Create.Nullable($$createType23);
+const $$createType23 = PDFScreenshotRegion.createFrom;
+const $$createType24 = $Create.Array($$createType23);
 const $$createType25 = $Create.Array($Create.Any);
+const $$createType26 = PDFLocation.createFrom;
+const $$createType27 = $Create.Nullable($$createType26);
+const $$createType28 = $Create.Array($Create.Any);

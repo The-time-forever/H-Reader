@@ -27,10 +27,14 @@
             <SettingsMenu
               v-model:open="settingsOpen"
               :settings="apiSettings"
+              :acp-settings="acpSettings"
               :loading="settingsLoading"
               :saving="settingsSaving"
               :error="settingsError"
               :save-profile="saveApiProfile"
+              :save-acp-agent="saveAcpAgent"
+              :delete-acp-agent="deleteAcpAgent"
+              :set-default-acp-agent="setDefaultAcpAgent"
               :update="update"
               @check-update="checkUpdate"
               @show-update="updateOpen = true"
@@ -130,7 +134,7 @@
       <main class="main-content content-pane">
         <Bookshelf 
           v-show="view === 'library'" 
-          :has-api-key="hasAnyApiKey"
+          :has-api-key="hasAiProvider"
           @select="openBook" 
           @settings-opened="toggleSettings"
         />
@@ -163,6 +167,7 @@
           :book-key="chatScopeKey"
           :reader-ref="readerRef"
           :api-settings="apiSettings"
+          :acp-settings="acpSettings"
           :saving-api-settings="settingsSaving"
           :save-sidebar-model="saveSidebarModel"
         />
@@ -272,15 +277,19 @@ const { update, updateOpen, checkUpdate, installUpdate, openUpdateRelease } = us
  */
 const {
   apiSettings,
+  acpSettings,
   settingsOpen,
   settingsLoading,
   settingsSaving,
   settingsError,
-  loadApiSettings,
+  loadSettings,
   toggleSettings,
   saveApiProfile,
   saveApiSelections,
   saveSidebarModel,
+  saveAcpAgent,
+  deleteAcpAgent,
+  setDefaultAcpAgent,
 } = useAppSettings({ chatService: ChatService });
 
 /**
@@ -356,13 +365,15 @@ const workspaceStyle = computed(() => ({
   '--chat-panel-width': `${chatPanelWidth.value}px`,
 }));
 
-const hasAnyApiKey = computed(() => apiSettings.value.profiles.some(profile => profile.hasKey));
+const hasAiProvider = computed(() =>
+  apiSettings.value.profiles.some(profile => profile.hasKey) || acpSettings.value.agents.length > 0
+);
 
 const chatScopeType = computed(() => (view.value === 'reader' ? 'book' : 'library'));
 const chatScopeKey = computed(() => (view.value === 'reader' ? currentBookPath.value : 'library'));
 
 onMounted(() => {
-  void loadApiSettings();
+  void loadSettings();
   void checkUpdate();
   if (toastRef.value) setToastInstance(toastRef.value);
   if (imagePreviewRef.value) setPreviewInstance(imagePreviewRef.value);

@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"embed"
 	_ "embed"
+	"fmt"
+	"hreader/services/acp"
 	"hreader/services/book"
 	"hreader/services/chat"
 	"hreader/services/dictionary"
@@ -43,6 +46,16 @@ func init() {
 }
 
 func main() {
+	// ACP agents launch this executable as a per-session, read-only PDF MCP
+	// server. Handle that before any Wails or GUI initialization.
+	if acp.IsMCPBridgeArgs(os.Args[1:]) {
+		if err := acp.RunMCPBridge(context.Background(), os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	if installing, err := update.RunInstaller(os.Args[1:]); installing {
 		if err != nil {
 			log.Fatal(err)

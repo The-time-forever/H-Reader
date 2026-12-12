@@ -43,6 +43,13 @@ func (c *ChatService) ListSessions(scopeType, bookPath string) ([]ChatSessionSum
 	if err != nil {
 		return nil, err
 	}
+	for i := range idx.Sessions {
+		if idx.Sessions[i].Agent.Kind == "" {
+			idx.Sessions[i].Agent = AgentInfo{
+				Kind: agentKindBuiltin, Name: "H-Reader 内置", Pinned: idx.Sessions[i].MessageCount > 0,
+			}
+		}
+	}
 
 	return idx.Sessions, nil
 }
@@ -64,6 +71,16 @@ func (c *ChatService) ListSessions(scopeType, bookPath string) ([]ChatSessionSum
 //   - 新创建的会话摘要
 //   - 错误信息（如果文件写入失败）
 func (c *ChatService) CreateSession(scopeType, bookPath, title string) (ChatSessionSummary, error) {
+	return c.createSession(scopeType, bookPath, title, nil)
+}
+
+// CreateSessionWithAgent creates a chat with an explicit agent selection.
+// The shared configured default is used by CreateSession.
+func (c *ChatService) CreateSessionWithAgent(scopeType, bookPath, title string, choice AgentChoice) (ChatSessionSummary, error) {
+	return c.createSession(scopeType, bookPath, title, &choice)
+}
+
+func (c *ChatService) createSession(scopeType, bookPath, title string, choice *AgentChoice) (ChatSessionSummary, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -74,6 +91,14 @@ func (c *ChatService) CreateSession(scopeType, bookPath, title string) (ChatSess
 
 	if err := ensureDir(scope.sessionsDir()); err != nil {
 		return ChatSessionSummary{}, err
+	}
+
+	agent := c.defaultAgentChoiceLocked()
+	if choice != nil {
+		agent, err = c.normalizeAgentChoice(*choice)
+		if err != nil {
+			return ChatSessionSummary{}, err
+		}
 	}
 
 	now := time.Now().Format(time.RFC3339)
@@ -94,6 +119,8 @@ func (c *ChatService) CreateSession(scopeType, bookPath, title string) (ChatSess
 		UpdatedAt:          now,
 		MessageCount:       0,
 		LastMessagePreview: "",
+		AgentKind:          agent.Kind,
+		AgentProfileID:     agent.ProfileID,
 		LLMStateJSON:       "",
 		Messages:           []ChatMessageRecord{},
 	}
@@ -107,7 +134,7 @@ func (c *ChatService) CreateSession(scopeType, bookPath, title string) (ChatSess
 		return ChatSessionSummary{}, err
 	}
 
-	summary := summaryFromStoredSession(stored)
+	summary := c.summaryFromStoredSession(stored)
 	upsertSessionSummary(idx, summary)
 	if err := c.saveScopeIndex(scope, idx); err != nil {
 		return ChatSessionSummary{}, err
@@ -142,7 +169,7 @@ func (c *ChatService) LoadSession(scopeType, bookPath, sessionID string) (ChatSe
 
 	detail := ChatSessionDetail{
 		Context:  c.sessionContext(stored),
-		Summary:  summaryFromStoredSession(stored),
+		Summary:  c.summaryFromStoredSession(stored),
 		Messages: stored.Messages,
 		LLMState: stored.LLMStateJSON,
 	}
@@ -172,6 +199,7 @@ func (c *ChatService) DeleteSession(scopeType, bookPath, sessionID string) error
 		return err
 	}
 
+	c.closeACPConnectionLocked(acpSessionKey(scope, sessionID))
 	return c.deleteStoredSession(scope, sessionID)
 }
 
@@ -191,6 +219,7 @@ func (c *ChatService) DeleteEmptySession(scopeType, bookPath, sessionID string) 
 	if stored != nil && (len(stored.Messages) > 0 || stored.MessageCount > 0) {
 		return false, nil
 	}
+	c.closeACPConnectionLocked(acpSessionKey(scope, sessionID))
 	if err := c.deleteStoredSession(scope, sessionID); err != nil {
 		return false, err
 	}
@@ -290,6 +319,9 @@ func (c *ChatService) rollbackSessionMessages(scopeType, bookPath, sessionID str
 	stored, err := c.loadStoredSession(scope, sessionID)
 	if err != nil {
 		return 0, err
+	}
+	if strings.EqualFold(stored.AgentKind, agentKindACP) {
+		return 0, errors.New("外部 Agent 会话不支持编辑或回滚，请继续对话或开始新会话")
 	}
 
 	// 恢复 TracedConversation

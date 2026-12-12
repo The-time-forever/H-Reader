@@ -8,13 +8,20 @@ export {
 };
 
 export {
+    ACPAgentInput,
+    ACPAgentView,
+    ACPSettingsView,
+    ACPTestResult,
     APIProfileInput,
     APIProfileView,
     APISelections,
     APISettingsView,
+    AgentChoice,
+    AgentInfo,
     ChatMessageRecord,
     ChatSessionDetail,
     ChatSessionSummary,
+    CodexACPDetection,
     InlineAnchor,
     InlineConversation,
     InlineConversationMarker,

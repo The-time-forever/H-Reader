@@ -16,6 +16,7 @@ import (
 type Config struct {
 	LibrarySettings
 	API     *APISettings `json:"api,omitempty"`
+	ACP     *ACPSettings `json:"acp,omitempty"`
 	loadErr error
 }
 
