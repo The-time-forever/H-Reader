@@ -126,10 +126,10 @@
             <button v-if="item.local?.ready && !localAgentFor(item, agents)" class="settings-button secondary" type="button" :disabled="saving" @click="connectLocal(item)">
               连接本机安装
             </button>
-            <button v-if="catalogInstallAction(item) === 'install'" class="settings-button primary" type="button" :disabled="saving" @click="installAgent(item)">
+            <button v-if="catalogInstallAction(item) === 'install'" class="settings-button primary" type="button" :disabled="saving" @click="installAgent(item.id)">
               安装
             </button>
-            <button v-else-if="catalogInstallAction(item) === 'reinstall'" class="settings-button secondary" type="button" :disabled="saving" @click="installAgent(item)">
+            <button v-else-if="catalogInstallAction(item) === 'reinstall'" class="settings-button secondary" type="button" :disabled="saving" @click="installAgent(item.id)">
               重新安装
             </button>
             <button v-if="item.installed && item.installedReady && item.updateAvailable && installedAgentFor(item, agents)" class="settings-button primary" type="button" :disabled="saving" @click="updateCatalogAgent(item)">
@@ -370,8 +370,8 @@ async function runRegistryOperation(registryID, preparingMessage, doneMessage, o
   return ok;
 }
 
-async function installAgent(item) {
-  return runRegistryOperation(item.id, '正在准备安装', '安装完成', () => props.installAcpAgent(item.id));
+async function installAgent(registryID) {
+  return runRegistryOperation(registryID, '正在准备安装', '安装完成', () => props.installAcpAgent(registryID));
 }
 
 async function runUpdate(agentID, registryID) {
@@ -389,7 +389,7 @@ async function updateAgent(agent) {
 }
 
 async function reinstallAgent(agent) {
-  await installAgent({ id: agent.registryId });
+  await installAgent(agent.registryId);
 }
 
 async function cancelInstall(item) {
