@@ -157,6 +157,7 @@ type Store struct {
 	node           func() (NodeRuntime, bool)
 	installPackage func(context.Context, string, string) error
 	githubDigest   GitHubDigestResolver
+	githubAPIBase  string
 }
 
 // GitHubDigestResolver tries to find a checksum for a GitHub release asset.
@@ -196,16 +197,21 @@ func WithGitHubDigestResolver(resolve GitHubDigestResolver) Option {
 	return func(s *Store) { s.githubDigest = resolve }
 }
 
+// WithGitHubAPIBase points digest lookups at a local server in tests.
+func WithGitHubAPIBase(base string) Option {
+	return func(s *Store) { s.githubAPIBase = base }
+}
+
 // NewStore creates a store rooted at dir. The directory holds the cached
 // index and app-managed agent versions.
 func NewStore(dir string, options ...Option) *Store {
 	store := &Store{
-		root:         dir,
-		indexURL:     IndexURL,
-		client:       &http.Client{},
-		now:          time.Now,
-		node:         FindNodeRuntime,
-		githubDigest: githubReleaseAssetSHA256,
+		root:          dir,
+		indexURL:      IndexURL,
+		client:        &http.Client{},
+		now:           time.Now,
+		node:          FindNodeRuntime,
+		githubAPIBase: "https://api.github.com",
 	}
 	for _, option := range options {
 		option(store)

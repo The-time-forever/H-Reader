@@ -11,22 +11,21 @@ import (
 	"time"
 )
 
-// githubAPIBase is a package variable so tests can point the digest lookup at
-// a local server without reaching GitHub.
-var githubAPIBase = "https://api.github.com"
-
 // githubReleaseAssetSHA256 looks up the SHA-256 digest GitHub stores for a
 // release asset. The registry omits checksums for some entries; this is the
 // same fallback Zed uses before deciding to install without verification.
-func githubReleaseAssetSHA256(ctx context.Context, archiveURL string) (string, bool) {
+func githubReleaseAssetSHA256(ctx context.Context, client *http.Client, apiBase, archiveURL string) (string, bool) {
 	owner, repo, tag, asset, ok := githubReleaseParts(archiveURL)
 	if !ok {
 		return "", false
 	}
+	if client == nil {
+		client = http.DefaultClient
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	requestURL := fmt.Sprintf("%s/repos/%s/%s/releases/tags/%s",
-		strings.TrimRight(githubAPIBase, "/"),
+		strings.TrimRight(apiBase, "/"),
 		url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(tag))
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
 	if err != nil {
@@ -34,7 +33,7 @@ func githubReleaseAssetSHA256(ctx context.Context, archiveURL string) (string, b
 	}
 	request.Header.Set("Accept", "application/vnd.github+json")
 	request.Header.Set("User-Agent", "H-Reader ACP registry")
-	response, err := http.DefaultClient.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		return "", false
 	}

@@ -369,18 +369,28 @@ func TestGitHubReleaseDigestLookup(t *testing.T) {
 		_, _ = response.Write([]byte(`{"assets":[{"name":"agent.zip","digest":"sha256:` + strings.Repeat("A", 64) + `"}]}`))
 	}))
 	defer server.Close()
-	previous := githubAPIBase
-	githubAPIBase = server.URL
-	t.Cleanup(func() { githubAPIBase = previous })
 
-	digest, ok := githubReleaseAssetSHA256(context.Background(),
+	digest, ok := githubReleaseAssetSHA256(context.Background(), server.Client(), server.URL,
 		"https://github.com/owner/repo/releases/download/v1.0.0/agent.zip")
 	if !ok || digest != strings.Repeat("a", 64) {
 		t.Fatalf("unexpected digest: %q, %v", digest, ok)
 	}
-	if _, ok := githubReleaseAssetSHA256(context.Background(),
+	if _, ok := githubReleaseAssetSHA256(context.Background(), server.Client(), server.URL,
 		"https://github.com/owner/repo/releases/download/v1.0.0/missing.zip"); ok {
 		t.Fatal("missing asset received a digest")
+	}
+}
+
+func TestStoreGitHubDigestUsesInjectedClient(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		_, _ = response.Write([]byte(`{"assets":[{"name":"agent.zip","digest":"sha256:` + strings.Repeat("b", 64) + `"}]}`))
+	}))
+	defer server.Close()
+	store := NewStore(t.TempDir(), WithHTTPClient(server.Client()), WithGitHubAPIBase(server.URL))
+	digest, ok := store.resolveGitHubDigest(context.Background(),
+		"https://github.com/owner/repo/releases/download/v1.0.0/agent.zip")
+	if !ok || digest != strings.Repeat("b", 64) {
+		t.Fatalf("store did not use its injected client: %q, %v", digest, ok)
 	}
 }
 

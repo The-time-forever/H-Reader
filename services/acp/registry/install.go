@@ -134,8 +134,8 @@ func (s *Store) installBinary(ctx context.Context, agent Agent, target BinaryTar
 		return existing, nil
 	}
 	checksum := strings.TrimSpace(target.SHA256)
-	if checksum == "" && s.githubDigest != nil {
-		if digest, ok := s.githubDigest(ctx, target.Archive); ok {
+	if checksum == "" {
+		if digest, ok := s.resolveGitHubDigest(ctx, target.Archive); ok {
 			checksum = strings.TrimSpace(digest)
 		}
 	}
@@ -246,6 +246,17 @@ func (s *Store) resolveNode() (NodeRuntime, bool) {
 		return FindNodeRuntime()
 	}
 	return s.node()
+}
+
+func (s *Store) resolveGitHubDigest(ctx context.Context, archiveURL string) (string, bool) {
+	if s.githubDigest != nil {
+		return s.githubDigest(ctx, archiveURL)
+	}
+	base := s.githubAPIBase
+	if base == "" {
+		base = "https://api.github.com"
+	}
+	return githubReleaseAssetSHA256(ctx, s.client, base, archiveURL)
 }
 
 func (s *Store) runPackageInstall(ctx context.Context, filesDir, spec string) error {
