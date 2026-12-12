@@ -20,7 +20,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"sort"
 	"strings"
 	"time"
 )
@@ -39,8 +38,6 @@ var (
 	ErrNotInstalled = errors.New("外部 Agent 尚未安装或安装不完整")
 	// ErrInstallCancelled is returned when the user cancels an installation.
 	ErrInstallCancelled = errors.New("安装已取消")
-	// ErrInsecureArchive rejects installs without a published checksum.
-	ErrInsecureArchive = errors.New("目录未提供 SHA-256 校验值，已停止安装")
 )
 
 const installRecordName = "install.json"
@@ -57,10 +54,12 @@ type InstallRecord struct {
 	NodeEntry     string            `json:"node_entry,omitempty"`
 	Args          []string          `json:"args,omitempty"`
 	Env           map[string]string `json:"env,omitempty"`
+	Unverified    bool              `json:"unverified,omitempty"`
 	InstalledAt   time.Time         `json:"installed_at"`
 }
 
-// InstallResult is a verified launch command for a managed installation.
+// InstallResult is a launch command for a managed installation. Unverified is
+// true when the registry and GitHub provided no checksum.
 type InstallResult struct {
 	AgentID      string
 	Name         string
@@ -70,6 +69,7 @@ type InstallResult struct {
 	Args         []string
 	Env          map[string]string
 	Root         string
+	Unverified   bool
 	InstalledAt  time.Time
 }
 
@@ -126,9 +126,6 @@ func (s *Store) installBinary(ctx context.Context, agent Agent, target BinaryTar
 	if strings.TrimSpace(target.Archive) == "" {
 		return InstallResult{}, errors.New("目录条目缺少下载地址")
 	}
-	if strings.TrimSpace(target.SHA256) == "" {
-		return InstallResult{}, ErrInsecureArchive
-	}
 	if !LaunchesDirectly(target.Cmd) {
 		return InstallResult{}, errors.New("此平台的启动命令是命令行脚本，首版暂不支持；请手动添加 Agent")
 	}
@@ -136,6 +133,16 @@ func (s *Store) installBinary(ctx context.Context, agent Agent, target BinaryTar
 		reporter.report(PhaseActivate, 100, "已安装")
 		return existing, nil
 	}
+	checksum := strings.TrimSpace(target.SHA256)
+	if checksum == "" && s.githubDigest != nil {
+		if digest, ok := s.githubDigest(ctx, target.Archive); ok {
+			checksum = strings.TrimSpace(digest)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return InstallResult{}, ErrInstallCancelled
+	}
+	unverified := checksum == ""
 	staging, err := s.newStagingDir()
 	if err != nil {
 		return InstallResult{}, err
@@ -149,9 +156,13 @@ func (s *Store) installBinary(ctx context.Context, agent Agent, target BinaryTar
 	}); err != nil {
 		return InstallResult{}, err
 	}
-	reportContext(ctx, reporter, PhaseVerify, 62, "正在校验文件完整性")
-	if err := verifySHA256(archivePath, target.SHA256); err != nil {
-		return InstallResult{}, err
+	if unverified {
+		reportContext(ctx, reporter, PhaseVerify, 62, "目录未提供 SHA-256，跳过完整性校验")
+	} else {
+		reportContext(ctx, reporter, PhaseVerify, 62, "正在校验文件完整性")
+		if err := verifySHA256(archivePath, checksum); err != nil {
+			return InstallResult{}, err
+		}
 	}
 	reportContext(ctx, reporter, PhaseExtract, 72, "正在解包")
 	filesDir := filepath.Join(staging, "files")
@@ -173,7 +184,7 @@ func (s *Store) installBinary(ctx context.Context, agent Agent, target BinaryTar
 	record := InstallRecord{
 		SchemaVersion: 1, AgentID: agent.ID, Name: agent.Name, Version: agent.Version,
 		Distribution: KindBinary, Executable: relative, Args: append([]string{}, target.Args...),
-		Env: cloneEnv(target.Env), InstalledAt: s.now().UTC(),
+		Env: cloneEnv(target.Env), Unverified: unverified, InstalledAt: s.now().UTC(),
 	}
 	reportContext(ctx, reporter, PhaseActivate, 96, "正在启用 "+agent.Version)
 	return s.activate(ctx, staging, record)
@@ -357,6 +368,7 @@ func (s *Store) Resolve(agentID, version string) (InstallResult, error) {
 		AgentID: record.AgentID, Name: record.Name, Version: record.Version,
 		Distribution: record.Distribution, Root: dir, InstalledAt: record.InstalledAt,
 		Env: cloneEnv(record.Env), Args: append([]string{}, record.Args...),
+		Unverified: record.Unverified,
 	}
 	switch record.Distribution {
 	case KindBinary:
@@ -381,6 +393,27 @@ func (s *Store) Resolve(agentID, version string) (InstallResult, error) {
 	default:
 		return InstallResult{}, ErrNotInstalled
 	}
+}
+
+// FilesPresent reports whether a version's recorded payload still exists. It
+// does not require Node.js or any other runtime.
+func (s *Store) FilesPresent(agentID, version string) bool {
+	if !safeSegment(agentID) || !safeSegment(version) {
+		return false
+	}
+	dir := s.versionDir(agentID, version)
+	data, err := os.ReadFile(filepath.Join(dir, installRecordName))
+	if err != nil {
+		return false
+	}
+	var record InstallRecord
+	if err := json.Unmarshal(data, &record); err != nil {
+		return false
+	}
+	if record.AgentID != agentID || record.Version != version {
+		return false
+	}
+	return installationFilesValid(dir, record)
 }
 
 // RemoveVersion deletes one managed version. The active configuration must be
@@ -826,70 +859,14 @@ func npmPackageName(spec string) string {
 	return spec
 }
 
-type packageManifest struct {
-	Name    string      `json:"name"`
-	Version string      `json:"version"`
-	Main    string      `json:"main"`
-	Bin     packageBins `json:"bin"`
-}
-
-type packageBins map[string]string
-
-func (b *packageBins) UnmarshalJSON(data []byte) error {
-	if string(data) == "null" {
-		*b = nil
-		return nil
-	}
-	var single string
-	if err := json.Unmarshal(data, &single); err == nil {
-		*b = packageBins{"": single}
-		return nil
-	}
-	var multiple map[string]string
-	if err := json.Unmarshal(data, &multiple); err != nil {
-		return err
-	}
-	*b = multiple
-	return nil
-}
-
 func packageEntry(filesDir, packageDir string) (string, string, error) {
-	data, err := os.ReadFile(filepath.Join(packageDir, "package.json"))
+	manifest, err := readPackageManifest(packageDir)
 	if err != nil {
 		return "", "", fmt.Errorf("读取 npm 包信息失败：%w", err)
 	}
-	var manifest packageManifest
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		return "", "", fmt.Errorf("解析 npm 包信息失败：%w", err)
-	}
-	var entry string
-	if len(manifest.Bin) == 1 {
-		for _, value := range manifest.Bin {
-			entry = value
-		}
-	}
-	if entry == "" {
-		preferred := path.Base(filepath.ToSlash(packageDir))
-		if value, ok := manifest.Bin[preferred]; ok {
-			entry = value
-		}
-	}
-	if entry == "" && len(manifest.Bin) > 0 {
-		keys := make([]string, 0, len(manifest.Bin))
-		for key := range manifest.Bin {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		entry = manifest.Bin[keys[0]]
-	}
-	if entry == "" {
-		entry = manifest.Main
-	}
+	entry := manifestEntryPath(packageDir, manifest)
 	if entry == "" {
 		return "", "", errors.New("npm 包没有提供可启动的入口文件")
-	}
-	if !filepath.IsAbs(entry) {
-		entry = filepath.Join(packageDir, filepath.FromSlash(unixSlash(entry)))
 	}
 	info, err := os.Stat(entry)
 	if err != nil || !info.Mode().IsRegular() {

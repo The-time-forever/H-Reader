@@ -64,7 +64,6 @@ export function useAppSettings({ chatService }) {
   };
 
   const saveAcpAgent = (agent) => save(() => chatService.SaveACPAgent(agent));
-  const deleteAcpAgent = (id) => save(() => chatService.DeleteACPAgent(id));
   const removeAcpAgent = (id) => run(() => chatService.RemoveACPAgent(id), '移除失败：');
   const setDefaultAcpAgent = (id) => save(() => chatService.SetDefaultACPProfile(id));
   const installAcpAgent = (id) => run(() => chatService.InstallACPAgent(id), '安装失败：');
@@ -85,7 +84,6 @@ export function useAppSettings({ chatService }) {
     saveApiSelections,
     saveSidebarModel,
     saveAcpAgent,
-    deleteAcpAgent,
     removeAcpAgent,
     setDefaultAcpAgent,
     installAcpAgent,

@@ -90,6 +90,33 @@ func TestACPRegistryInstallLaunchUpdateAndRemove(t *testing.T) {
 		t.Fatalf("unexpected resolved executable: %+v", agent)
 	}
 
+	// A managed version whose files disappeared must be repairable from the
+	// catalog card instead of forcing remove-then-install.
+	if err := os.RemoveAll(filepath.Join(storeRoot, "agents", "codex-acp", "9.9.9")); err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := service.ListACPRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var codexItem *ACPCatalogAgentView
+	for index := range catalog.Agents {
+		if catalog.Agents[index].ID == "codex-acp" {
+			codexItem = &catalog.Agents[index]
+			break
+		}
+	}
+	if codexItem == nil || !codexItem.Installed || codexItem.InstalledReady {
+		t.Fatalf("broken managed install was not reported: %+v", codexItem)
+	}
+	settings, err = service.InstallACPAgent("codex-acp")
+	if err != nil {
+		t.Fatalf("reinstall failed: %v", err)
+	}
+	if settings.Agents[0].Status != "ready" {
+		t.Fatalf("reinstalled agent is not ready: %+v", settings.Agents[0])
+	}
+
 	result, err := service.TestACPSavedAgent(agent.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -267,18 +294,141 @@ func TestACPRegistryRejectsDuplicateInstall(t *testing.T) {
 		Cmd: "./" + binaryName, Args: []string{"--mode=basic"},
 	}}
 	firstDone := make(chan error, 1)
+	ctx, done, err := service.beginACPOperation(agent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	go func() {
-		_, err := service.runRegistryInstall(agent, target, service.acpRegistry)
+		defer done()
+		_, err := service.runRegistryInstall(ctx, agent, target, service.acpRegistry)
 		firstDone <- err
 	}()
 	<-requestStarted
-	if _, err := service.runRegistryInstall(agent, target, service.acpRegistry); err == nil ||
+	if _, _, err := service.beginACPOperation(agent.ID); err == nil ||
 		!strings.Contains(err.Error(), "正在安装") {
 		t.Fatalf("duplicate install was not rejected: %v", err)
 	}
 	releaseAll()
 	if err := <-firstDone; err != nil {
 		t.Fatalf("first install failed: %v", err)
+	}
+	service.ServiceShutdown()
+}
+
+func TestACPInstallCancelDuringCatalogFetch(t *testing.T) {
+	started := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		started <- struct{}{}
+		<-request.Context().Done()
+	}))
+	defer server.Close()
+
+	service := newACPTestService(t)
+	service.acpRegistry = registry.NewStore(t.TempDir(),
+		registry.WithIndexURL(server.URL), registry.WithHTTPClient(server.Client()))
+	type outcome struct {
+		settings ACPSettingsView
+		err      error
+	}
+	results := make(chan outcome, 1)
+	go func() {
+		settings, err := service.InstallACPAgent("codex-acp")
+		results <- outcome{settings: settings, err: err}
+	}()
+	<-started
+	if err := service.CancelACPAgentInstall("codex-acp"); err != nil {
+		t.Fatalf("cancel during catalog fetch failed: %v", err)
+	}
+	result := <-results
+	if result.err == nil || !strings.Contains(result.err.Error(), "取消") {
+		t.Fatalf("unexpected cancellation result: %v", result.err)
+	}
+	if agents := service.GetACPSettings().Agents; len(agents) != 0 {
+		t.Fatalf("cancelled install published an agent: %+v", agents)
+	}
+	service.ServiceShutdown()
+}
+
+func TestACPCatalogMarksMissingChecksumInstallable(t *testing.T) {
+	index := registry.Index{Version: "1.0.0", Agents: []registry.Agent{{
+		ID: "unchecked", Name: "Unchecked", Version: "1.0.0",
+		Distribution: registry.Distribution{Binary: map[string]registry.BinaryTarget{
+			registry.PlatformKey(): {Archive: "https://example.test/agent.zip", Cmd: "./agent.exe"},
+		}},
+	}}}
+	data, err := json.Marshal(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		_, _ = response.Write(data)
+	}))
+	defer server.Close()
+	service := newACPTestService(t)
+	service.acpRegistry = registry.NewStore(t.TempDir(),
+		registry.WithIndexURL(server.URL), registry.WithHTTPClient(server.Client()))
+	catalog, err := service.ListACPRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(catalog.Agents) != 1 {
+		t.Fatalf("unexpected catalog: %+v", catalog.Agents)
+	}
+	entry := catalog.Agents[0]
+	if !entry.Installable || entry.ChecksumAvailable {
+		t.Fatalf("missing checksum should stay installable and be flagged: %+v", entry)
+	}
+	service.ServiceShutdown()
+}
+
+func TestACPSessionStatusAfterSuccessfulTurn(t *testing.T) {
+	peer, _ := buildACPTestBinaries(t)
+	service := newACPTestService(t)
+	profileID := saveACPTestAgent(t, service, peer, "basic", filepath.Join(t.TempDir(), "status.jsonl"))
+	if settings := service.GetACPSettings(); len(settings.Agents) != 1 || settings.Agents[0].SessionReady {
+		t.Fatalf("session status started ready: %+v", settings.Agents)
+	}
+	summary, err := service.CreateSessionWithAgent("library", "", "Status chat", AgentChoice{Kind: "acp", ProfileID: profileID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := captureEvents(service, nil)
+	if err := service.StreamSessionQuestion("library", "", summary.SessionID, "status question", nil, "status-turn"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := waitStreamResult(t, events, "status-turn"); err != nil {
+		t.Fatal(err)
+	}
+	settings := service.GetACPSettings()
+	if len(settings.Agents) != 1 || !settings.Agents[0].SessionReady {
+		t.Fatalf("successful turn did not mark the session ready: %+v", settings.Agents)
+	}
+	service.ServiceShutdown()
+}
+
+func TestACPSaveLocalAgentPreservesSource(t *testing.T) {
+	service := newACPTestService(t)
+	if err := service.config.UpdateACPSettings(func(settings *config.ACPSettings) error {
+		settings.Agents = []config.ACPAgentConfig{{
+			ID: "local-agent", Name: "OpenCode", Source: config.ACPAgentSourceLocal,
+			RegistryID: "opencode", Executable: "opencode", Args: []string{"acp"},
+		}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := service.SaveACPAgent(ACPAgentInput{
+		ID: "local-agent", Name: "OpenCode edited", Executable: "opencode-custom", Args: []string{"acp", "--verbose"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(settings.Agents) != 1 {
+		t.Fatalf("unexpected agents: %+v", settings.Agents)
+	}
+	agent := settings.Agents[0]
+	if agent.Source != "local" || agent.RegistryID != "opencode" {
+		t.Fatalf("local source was lost: %+v", agent)
 	}
 	service.ServiceShutdown()
 }
@@ -384,11 +534,8 @@ func TestACPConnectLocalRequiresAdapter(t *testing.T) {
 	t.Setenv("NPM_CONFIG_PREFIX", filepath.Join(dir, "empty-prefix"))
 
 	service := newACPTestService(t)
-	discovery, err := service.GetACPLocalDiscovery("codex-acp")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if discovery.Ready || discovery.CLI == nil || !strings.Contains(discovery.Message, "需要 ACP 适配器") {
+	discovery := registry.DetectLocal("codex-acp")
+	if discovery.Ready || len(discovery.CLI) == 0 || !strings.Contains(discovery.CLIHint, "需要 ACP 适配器") {
 		t.Fatalf("plain CLI was not reported correctly: %+v", discovery)
 	}
 	if _, err := service.ConnectACPLocalAgent("codex-acp"); err == nil {

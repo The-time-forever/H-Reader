@@ -63,3 +63,4 @@
 - 设置页拆出 `frontend/src/features/settings/AgentSettings.vue`，显示已添加项、平台筛选目录、本机候选、安装进度和自定义表单。
 - Windows 已完成 `go test ./...`、前端测试、Wails bindings 生成和 `bin/hreader.exe` 构建。Codex npm 包与 OpenCode Windows 原生包在真实目录上完成安装和 ACP 握手验证。桌面设置、目录安装、本机连接、Agent 选择器和 OpenCode 消息发送已通过 UI 自动化实测；Codex 真实登录发问仍需人工验收。
 - OpenCode ACP `2.5.1` 已完成真实发问验收：单轮回答、同会话多轮上下文、H-Reader 重启后 `session/resume`、取消后继续使用均通过。真实书籍会话中 OpenCode 通过现有 MCP 桥调用 `search_pdf`，返回并保存了 `[S1]` 引用。右侧栏 UI 也已实际发送消息并显示流式回答。对应可选 QA 用例为 `TestRealOpenCodePrompt`、`TestRealOpenCodeCancelAndContinue` 和 `TestRealOpenCodePDFTools`。
+- 评审修复：缺失 SHA-256 时按 Zed 的方式处理（有校验值强制校验，缺失时尝试 GitHub Release digest，仍无则允许安装并标记未校验）；损坏的托管版本可直接重新安装；目录默认展示全部平台条目；设置页分别显示握手、登录方式、会话状态和未校验状态；本机连接条目编辑后保留来源。

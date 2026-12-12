@@ -98,6 +98,27 @@ type Target struct {
 	UVX    UVXDistribution
 }
 
+// ChecksumAvailable reports whether the registry published an archive
+// checksum. npm installations rely on npm's own package integrity instead.
+func (t Target) ChecksumAvailable() bool {
+	switch t.Kind {
+	case KindBinary:
+		return strings.TrimSpace(t.Binary.SHA256) != ""
+	case KindNPX:
+		return true
+	default:
+		return false
+	}
+}
+
+// DirectlyLaunchable reports whether the target starts without a shell.
+func (t Target) DirectlyLaunchable() bool {
+	if t.Kind != KindBinary {
+		return t.Kind == KindNPX || t.Kind == KindUVX
+	}
+	return LaunchesDirectly(t.Binary.Cmd)
+}
+
 // Catalog is a loaded index and its cache state.
 type Catalog struct {
 	Index     Index
@@ -119,7 +140,11 @@ type Store struct {
 	now            func() time.Time
 	node           func() (NodeRuntime, bool)
 	installPackage func(context.Context, string, string) error
+	githubDigest   GitHubDigestResolver
 }
+
+// GitHubDigestResolver tries to find a checksum for a GitHub release asset.
+type GitHubDigestResolver func(context.Context, string) (string, bool)
 
 // Option customizes a Store. Tests use these to avoid network and the real
 // user configuration directory.
@@ -150,15 +175,21 @@ func WithPackageInstaller(install func(context.Context, string, string) error) O
 	return func(s *Store) { s.installPackage = install }
 }
 
+// WithGitHubDigestResolver overrides GitHub release digest lookup in tests.
+func WithGitHubDigestResolver(resolve GitHubDigestResolver) Option {
+	return func(s *Store) { s.githubDigest = resolve }
+}
+
 // NewStore creates a store rooted at dir. The directory holds the cached
 // index and app-managed agent versions.
 func NewStore(dir string, options ...Option) *Store {
 	store := &Store{
-		root:     dir,
-		indexURL: IndexURL,
-		client:   &http.Client{},
-		now:      time.Now,
-		node:     FindNodeRuntime,
+		root:         dir,
+		indexURL:     IndexURL,
+		client:       &http.Client{},
+		now:          time.Now,
+		node:         FindNodeRuntime,
+		githubDigest: githubReleaseAssetSHA256,
 	}
 	for _, option := range options {
 		option(store)
@@ -169,10 +200,19 @@ func NewStore(dir string, options ...Option) *Store {
 // DefaultRoot returns the application data directory for managed agents.
 func DefaultRoot() (string, error) {
 	base, err := os.UserConfigDir()
+	cache, cacheErr := os.UserCacheDir()
+	return defaultRootFrom(base, err, cache, cacheErr)
+}
+
+func defaultRootFrom(base string, err error, cache string, cacheErr error) (string, error) {
 	if err != nil || strings.TrimSpace(base) == "" {
-		if cache, cacheErr := os.UserCacheDir(); cacheErr == nil && strings.TrimSpace(cache) != "" {
+		if err == nil {
+			err = errors.New("用户配置目录为空")
+		}
+		if cacheErr == nil && strings.TrimSpace(cache) != "" {
 			return filepath.Join(cache, "hreader", "acp"), nil
-		} else if cacheErr != nil {
+		}
+		if cacheErr != nil {
 			err = cacheErr
 		}
 		return "", fmt.Errorf("定位 ACP 安装目录失败：%w", err)
@@ -199,36 +239,28 @@ func (s *Store) LoadCatalog(ctx context.Context) (Catalog, error) {
 	if cachedOK && s.now().Sub(fetchedAt) < cacheMaxAge {
 		return Catalog{Index: cached, FetchedAt: fetchedAt, Cached: true}, nil
 	}
+	return s.fetchAndCache(ctx, cached, fetchedAt, cachedOK, "目录已读取", "无法更新 Agent 目录")
+}
+
+// RefreshCatalog always requests the stable index. On failure it keeps the
+// cached result and reports the failure through Warning.
+func (s *Store) RefreshCatalog(ctx context.Context) (Catalog, error) {
+	cached, fetchedAt, cachedOK := s.readCache()
+	return s.fetchAndCache(ctx, cached, fetchedAt, cachedOK, "目录已刷新", "刷新 Agent 目录失败")
+}
+
+func (s *Store) fetchAndCache(ctx context.Context, cached Index, fetchedAt time.Time, cachedOK bool, writeLabel, fetchLabel string) (Catalog, error) {
 	index, err := s.fetchIndex(ctx)
 	if err == nil {
 		if writeErr := s.writeCache(index); writeErr != nil {
-			return Catalog{Index: index, FetchedAt: s.now(), Warning: "目录已读取，但本地缓存写入失败：" + writeErr.Error()}, nil
+			return Catalog{Index: index, FetchedAt: s.now(), Warning: writeLabel + "，但本地缓存写入失败：" + writeErr.Error()}, nil
 		}
 		return Catalog{Index: index, FetchedAt: s.now()}, nil
 	}
 	if cachedOK {
 		return Catalog{
 			Index: cached, FetchedAt: fetchedAt, Cached: true,
-			Warning: fmt.Sprintf("无法更新 Agent 目录，正在使用 %s 的缓存。%v", fetchedAt.Local().Format("2006-01-02 15:04"), err),
-		}, nil
-	}
-	return Catalog{}, fmt.Errorf("读取 ACP Agent 目录失败：%w", err)
-}
-
-// RefreshCatalog always requests the stable index. On failure it keeps the
-// cached result and reports the failure through Warning.
-func (s *Store) RefreshCatalog(ctx context.Context) (Catalog, error) {
-	index, err := s.fetchIndex(ctx)
-	if err == nil {
-		if writeErr := s.writeCache(index); writeErr != nil {
-			return Catalog{Index: index, FetchedAt: s.now(), Warning: "目录已刷新，但本地缓存写入失败：" + writeErr.Error()}, nil
-		}
-		return Catalog{Index: index, FetchedAt: s.now()}, nil
-	}
-	if cached, fetchedAt, ok := s.readCache(); ok {
-		return Catalog{
-			Index: cached, FetchedAt: fetchedAt, Cached: true,
-			Warning: fmt.Sprintf("刷新 Agent 目录失败，继续使用 %s 的缓存：%v", fetchedAt.Local().Format("2006-01-02 15:04"), err),
+			Warning: fmt.Sprintf("%s，继续使用 %s 的缓存：%v", fetchLabel, fetchedAt.Local().Format("2006-01-02 15:04"), err),
 		}, nil
 	}
 	return Catalog{}, fmt.Errorf("读取 ACP Agent 目录失败：%w", err)

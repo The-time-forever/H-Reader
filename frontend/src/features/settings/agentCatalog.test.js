@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  catalogUpdateVersion, filterCatalogAgents, hiddenCatalogCount,
+  catalogInstallAction, catalogUpdateVersion, filterCatalogAgents,
   installedAgentFor, localAgentFor,
 } from './agentCatalog.js';
 
@@ -13,21 +13,13 @@ const catalog = [
   { id: 'installed-only', name: 'Installed Only', installed: true },
 ];
 
-test('focused catalog keeps recommended, installed and locally found entries', () => {
+test('catalog returns all platform entries and only filters when searching', () => {
   assert.deepEqual(filterCatalogAgents(catalog).map(item => item.id), [
-    'opencode', 'codex-acp', 'installed-only',
+    'opencode', 'codex-acp', 'other', 'installed-only',
   ]);
-  assert.equal(hiddenCatalogCount(catalog, filterCatalogAgents(catalog)), 1);
-  assert.equal(hiddenCatalogCount(catalog, filterCatalogAgents(catalog, { showAll: true }), { showAll: true }), 0);
-});
-
-test('catalog search matches name, id and description and falls back to a bounded list', () => {
   assert.deepEqual(filterCatalogAgents(catalog, { query: 'codex' }).map(item => item.id), ['codex-acp']);
   assert.deepEqual(filterCatalogAgents(catalog, { query: 'unrelated' }).map(item => item.id), ['other']);
   assert.deepEqual(filterCatalogAgents(catalog, { query: 'OPENCODE' }).map(item => item.id), ['opencode']);
-  const plain = Array.from({ length: 12 }, (_, index) => ({ id: `agent-${index}`, name: `Agent ${index}` }));
-  assert.equal(filterCatalogAgents(plain).length, 8);
-  assert.equal(filterCatalogAgents(plain, { showAll: true }).length, 12);
 });
 
 test('installed and locally connected entries are found by registry id', () => {
@@ -49,4 +41,11 @@ test('update version appears only for a different ready registry install', () =>
   assert.equal(catalogUpdateVersion({ source: 'registry', registryId: 'codex-acp', version: '2.0.0', status: 'ready' }, catalogAgents), '');
   assert.equal(catalogUpdateVersion({ source: 'registry', registryId: 'codex-acp', version: '1.0.0', status: 'missing' }, catalogAgents), '');
   assert.equal(catalogUpdateVersion({ source: 'local', registryId: 'opencode', version: '' }, catalogAgents), '');
+});
+
+test('install action repairs a managed entry whose files are missing', () => {
+  assert.equal(catalogInstallAction({ installable: true, installed: false }), 'install');
+  assert.equal(catalogInstallAction({ installable: true, installed: true, installedReady: true }), '');
+  assert.equal(catalogInstallAction({ installable: true, installed: true, installedReady: false }), 'reinstall');
+  assert.equal(catalogInstallAction({ installable: false, installed: true, installedReady: false }), '');
 });

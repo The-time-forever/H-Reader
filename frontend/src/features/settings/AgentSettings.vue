@@ -1,6 +1,6 @@
 <template>
   <div class="agent-settings">
-    <p v-if="error" class="settings-error" role="alert">{{ error }}</p>
+    <p v-if="error || operationError" class="settings-error" role="alert">{{ error || operationError }}</p>
     <p v-if="warning" class="settings-warning" role="status">{{ warning }}</p>
     <div v-if="activeInstall" class="settings-warning install-banner" role="status">
       <span>{{ activeInstall.message || '正在安装…' }}（{{ progressPercent(activeInstall.registryId) }}）</span>
@@ -26,13 +26,20 @@
             </div>
             <p class="agent-path" :title="agentPath(agent)">{{ agentPath(agent) }}</p>
             <p class="agent-status" :class="{ 'is-error': agent.status === 'missing' }">{{ agentStatus(agent) }}</p>
-            <p v-if="canUpdateAgent(agent)" class="agent-update">目录中有新版本 {{ catalogAgentFor(agent)?.version }}，更新后新会话使用新版本。</p>
+            <p v-if="agent.sessionReady" class="agent-session-ready">会话已验证可用。</p>
+            <p v-else-if="agent.sessionError" class="settings-error">会话状态：{{ agent.sessionError }}</p>
+            <p v-if="agent.unverified" class="settings-warning">此版本安装时没有可用的校验值，完整性未校验。</p>
+            <p v-if="!testState(agent.id).result && agent.authMethods?.length" class="settings-hint test-result">
+              该 Agent 提供登录方式：{{ agent.authMethods.join('、') }}。登录仍在该 Agent 自身完成。
+            </p>
+            <p v-if="canUpdateAgent(agent)" class="agent-update">目录中有新版本 {{ catalogAgentFor(agent, catalog.agents)?.version }}，更新后新会话使用新版本。</p>
           </div>
           <div class="agent-actions">
             <button class="settings-button secondary" type="button" :disabled="saving || testState(agent.id).loading" @click="testAgent(agent)">
               {{ testState(agent.id).loading ? '正在测试…' : '测试连接' }}
             </button>
             <button v-if="canUpdateAgent(agent)" class="settings-button secondary" type="button" :disabled="saving" @click="updateAgent(agent)">更新</button>
+            <button v-if="agent.status === 'missing' && agent.source === 'registry'" class="settings-button secondary" type="button" :disabled="saving" @click="reinstallAgent(agent)">重新安装</button>
             <button v-if="agent.canEdit" class="settings-button secondary" type="button" :disabled="saving" @click="openEditor(agent)">编辑</button>
             <button class="settings-button secondary danger" type="button" :disabled="saving" @click="removeAgent(agent)">移除</button>
           </div>
@@ -75,14 +82,10 @@
       <p v-if="catalog.warning" class="settings-warning" role="status">{{ catalog.warning }}</p>
       <p v-else-if="catalog.cached && catalog.fetchedAt" class="settings-hint">正在使用 {{ formatTime(catalog.fetchedAt) }} 的缓存目录。</p>
       <p v-if="!catalog.nodeAvailable" class="settings-warning">未找到 Node.js，npm 分发的 Agent 暂时不可安装。</p>
-      <p v-if="catalogError" class="settings-error" role="alert">{{ catalogError }}</p>
 
       <div class="catalog-toolbar">
         <input v-model.trim="query" class="settings-input" type="search" placeholder="搜索 Agent 名称或说明" spellcheck="false" aria-label="搜索 Agent 目录" />
-        <button v-if="!showAll && hiddenCount > 0" class="settings-button secondary" type="button" @click="showAll = true">
-          显示全部 {{ catalog.agents.length }} 个
-        </button>
-        <button v-else-if="showAll" class="settings-button secondary" type="button" @click="showAll = false">收起</button>
+        <span class="catalog-count">{{ catalog.agents.length }} 个平台条目</span>
       </div>
 
       <p v-if="catalogLoading && !catalog.agents.length" class="settings-hint" role="status">正在读取 Agent 目录…</p>
@@ -96,14 +99,23 @@
               <span v-if="item.featured" class="agent-badge featured">推荐</span>
             </div>
             <p v-if="item.description" class="catalog-description">{{ item.description }}</p>
-            <p v-if="item.installed" class="agent-status">
+            <p v-if="item.installed && !item.installedReady" class="settings-error">安装文件缺失，可重新安装。</p>
+            <p v-else-if="item.installed" class="agent-status">
               已添加{{ item.installedVersion ? ` v${item.installedVersion}` : '' }}{{ item.updateAvailable ? `，可更新到 v${item.version}` : '' }}。
             </p>
             <template v-else>
               <p v-if="item.local?.ready" class="agent-status">已找到本机 ACP 入口（{{ localSource(item.local.acp) }}）。</p>
-              <p v-else-if="item.local?.cli" class="agent-status">已发现 {{ item.local.cli.name }}，需要 ACP 适配器。</p>
+              <p v-else-if="item.local?.cli" class="agent-status">
+                已发现 {{ item.local.cli.name }}，{{ item.local.cliHint || '需要 ACP 适配器' }}。
+              </p>
               <p v-else-if="item.local?.message" class="settings-hint">{{ item.local.message }}</p>
             </template>
+            <p v-if="item.distribution === 'binary' && !item.checksumAvailable" class="settings-hint">
+              目录未提供 SHA-256。安装时会尝试读取 GitHub Release digest；仍无法获取时跳过完整性校验。
+            </p>
+            <p v-if="item.distribution === 'npm' && !catalog.nodeAvailable" class="settings-hint">
+              需要 Node.js：<a href="https://nodejs.org" target="_blank" rel="noreferrer">安装 Node.js</a>
+            </p>
             <p v-if="!item.installed && !item.installable && item.unavailableReason" class="settings-hint">{{ item.unavailableReason }}</p>
             <div v-if="progressFor(item.id)" class="install-progress">
               <div class="install-progress-track">
@@ -113,22 +125,26 @@
             </div>
           </div>
           <div class="catalog-actions">
-            <button v-if="item.local?.ready && !localAgentFor(item)" class="settings-button secondary" type="button" :disabled="saving" @click="connectLocal(item)">
+            <button v-if="item.local?.ready && !localAgentFor(item, agents)" class="settings-button secondary" type="button" :disabled="saving" @click="connectLocal(item)">
               连接本机安装
             </button>
-            <button v-if="item.installable && !item.installed" class="settings-button primary" type="button" :disabled="saving" @click="installAgent(item)">
+            <button v-if="catalogInstallAction(item) === 'install'" class="settings-button primary" type="button" :disabled="saving" @click="installAgent(item)">
               安装
             </button>
-            <button v-if="item.installed && item.updateAvailable && installedAgentFor(item)" class="settings-button primary" type="button" :disabled="saving" @click="updateCatalogAgent(item)">
+            <button v-else-if="catalogInstallAction(item) === 'reinstall'" class="settings-button secondary" type="button" :disabled="saving" @click="installAgent(item)">
+              重新安装
+            </button>
+            <button v-if="item.installed && item.installedReady && item.updateAvailable && installedAgentFor(item, agents)" class="settings-button primary" type="button" :disabled="saving" @click="updateCatalogAgent(item)">
               更新到 v{{ item.version }}
             </button>
+            <button class="settings-button secondary" type="button" :disabled="saving" @click="openEditorWithName(item.name)">手动添加</button>
             <button v-if="isInstalling(item.id)" class="settings-button secondary" type="button" @click="cancelInstall(item)">取消</button>
-            <span v-if="item.installed && !item.updateAvailable" class="installed-tag">已添加</span>
-            <span v-else-if="localAgentFor(item)" class="installed-tag">本机已连接</span>
+            <span v-if="item.installed && item.installedReady && !item.updateAvailable" class="installed-tag">已添加</span>
+            <span v-else-if="localAgentFor(item, agents)" class="installed-tag">本机已连接</span>
           </div>
         </li>
       </ul>
-      <p v-else-if="!catalogLoading && !catalogError" class="settings-hint">没有匹配的 Agent。</p>
+      <p v-else-if="!catalogLoading && !operationError" class="settings-hint">没有匹配的 Agent。</p>
     </section>
 
     <section class="settings-section">
@@ -179,8 +195,8 @@ import { Events } from '@wailsio/runtime';
 import { ChatService } from '../../../bindings/hreader/services/chat';
 import { confirmDelete } from '../../composables/useToast';
 import {
-  catalogUpdateVersion, filterCatalogAgents, hiddenCatalogCount,
-  installedAgentFor as findInstalledAgent, localAgentFor as findLocalAgent,
+  catalogAgentFor, catalogInstallAction, catalogUpdateVersion,
+  filterCatalogAgents, installedAgentFor, localAgentFor,
 } from './agentCatalog.js';
 
 const props = defineProps({
@@ -200,9 +216,8 @@ const props = defineProps({
 const emptyCatalog = { agents: [], warning: '', cached: false, fetchedAt: '', platform: '', nodeAvailable: true, npmAvailable: true };
 const catalog = ref({ ...emptyCatalog });
 const catalogLoading = ref(false);
-const catalogError = ref('');
+const operationError = ref('');
 const query = ref('');
-const showAll = ref(false);
 const progress = reactive({});
 const testStates = reactive({});
 const editor = ref(null);
@@ -230,11 +245,6 @@ const platformLabel = computed(() => {
 });
 const visibleAgents = computed(() => filterCatalogAgents(catalog.value.agents, {
   query: query.value,
-  showAll: showAll.value,
-}));
-const hiddenCount = computed(() => hiddenCatalogCount(catalog.value.agents, visibleAgents.value, {
-  query: query.value,
-  showAll: showAll.value,
 }));
 
 watch(() => props.acpSettings.defaultAgent, (value) => {
@@ -260,11 +270,11 @@ onBeforeUnmount(() => {
 
 async function loadCatalog(refresh = false) {
   catalogLoading.value = true;
-  catalogError.value = '';
+  operationError.value = '';
   try {
     catalog.value = refresh ? await ChatService.RefreshACPRegistry() : await ChatService.ListACPRegistry();
   } catch (error) {
-    catalogError.value = error?.message || '读取 Agent 目录失败，请稍后重试。';
+    operationError.value = error?.message || '读取 Agent 目录失败，请稍后重试。';
   } finally {
     catalogLoading.value = false;
   }
@@ -296,20 +306,8 @@ function localSource(candidate) {
   return candidate.source;
 }
 
-function installedAgentFor(item) {
-  return findInstalledAgent(item, agents.value);
-}
-
-function catalogAgentFor(agent) {
-  return (catalog.value.agents || []).find(item => item.id === agent.registryId);
-}
-
 function canUpdateAgent(agent) {
   return !!catalogUpdateVersion(agent, catalog.value.agents);
-}
-
-function localAgentFor(item) {
-  return findLocalAgent(item, agents.value);
 }
 
 function testState(id) {
@@ -373,27 +371,29 @@ async function installAgent(item) {
   }
 }
 
-async function updateCatalogAgent(item) {
-  const agent = installedAgentFor(item);
-  if (!agent || props.saving) return;
-  progress[item.id] = { registryId: item.id, phase: 'download', percent: 0, message: '正在准备更新' };
-  const ok = await props.updateAcpAgent(agent.id);
+async function runUpdate(agentID, registryID) {
+  if (props.saving) return;
+  progress[registryID] = { registryId: registryID, phase: 'download', percent: 0, message: '正在准备更新' };
+  const ok = await props.updateAcpAgent(agentID);
   if (ok) {
     await loadCatalog();
-  } else if (progress[item.id] && !['failed', 'cancelled'].includes(progress[item.id].phase)) {
-    delete progress[item.id];
+  } else if (progress[registryID] && !['failed', 'cancelled'].includes(progress[registryID].phase)) {
+    delete progress[registryID];
   }
 }
 
+async function updateCatalogAgent(item) {
+  const agent = installedAgentFor(item, agents.value);
+  if (!agent) return;
+  await runUpdate(agent.id, item.id);
+}
+
 async function updateAgent(agent) {
-  if (props.saving) return;
-  progress[agent.registryId] = { registryId: agent.registryId, phase: 'download', percent: 0, message: '正在准备更新' };
-  const ok = await props.updateAcpAgent(agent.id);
-  if (ok) {
-    await loadCatalog();
-  } else if (progress[agent.registryId] && !['failed', 'cancelled'].includes(progress[agent.registryId].phase)) {
-    delete progress[agent.registryId];
-  }
+  await runUpdate(agent.id, agent.registryId);
+}
+
+async function reinstallAgent(agent) {
+  await installAgent({ id: agent.registryId });
 }
 
 async function cancelInstall(item) {
@@ -405,7 +405,7 @@ async function cancelInstallID(registryID) {
     await ChatService.CancelACPAgentInstall(registryID);
     progress[registryID] = { registryId: registryID, phase: 'cancelled', percent: 0, message: '正在取消…' };
   } catch (error) {
-    catalogError.value = error?.message || String(error);
+    operationError.value = error?.message || String(error);
   }
 }
 
@@ -429,7 +429,11 @@ async function saveDefaultAgent() {
 }
 
 function openNewEditor() {
-  editor.value = { id: '', name: '', executable: '', args: [] };
+  openEditorWithName('');
+}
+
+function openEditorWithName(name) {
+  editor.value = { id: '', name, executable: '', args: [] };
   resetEditorTest();
 }
 
@@ -503,17 +507,6 @@ function formatTime(value) {
   max-width: 100%;
 }
 
-.settings-section {
-  margin: 16px 0 0;
-  padding: 14px 0 0;
-  border-top: 1px solid var(--border-color);
-}
-
-.settings-section h4 {
-  margin: 0;
-  font-size: 14px;
-}
-
 .section-heading {
   display: flex;
   align-items: flex-start;
@@ -522,65 +515,12 @@ function formatTime(value) {
   margin-bottom: 10px;
 }
 
+.section-heading h4 {
+  margin: 0;
+}
+
 .section-hint {
   margin-top: 4px;
-}
-
-.settings-label {
-  display: block;
-  margin-bottom: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
-.settings-label:not(:first-child) {
-  margin-top: 12px;
-}
-
-.settings-input,
-.settings-select {
-  width: 100%;
-  box-sizing: border-box;
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: #fff;
-  padding: 11px 12px;
-  font-size: 14px;
-  color: var(--text-primary);
-  outline: none;
-}
-
-.settings-select {
-  cursor: pointer;
-  appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23666' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 12px center;
-  padding-right: 36px;
-}
-
-.settings-input:focus,
-.settings-select:focus {
-  border-color: var(--accent-color);
-  box-shadow: 0 0 0 3px rgba(0, 122, 204, 0.12);
-}
-
-.settings-hint {
-  margin: 10px 0 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-secondary);
-}
-
-.settings-warning {
-  margin: 10px 0 0;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: #fff8e6;
-  color: #7a5200;
-  font-size: 12px;
-  line-height: 1.5;
 }
 
 .install-banner {
@@ -597,52 +537,21 @@ function formatTime(value) {
   padding: 0 10px;
 }
 
-.settings-error {
-  margin: 10px 0 0;
-  color: #a22626;
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
 .settings-actions {
-  margin-top: 18px;
-  display: flex;
-  justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 10px;
 }
 
-.settings-button {
-  min-width: 78px;
-  height: 34px;
-  border: none;
-  border-radius: 10px;
-  padding: 0 14px;
-  font-size: 13px;
-  cursor: pointer;
+.agent-session-ready {
+  margin: 5px 0 0;
+  color: #1d6b2f;
+  font-size: 12px;
 }
 
-.settings-button.secondary {
-  background: #f0f2f5;
-  color: var(--text-primary);
-}
-
-.settings-button.primary {
-  background: var(--accent-color);
-  color: #fff;
-}
-
-.settings-button.danger {
-  color: #a22626;
-}
-
-.settings-button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.settings-button:not(:disabled):hover {
-  opacity: 0.95;
+.catalog-count {
+  align-self: center;
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .agent-list,

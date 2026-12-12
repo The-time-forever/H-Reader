@@ -258,13 +258,17 @@ func TestDetectCodexACPNPMInstallation(t *testing.T) {
 	t.Setenv("LOCALAPPDATA", dir)
 	t.Setenv("USERPROFILE", dir)
 	t.Setenv("npm_config_prefix", "")
-	detection := (&ChatService{}).DetectCodexACPAgent()
-	if !detection.Found || detection.Kind != "npm" {
+	detection := registry.DetectLocal("codex-acp")
+	if !detection.Ready || len(detection.ACP) != 1 {
 		t.Fatalf("npm Codex ACP was not detected: %+v", detection)
 	}
-	if !strings.EqualFold(filepath.Clean(detection.Executable), filepath.Clean(nodePath)) ||
-		len(detection.Args) != 1 || !strings.EqualFold(filepath.Clean(detection.Args[0]), filepath.Clean(entry)) {
-		t.Fatalf("unexpected npm launch command: %+v", detection)
+	candidate := detection.ACP[0]
+	if candidate.Source != "npm" {
+		t.Fatalf("unexpected Codex ACP source: %+v", candidate)
+	}
+	if !strings.EqualFold(filepath.Clean(candidate.Executable), filepath.Clean(nodePath)) ||
+		len(candidate.Args) != 1 || !strings.EqualFold(filepath.Clean(candidate.Args[0]), filepath.Clean(entry)) {
+		t.Fatalf("unexpected npm launch command: %+v", candidate)
 	}
 }
 

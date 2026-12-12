@@ -146,6 +146,34 @@ export class ACPAgentView {
              */
             this["latestVersion"] = undefined;
         }
+        if (!("unverified" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["unverified"] = false;
+        }
+        if (!("sessionReady" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["sessionReady"] = false;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["sessionError"] = undefined;
+        }
+        if (!("authMethods" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["authMethods"] = [];
+        }
         if (!("canEdit" in $$source)) {
             /**
              * @member
@@ -178,9 +206,13 @@ export class ACPAgentView {
      */
     static createFrom($$source = {}) {
         const $$createField6_0 = $$createType0;
+        const $$createField13_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("args" in $$parsedSource) {
             $$parsedSource["args"] = $$createField6_0($$parsedSource["args"]);
+        }
+        if ("authMethods" in $$parsedSource) {
+            $$parsedSource["authMethods"] = $$createField13_0($$parsedSource["authMethods"]);
         }
         return new ACPAgentView(/** @type {Partial<ACPAgentView>} */($$parsedSource));
     }
@@ -265,6 +297,13 @@ export class ACPCatalogAgentView {
              */
             this["distributionLabel"] = "";
         }
+        if (!("checksumAvailable" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["checksumAvailable"] = false;
+        }
         if (!("installable" in $$source)) {
             /**
              * @member
@@ -292,6 +331,13 @@ export class ACPCatalogAgentView {
              * @type {boolean}
              */
             this["installed"] = false;
+        }
+        if (!("installedReady" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["installedReady"] = false;
         }
         if (!("updateAvailable" in $$source)) {
             /**
@@ -324,10 +370,10 @@ export class ACPCatalogAgentView {
      * @returns {ACPCatalogAgentView}
      */
     static createFrom($$source = {}) {
-        const $$createField16_0 = $$createType1;
+        const $$createField18_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("local" in $$parsedSource) {
-            $$parsedSource["local"] = $$createField16_0($$parsedSource["local"]);
+            $$parsedSource["local"] = $$createField18_0($$parsedSource["local"]);
         }
         return new ACPCatalogAgentView(/** @type {Partial<ACPCatalogAgentView>} */($$parsedSource));
     }
@@ -513,6 +559,13 @@ export class ACPLocalView {
         if (/** @type {any} */(false)) {
             /**
              * @member
+             * @type {string | undefined}
+             */
+            this["cliHint"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
              * @type {ACPLocalCandidateView | null | undefined}
              */
             this["acp"] = undefined;
@@ -534,14 +587,14 @@ export class ACPLocalView {
      * @returns {ACPLocalView}
      */
     static createFrom($$source = {}) {
-        const $$createField4_0 = $$createType5;
         const $$createField5_0 = $$createType5;
+        const $$createField6_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("acp" in $$parsedSource) {
-            $$parsedSource["acp"] = $$createField4_0($$parsedSource["acp"]);
+            $$parsedSource["acp"] = $$createField5_0($$parsedSource["acp"]);
         }
         if ("cli" in $$parsedSource) {
-            $$parsedSource["cli"] = $$createField5_0($$parsedSource["cli"]);
+            $$parsedSource["cli"] = $$createField6_0($$parsedSource["cli"]);
         }
         return new ACPLocalView(/** @type {Partial<ACPLocalView>} */($$parsedSource));
     }
@@ -1273,76 +1326,6 @@ export class ChatSessionSummary {
             $$parsedSource["agent"] = $$createField9_0($$parsedSource["agent"]);
         }
         return new ChatSessionSummary(/** @type {Partial<ChatSessionSummary>} */($$parsedSource));
-    }
-}
-
-/**
- * CodexACPDetection is kept for the existing settings API and Codex preset.
- */
-export class CodexACPDetection {
-    /**
-     * Creates a new CodexACPDetection instance.
-     * @param {Partial<CodexACPDetection>} [$$source = {}] - The source object to create the CodexACPDetection.
-     */
-    constructor($$source = {}) {
-        if (!("found" in $$source)) {
-            /**
-             * @member
-             * @type {boolean}
-             */
-            this["found"] = false;
-        }
-        if (!("kind" in $$source)) {
-            /**
-             * @member
-             * @type {string}
-             */
-            this["kind"] = "";
-        }
-        if (!("name" in $$source)) {
-            /**
-             * @member
-             * @type {string}
-             */
-            this["name"] = "";
-        }
-        if (!("executable" in $$source)) {
-            /**
-             * @member
-             * @type {string}
-             */
-            this["executable"] = "";
-        }
-        if (!("args" in $$source)) {
-            /**
-             * @member
-             * @type {string[]}
-             */
-            this["args"] = [];
-        }
-        if (!("message" in $$source)) {
-            /**
-             * @member
-             * @type {string}
-             */
-            this["message"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new CodexACPDetection instance from a string or object.
-     * @param {any} [$$source = {}]
-     * @returns {CodexACPDetection}
-     */
-    static createFrom($$source = {}) {
-        const $$createField4_0 = $$createType0;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("args" in $$parsedSource) {
-            $$parsedSource["args"] = $$createField4_0($$parsedSource["args"]);
-        }
-        return new CodexACPDetection(/** @type {Partial<CodexACPDetection>} */($$parsedSource));
     }
 }
 

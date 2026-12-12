@@ -1,7 +1,6 @@
 package registry
 
 import (
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,12 +26,37 @@ type LocalCandidate struct {
 
 // LocalDiscovery separates launchable ACP entries from plain CLIs.
 type LocalDiscovery struct {
-	RegistryID string           `json:"registryId"`
-	Found      bool             `json:"found"`
-	Ready      bool             `json:"ready"`
-	Message    string           `json:"message"`
-	ACP        []LocalCandidate `json:"acp"`
-	CLI        []LocalCandidate `json:"cli"`
+	RegistryID string `json:"registryId"`
+	// Found reports whether any ACP or CLI candidate exists on this machine.
+	Found bool `json:"found"`
+	// Ready reports whether an ACP-capable candidate exists.
+	Ready   bool             `json:"ready"`
+	Message string           `json:"message"`
+	CLIHint string           `json:"cliHint,omitempty"`
+	ACP     []LocalCandidate `json:"acp"`
+	CLI     []LocalCandidate `json:"cli"`
+}
+
+type localCollector struct {
+	discovery *LocalDiscovery
+	seen      map[string]bool
+}
+
+func newLocalCollector(discovery *LocalDiscovery) *localCollector {
+	return &localCollector{discovery: discovery, seen: make(map[string]bool)}
+}
+
+func (c *localCollector) add(candidate LocalCandidate) {
+	key := strings.ToLower(candidate.Executable) + "\x00" + strings.Join(candidate.Args, "\x00")
+	if candidate.Executable == "" || c.seen[key] {
+		return
+	}
+	c.seen[key] = true
+	if candidate.Kind == LocalKindACP {
+		c.discovery.ACP = append(c.discovery.ACP, candidate)
+	} else {
+		c.discovery.CLI = append(c.discovery.CLI, candidate)
+	}
 }
 
 // NodeRuntime is a Node.js executable and the npm CLI script run with it.
@@ -108,34 +132,30 @@ func findNPMCLI(node string) string {
 // DetectLocal discovers the first-release agents. Other registry entries can
 // still be installed or added manually.
 func DetectLocal(registryID string) LocalDiscovery {
-	switch registryID {
-	case "codex-acp":
-		return detectCodex()
-	case "opencode":
-		return detectOpenCode()
-	default:
-		return LocalDiscovery{
-			RegistryID: registryID,
-			Message:    "此 Agent 暂未提供自动检测，可从目录安装或手动添加启动命令。",
-		}
+	if detector, ok := localDetectors[registryID]; ok {
+		return detector()
 	}
+	return LocalDiscovery{
+		RegistryID: registryID,
+		Message:    "此 Agent 暂未提供自动检测，可从目录安装或手动添加启动命令。",
+	}
+}
+
+// SupportsLocal reports whether H-Reader has a local discovery rule for an ID.
+func SupportsLocal(registryID string) bool {
+	_, ok := localDetectors[registryID]
+	return ok
+}
+
+var localDetectors = map[string]func() LocalDiscovery{
+	"codex-acp": detectCodex,
+	"opencode":  detectOpenCode,
 }
 
 func detectCodex() LocalDiscovery {
 	discovery := LocalDiscovery{RegistryID: "codex-acp"}
-	seen := map[string]bool{}
-	add := func(candidate LocalCandidate) {
-		key := strings.ToLower(candidate.Executable) + "\x00" + strings.Join(candidate.Args, "\x00")
-		if candidate.Executable == "" || seen[key] {
-			return
-		}
-		seen[key] = true
-		if candidate.Kind == LocalKindACP {
-			discovery.ACP = append(discovery.ACP, candidate)
-		} else {
-			discovery.CLI = append(discovery.CLI, candidate)
-		}
-	}
+	collector := newLocalCollector(&discovery)
+	add := collector.add
 
 	for _, name := range []string{"codex-acp", "codex-acp.exe"} {
 		if path, err := exec.LookPath(name); err == nil && isDirectLaunch(path) {
@@ -143,14 +163,12 @@ func detectCodex() LocalDiscovery {
 		}
 	}
 	node, nodeOK := FindNodeRuntime()
-	for _, name := range []string{"@agentclientprotocol/codex-acp"} {
-		for _, prefix := range npmPrefixes() {
-			if entry := npmPackageEntry(prefix, name, "dist/index.js"); entry != "" && nodeOK {
-				add(LocalCandidate{
-					Kind: LocalKindACP, Source: "npm", Name: "Codex ACP",
-					Executable: node.Node, Args: []string{entry},
-				})
-			}
+	for _, prefix := range npmPrefixes() {
+		if entry := npmPackageEntry(prefix, "@agentclientprotocol/codex-acp", "dist/index.js"); entry != "" && nodeOK {
+			add(LocalCandidate{
+				Kind: LocalKindACP, Source: "npm", Name: "Codex ACP",
+				Executable: node.Node, Args: []string{entry},
+			})
 		}
 	}
 
@@ -172,6 +190,7 @@ func detectCodex() LocalDiscovery {
 		discovery.Message = "已找到可启动的 Codex ACP 入口，可连接本机安装。"
 	case len(discovery.CLI) > 0:
 		discovery.Message = "已发现 Codex CLI，但还需要 ACP 适配器 codex-acp。"
+		discovery.CLIHint = "需要 ACP 适配器 codex-acp"
 	default:
 		discovery.Message = "未找到 Codex CLI 或 codex-acp。可安装目录中的 Codex，或手动填写启动命令。"
 	}
@@ -180,15 +199,8 @@ func detectCodex() LocalDiscovery {
 
 func detectOpenCode() LocalDiscovery {
 	discovery := LocalDiscovery{RegistryID: "opencode"}
-	seen := map[string]bool{}
-	add := func(candidate LocalCandidate) {
-		key := strings.ToLower(candidate.Executable) + "\x00" + strings.Join(candidate.Args, "\x00")
-		if candidate.Executable == "" || seen[key] {
-			return
-		}
-		seen[key] = true
-		discovery.ACP = append(discovery.ACP, candidate)
-	}
+	collector := newLocalCollector(&discovery)
+	add := collector.add
 
 	if path, err := exec.LookPath("opencode"); err == nil && isRegularFile(path) {
 		if isDirectLaunch(path) {
@@ -196,9 +208,7 @@ func detectOpenCode() LocalDiscovery {
 		} else {
 			// npm creates .cmd shims; the native binary inside the package is
 			// used instead so no shell is involved.
-			discovery.CLI = append(discovery.CLI, LocalCandidate{
-				Kind: LocalKindCLI, Source: "PATH", Name: "OpenCode", Executable: path, Args: []string{},
-			})
+			add(LocalCandidate{Kind: LocalKindCLI, Source: "PATH", Name: "OpenCode", Executable: path, Args: []string{}})
 		}
 	}
 	for _, prefix := range npmPrefixes() {
@@ -239,6 +249,7 @@ func detectOpenCode() LocalDiscovery {
 		discovery.Message = "已找到本机 OpenCode，可通过 opencode acp 连接。"
 	case discovery.Found:
 		discovery.Message = "已发现 OpenCode 命令行入口，但未找到可直接启动的原生程序。"
+		discovery.CLIHint = "需要原生 OpenCode 可执行文件；可从目录安装 Windows 版本"
 	default:
 		discovery.Message = "未找到本机 OpenCode。可从目录安装 Windows 版本，或手动填写启动命令。"
 	}
@@ -312,51 +323,11 @@ func npmPackageEntry(prefix, packageName, fallback string) string {
 }
 
 func packageEntryFromManifest(packageDir string) string {
-	data, err := os.ReadFile(filepath.Join(packageDir, "package.json"))
+	manifest, err := readPackageManifest(packageDir)
 	if err != nil {
 		return ""
 	}
-	var manifest struct {
-		Main string          `json:"main"`
-		Bin  json.RawMessage `json:"bin"`
-	}
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		return ""
-	}
-	var entries packageBins
-	if len(manifest.Bin) > 0 {
-		if err := json.Unmarshal(manifest.Bin, &entries); err != nil {
-			return ""
-		}
-	}
-	candidate := ""
-	if len(entries) == 1 {
-		for _, value := range entries {
-			candidate = value
-		}
-	}
-	if candidate == "" {
-		preferred := filepath.Base(packageDir)
-		if value, ok := entries[preferred]; ok {
-			candidate = value
-		}
-	}
-	if candidate == "" && len(entries) > 0 {
-		for _, value := range entries {
-			candidate = value
-			break
-		}
-	}
-	if candidate == "" {
-		candidate = manifest.Main
-	}
-	if candidate == "" {
-		return ""
-	}
-	if filepath.IsAbs(candidate) {
-		return candidate
-	}
-	return filepath.Join(packageDir, filepath.FromSlash(strings.ReplaceAll(candidate, "\\", "/")))
+	return manifestEntryPath(packageDir, manifest)
 }
 
 func isDirectLaunch(path string) bool {

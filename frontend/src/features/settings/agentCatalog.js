@@ -1,24 +1,13 @@
-const FOCUSED_FALLBACK_COUNT = 8;
-
 function matchesQuery(item, search) {
   return item.name.toLowerCase().includes(search) ||
     item.id.toLowerCase().includes(search) ||
     (item.description || '').toLowerCase().includes(search);
 }
 
-export function filterCatalogAgents(agents, { query = '', showAll = false } = {}) {
+export function filterCatalogAgents(agents, { query = '' } = {}) {
   const list = Array.isArray(agents) ? agents : [];
   const search = query.trim().toLowerCase();
-  if (search) return list.filter(item => matchesQuery(item, search));
-  if (showAll) return list;
-  const focused = list.filter(item => item.featured || item.installed || item.local?.found);
-  return focused.length ? focused : list.slice(0, FOCUSED_FALLBACK_COUNT);
-}
-
-export function hiddenCatalogCount(agents, visible, { query = '', showAll = false } = {}) {
-  if (query.trim() || showAll) return 0;
-  const ids = new Set((visible || []).map(item => item.id));
-  return (agents || []).filter(item => !ids.has(item.id)).length;
+  return search ? list.filter(item => matchesQuery(item, search)) : list;
 }
 
 export function installedAgentFor(catalogItem, agents) {
@@ -38,4 +27,12 @@ export function catalogUpdateVersion(agent, catalogAgents) {
   const item = catalogAgentFor(agent, catalogAgents);
   if (!item || !item.version || item.version === agent.version) return '';
   return item.version;
+}
+
+// catalogInstallAction distinguishes a first install from repairing a managed
+// version whose files disappeared.
+export function catalogInstallAction(item) {
+  if (!item?.installable) return '';
+  if (!item.installed) return 'install';
+  return item.installedReady ? '' : 'reinstall';
 }

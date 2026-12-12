@@ -57,6 +57,7 @@ hreader/
 | 阅读和选文交互 | 阅读器的 `composables/` 包含缩放、滚动、阅读进度、公式导航及截图逻辑。`SelectionActionMenu.vue` 展示选文操作和查词结果。 |
 | 页内标记 | `AnnotationPin.vue` 显示关联侧栏消息的大头针。`NoteMarker.vue` 显示页内笔记和对话标记。`useNotes.js` 管理笔记，`useInlineAsk.js` 与 `InlineAskPopup.vue` 管理页内对话。 |
 | 右侧栏对话 | `features/ChatPanel/ChatPanel.vue` 组装会话列表、输入区和消息展示。`useChatStream.js` 处理流式消息和 PDF 工具事件，`useContextPreview.js` 更新草稿的上下文估算，`useStreamStatus.js` 控制读取状态的显示时长。`ChatContextStatus.vue` 提供输入上限选择与缓存统计。 |
+| 外部 Agent 设置 | `features/settings/AgentSettings.vue` 展示已添加 Agent、官方目录、本机候选、安装进度和自定义表单；`settings/agentCatalog.js` 处理目录筛选、更新和重新安装判断。 |
 | PDF 内容读取 | 阅读器下的 `usePdfEvidence.js` 提取文字、执行搜索和页面读取、生成截图并管理引用跳转。`pdfPageStructure.js` 推断分栏、文字行和搜索范围，`pdfPageReading.js` 按整页或半页组织文字并支持续读。`pdfToolEvents.js` 将执行结果交回 Go 服务。 |
 | 截图交付 | 阅读器下的 `useScreenshot.ts` 生成截图，公共 `composables/useScreenshot.js` 负责复制到剪贴板及向已打开的侧栏添加图片附件。 |
 

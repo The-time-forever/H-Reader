@@ -25,7 +25,6 @@ export {
     ChatMessageRecord,
     ChatSessionDetail,
     ChatSessionSummary,
-    CodexACPDetection,
     InlineAnchor,
     InlineConversation,
     InlineConversationMarker,

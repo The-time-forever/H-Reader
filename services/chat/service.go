@@ -34,7 +34,9 @@ type ChatService struct {
 	acpBridgeArgs  []string
 	acpRegistryMu  sync.Mutex
 	acpRegistry    *registry.Store
-	acpInstalls    sync.Map                            // Registry ID -> install context cancel function.
+	acpInstalls    sync.Map // Registry ID -> install context cancel function.
+	acpStatusMu    sync.Mutex
+	acpStatus      map[string]acpRuntimeStatus
 	emitEvent      func(name string, payload any) bool // test seam
 }
 

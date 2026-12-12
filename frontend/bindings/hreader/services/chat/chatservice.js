@@ -108,18 +108,6 @@ export function CreateSessionWithAgent(scopeType, bookPath, title, choice) {
 }
 
 /**
- * DeleteACPAgent keeps the previous API name and now also removes managed
- * files for registry installations.
- * @param {string} id
- * @returns {$CancellablePromise<$models.ACPSettingsView>}
- */
-export function DeleteACPAgent(id) {
-    return $Call.ByID(3582586665, id).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType0($result);
-    }));
-}
-
-/**
  * DeleteEmptySession discards a draft only if no messages have been saved.
  * @param {string} scopeType
  * @param {string} bookPath
@@ -163,28 +151,6 @@ export function DeleteSession(scopeType, bookPath, sessionID) {
 }
 
 /**
- * DetectCodexACPAgent looks for a native adapter or the published npm package.
- * It never installs or authenticates anything.
- * @returns {$CancellablePromise<$models.CodexACPDetection>}
- */
-export function DetectCodexACPAgent() {
-    return $Call.ByID(4048392910).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType3($result);
-    }));
-}
-
-/**
- * GetACPLocalDiscovery reports local Codex and OpenCode candidates.
- * @param {string} registryID
- * @returns {$CancellablePromise<$models.ACPLocalView>}
- */
-export function GetACPLocalDiscovery(registryID) {
-    return $Call.ByID(2996472016, registryID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType4($result);
-    }));
-}
-
-/**
  * @returns {$CancellablePromise<$models.ACPSettingsView>}
  */
 export function GetACPSettings() {
@@ -207,7 +173,7 @@ export function GetAPIProfileKey(id) {
  */
 export function GetAPISettings() {
     return $Call.ByID(543681242).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType5($result);
+        return $$createType3($result);
     }));
 }
 
@@ -229,7 +195,7 @@ export function InstallACPAgent(registryID) {
  */
 export function ListACPRegistry() {
     return $Call.ByID(4228561878).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType6($result);
+        return $$createType4($result);
     }));
 }
 
@@ -240,7 +206,7 @@ export function ListACPRegistry() {
  */
 export function ListAPIModels(input) {
     return $Call.ByID(3834073183, input).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType7($result);
+        return $$createType5($result);
     }));
 }
 
@@ -250,7 +216,7 @@ export function ListAPIModels(input) {
  */
 export function ListInlineConversations(bookPath) {
     return $Call.ByID(3179582622, bookPath).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType9($result);
+        return $$createType7($result);
     }));
 }
 
@@ -270,7 +236,7 @@ export function ListInlineConversations(bookPath) {
  */
 export function ListSessions(scopeType, bookPath) {
     return $Call.ByID(4236221610, scopeType, bookPath).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType10($result);
+        return $$createType8($result);
     }));
 }
 
@@ -303,7 +269,7 @@ export function LoadInlineConversation(bookPath, id) {
  */
 export function LoadSession(scopeType, bookPath, sessionID) {
     return $Call.ByID(3040301557, scopeType, bookPath, sessionID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType11($result);
+        return $$createType9($result);
     }));
 }
 
@@ -331,7 +297,7 @@ export function PrepareSessionMessageEdit(scopeType, bookPath, sessionID) {
  */
 export function PreviewSessionQuestion(scopeType, bookPath, sessionID, message, imageCount, pdf) {
     return $Call.ByID(3625152075, scopeType, bookPath, sessionID, message, imageCount, pdf).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
+        return $$createType10($result);
     }));
 }
 
@@ -341,7 +307,7 @@ export function PreviewSessionQuestion(scopeType, bookPath, sessionID, message, 
  */
 export function RefreshACPRegistry() {
     return $Call.ByID(844287037).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType6($result);
+        return $$createType4($result);
     }));
 }
 
@@ -413,7 +379,7 @@ export function SaveACPAgent(input) {
  */
 export function SaveAPIProfile(input) {
     return $Call.ByID(66398767, input).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType5($result);
+        return $$createType3($result);
     }));
 }
 
@@ -423,7 +389,7 @@ export function SaveAPIProfile(input) {
  */
 export function SaveAPISelections(selections) {
     return $Call.ByID(2350364981, selections).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType5($result);
+        return $$createType3($result);
     }));
 }
 
@@ -515,7 +481,7 @@ export function SetSessionAgent(scopeType, bookPath, sessionID, choice) {
  */
 export function SetSessionContextBudget(scopeType, bookPath, sessionID, budget) {
     return $Call.ByID(965985315, scopeType, bookPath, sessionID, budget).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType13($result);
+        return $$createType11($result);
     }));
 }
 
@@ -596,7 +562,7 @@ export function SubmitPdfToolResult(result) {
  */
 export function TestACPAgent(input) {
     return $Call.ByID(3740408042, input).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType14($result);
+        return $$createType12($result);
     }));
 }
 
@@ -608,7 +574,7 @@ export function TestACPAgent(input) {
  */
 export function TestACPSavedAgent(id) {
     return $Call.ByID(2634058273, id).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType14($result);
+        return $$createType12($result);
     }));
 }
 
@@ -654,15 +620,13 @@ export function UpdateSessionTitle(scopeType, bookPath, sessionID, title) {
 const $$createType0 = $models.ACPSettingsView.createFrom;
 const $$createType1 = $models.InlineConversation.createFrom;
 const $$createType2 = $models.ChatSessionSummary.createFrom;
-const $$createType3 = $models.CodexACPDetection.createFrom;
-const $$createType4 = $models.ACPLocalView.createFrom;
-const $$createType5 = $models.APISettingsView.createFrom;
-const $$createType6 = $models.ACPCatalogView.createFrom;
-const $$createType7 = $Create.Array($Create.Any);
-const $$createType8 = $models.InlineConversationMarker.createFrom;
-const $$createType9 = $Create.Array($$createType8);
-const $$createType10 = $Create.Array($$createType2);
-const $$createType11 = $models.ChatSessionDetail.createFrom;
-const $$createType12 = llmkit$0.ContextPreview.createFrom;
-const $$createType13 = $models.SessionContext.createFrom;
-const $$createType14 = $models.ACPTestResult.createFrom;
+const $$createType3 = $models.APISettingsView.createFrom;
+const $$createType4 = $models.ACPCatalogView.createFrom;
+const $$createType5 = $Create.Array($Create.Any);
+const $$createType6 = $models.InlineConversationMarker.createFrom;
+const $$createType7 = $Create.Array($$createType6);
+const $$createType8 = $Create.Array($$createType2);
+const $$createType9 = $models.ChatSessionDetail.createFrom;
+const $$createType10 = llmkit$0.ContextPreview.createFrom;
+const $$createType11 = $models.SessionContext.createFrom;
+const $$createType12 = $models.ACPTestResult.createFrom;

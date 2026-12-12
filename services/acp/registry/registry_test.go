@@ -284,12 +284,103 @@ func TestBinaryInstallCancellationLeavesNoVersion(t *testing.T) {
 	}
 }
 
-func TestBinaryInstallRequiresChecksum(t *testing.T) {
-	store := NewStore(t.TempDir())
-	_, err := store.Install(context.Background(), Agent{ID: "demo", Name: "Demo", Version: "1.0.0"},
-		Target{Kind: KindBinary, Binary: BinaryTarget{Archive: "https://example.test/demo.zip", Cmd: "./demo"}}, nil)
-	if err == nil || !strings.Contains(err.Error(), "SHA-256") {
-		t.Fatalf("missing checksum was accepted: %v", err)
+func TestBinaryInstallWithoutChecksumIsMarkedUnverified(t *testing.T) {
+	name := "agent"
+	if runtime.GOOS == "windows" {
+		name = "agent.exe"
+	}
+	archive := makeTestZip(t, name, []byte("synthetic binary"), 0o755)
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		_, _ = response.Write(archive)
+	}))
+	defer server.Close()
+
+	store := NewStore(t.TempDir(), WithGitHubDigestResolver(func(context.Context, string) (string, bool) {
+		return "", false
+	}))
+	result, err := store.Install(context.Background(), Agent{ID: "demo", Name: "Demo", Version: "1.0.0"},
+		Target{Kind: KindBinary, Binary: BinaryTarget{Archive: server.URL + "/demo.zip", Cmd: "./" + name}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Unverified {
+		t.Fatal("install without a checksum was not marked unverified")
+	}
+	resolved, err := store.Resolve("demo", "1.0.0")
+	if err != nil || !resolved.Unverified {
+		t.Fatalf("unverified state was not persisted: %+v, %v", resolved, err)
+	}
+}
+
+func TestBinaryInstallUsesGitHubDigestWhenRegistryOmitsChecksum(t *testing.T) {
+	name := "agent"
+	if runtime.GOOS == "windows" {
+		name = "agent.exe"
+	}
+	archive := makeTestZip(t, name, []byte("synthetic binary"), 0o755)
+	expected := sha256Hex(archive)
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		_, _ = response.Write(archive)
+	}))
+	defer server.Close()
+
+	store := NewStore(t.TempDir(), WithGitHubDigestResolver(func(context.Context, string) (string, bool) {
+		return expected, true
+	}))
+	result, err := store.Install(context.Background(), Agent{ID: "demo", Name: "Demo", Version: "1.0.0"},
+		Target{Kind: KindBinary, Binary: BinaryTarget{Archive: server.URL + "/demo.zip", Cmd: "./" + name}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Unverified {
+		t.Fatal("install verified through GitHub digest was marked unverified")
+	}
+
+	badStore := NewStore(t.TempDir(), WithGitHubDigestResolver(func(context.Context, string) (string, bool) {
+		return strings.Repeat("0", 64), true
+	}))
+	if _, err := badStore.Install(context.Background(), Agent{ID: "demo", Name: "Demo", Version: "1.0.0"},
+		Target{Kind: KindBinary, Binary: BinaryTarget{Archive: server.URL + "/demo.zip", Cmd: "./" + name}}, nil); err == nil {
+		t.Fatal("mismatched GitHub digest was accepted")
+	}
+}
+
+func TestDefaultRootFromHandlesBlankDirectories(t *testing.T) {
+	if _, err := defaultRootFrom("", nil, "", nil); err == nil || strings.Contains(err.Error(), "<nil>") {
+		t.Fatalf("blank directories produced an invalid error: %v", err)
+	}
+	cacheRoot, err := defaultRootFrom("", nil, filepath.Join("cache", "dir"), nil)
+	if err != nil || cacheRoot != filepath.Join("cache", "dir", "hreader", "acp") {
+		t.Fatalf("cache fallback failed: %q, %v", cacheRoot, err)
+	}
+	configRoot, err := defaultRootFrom(filepath.Join("config", "dir"), nil, "", nil)
+	if err != nil || configRoot != filepath.Join("config", "dir", "hreader", "acp") {
+		t.Fatalf("config root failed: %q, %v", configRoot, err)
+	}
+}
+
+func TestGitHubReleaseDigestLookup(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/repos/owner/repo/releases/tags/v1.0.0" {
+			http.NotFound(response, request)
+			return
+		}
+		response.Header().Set("Content-Type", "application/json")
+		_, _ = response.Write([]byte(`{"assets":[{"name":"agent.zip","digest":"sha256:` + strings.Repeat("A", 64) + `"}]}`))
+	}))
+	defer server.Close()
+	previous := githubAPIBase
+	githubAPIBase = server.URL
+	t.Cleanup(func() { githubAPIBase = previous })
+
+	digest, ok := githubReleaseAssetSHA256(context.Background(),
+		"https://github.com/owner/repo/releases/download/v1.0.0/agent.zip")
+	if !ok || digest != strings.Repeat("a", 64) {
+		t.Fatalf("unexpected digest: %q, %v", digest, ok)
+	}
+	if _, ok := githubReleaseAssetSHA256(context.Background(),
+		"https://github.com/owner/repo/releases/download/v1.0.0/missing.zip"); ok {
+		t.Fatal("missing asset received a digest")
 	}
 }
 

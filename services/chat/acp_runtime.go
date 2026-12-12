@@ -366,6 +366,7 @@ func (c *ChatService) ensureACPConnectionLocked(ctx context.Context, scope *chat
 	if connection != nil && connection.ProfileID == stored.AgentProfileID &&
 		(stored.ACPSessionID == "" || connection.SessionID == stored.ACPSessionID) {
 		c.touchACPConnection(connection)
+		c.setACPSessionStatus(stored.AgentProfileID, true, nil)
 		return connection, nil
 	}
 	profile, ok := c.config.ReadACPSettings().Agent(stored.AgentProfileID)
@@ -388,11 +389,13 @@ func (c *ChatService) ensureACPConnectionLocked(ctx context.Context, scope *chat
 	}
 	launch, err := c.resolveACPAgentLaunch(profile)
 	if err != nil {
+		c.setACPSessionStatus(profile.ID, false, err)
 		c.removePDFBridgeSession(token)
 		return nil, err
 	}
 	client, err := acp.Start(acpOptionsForLaunch(launch, workDir))
 	if err != nil {
+		c.setACPSessionStatus(profile.ID, false, err)
 		c.removePDFBridgeSession(token)
 		return nil, err
 	}
@@ -404,10 +407,12 @@ func (c *ChatService) ensureACPConnectionLocked(ctx context.Context, scope *chat
 	defer cancel()
 	info, err := client.Initialize(setupCtx)
 	if err != nil {
+		c.setACPSessionStatus(profile.ID, false, err)
 		client.Close()
 		c.removePDFBridgeSession(token)
 		return nil, err
 	}
+	c.setACPAuthMethods(profile.ID, authMethodNames(info.AuthMethods))
 	connection.Capabilities = info.AgentCapabilities
 	if stored.ACPSessionID != "" {
 		client.SetUpdateHandler(func(string, acp.SessionUpdate) {})
@@ -423,6 +428,7 @@ func (c *ChatService) ensureACPConnectionLocked(ctx context.Context, scope *chat
 			definitive = true
 		}
 		if restoreErr != nil {
+			c.setACPSessionStatus(profile.ID, false, restoreErr)
 			client.Close()
 			c.removePDFBridgeSession(token)
 			if definitive || acp.IsSessionNotFound(restoreErr) {
@@ -436,6 +442,7 @@ func (c *ChatService) ensureACPConnectionLocked(ctx context.Context, scope *chat
 			return nil, fmt.Errorf("恢复外部 Agent 会话失败，请重试：%w", restoreErr)
 		}
 		connection.SessionID = stored.ACPSessionID
+		c.setACPSessionStatus(profile.ID, true, nil)
 		stored.ACPRestoreFailed = false
 		if err := c.persistSession(scope, stored); err != nil {
 			client.Close()
@@ -445,11 +452,13 @@ func (c *ChatService) ensureACPConnectionLocked(ctx context.Context, scope *chat
 	} else {
 		sessionID, err := client.NewSession(setupCtx, workDir, servers)
 		if err != nil {
+			c.setACPSessionStatus(profile.ID, false, err)
 			client.Close()
 			c.removePDFBridgeSession(token)
 			return nil, err
 		}
 		connection.SessionID = sessionID
+		c.setACPSessionStatus(profile.ID, true, nil)
 		stored.ACPSessionID = sessionID
 		stored.ACPRestoreFailed = false
 		if err := c.persistSession(scope, stored); err != nil {
@@ -657,6 +666,7 @@ func (c *ChatService) streamACPSessionQuestion(ctx context.Context, emit func(st
 	if result.StopReason == "cancelled" {
 		return nil, context.Canceled
 	}
+	c.setACPSessionStatus(connection.ProfileID, true, nil)
 	return nil, nil
 }
 

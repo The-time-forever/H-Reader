@@ -60,15 +60,6 @@ func (s ACPSettings) AgentByRegistry(registryID string) (ACPAgentConfig, bool) {
 	return ACPAgentConfig{}, false
 }
 
-func (s ACPSettings) LocalAgentByRegistry(registryID string) (ACPAgentConfig, bool) {
-	for _, agent := range s.Agents {
-		if agent.RegistryID == registryID && agent.AgentSource() == ACPAgentSourceLocal {
-			return agent, true
-		}
-	}
-	return ACPAgentConfig{}, false
-}
-
 func (c *Config) ReadACPSettings() ACPSettings {
 	dataMutex.Lock()
 	defer dataMutex.Unlock()

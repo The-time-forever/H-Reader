@@ -36,6 +36,9 @@ func TestDetectLocalCodexCLIWithoutAdapter(t *testing.T) {
 	if !strings.Contains(discovery.Message, "需要 ACP 适配器") {
 		t.Fatalf("missing adapter guidance: %s", discovery.Message)
 	}
+	if !strings.Contains(discovery.CLIHint, "需要 ACP 适配器") {
+		t.Fatalf("missing CLI hint: %q", discovery.CLIHint)
+	}
 }
 
 func TestDetectLocalCodexCommandShimIsNotACPEntry(t *testing.T) {
@@ -93,6 +96,23 @@ func TestDetectLocalOpenCodeNPMNativeBinary(t *testing.T) {
 	if filepath.Clean(candidate.Executable) != filepath.Clean(binary) ||
 		len(candidate.Args) != 1 || candidate.Args[0] != "acp" {
 		t.Fatalf("unexpected OpenCode launch command: %+v", candidate)
+	}
+}
+
+func TestDetectLocalOpenCodeCommandShimHasNativeHint(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows command shims only exist on Windows")
+	}
+	binDir, _ := isolateLocalEnvironment(t)
+	if err := os.WriteFile(filepath.Join(binDir, "opencode.cmd"), []byte("@echo off\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	discovery := DetectLocal("opencode")
+	if discovery.Ready || len(discovery.ACP) != 0 || len(discovery.CLI) != 1 {
+		t.Fatalf("unexpected OpenCode shim discovery: %+v", discovery)
+	}
+	if !strings.Contains(discovery.CLIHint, "原生") {
+		t.Fatalf("missing native binary hint: %q", discovery.CLIHint)
 	}
 }
 

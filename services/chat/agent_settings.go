@@ -38,9 +38,77 @@ type ACPAgentView struct {
 	Status        string   `json:"status"`
 	LaunchError   string   `json:"launchError,omitempty"`
 	LatestVersion string   `json:"latestVersion,omitempty"`
+	Unverified    bool     `json:"unverified"`
+	SessionReady  bool     `json:"sessionReady"`
+	SessionError  string   `json:"sessionError,omitempty"`
+	AuthMethods   []string `json:"authMethods"`
 	CanEdit       bool     `json:"canEdit"`
 	CanUpdate     bool     `json:"canUpdate"`
 	CanRemove     bool     `json:"canRemove"`
+}
+
+type acpRuntimeStatus struct {
+	SessionReady bool
+	SessionError string
+	AuthMethods  []string
+}
+
+func authMethodNames(methods []acp.AuthMethod) []string {
+	names := make([]string, 0, len(methods))
+	for _, method := range methods {
+		name := strings.TrimSpace(method.Name)
+		if name == "" {
+			name = strings.TrimSpace(method.ID)
+		}
+		if name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+func (c *ChatService) updateACPRuntimeStatus(profileID string, update func(*acpRuntimeStatus)) {
+	if profileID == "" {
+		return
+	}
+	c.acpStatusMu.Lock()
+	defer c.acpStatusMu.Unlock()
+	if c.acpStatus == nil {
+		c.acpStatus = make(map[string]acpRuntimeStatus)
+	}
+	status := c.acpStatus[profileID]
+	update(&status)
+	c.acpStatus[profileID] = status
+}
+
+func (c *ChatService) setACPSessionStatus(profileID string, ready bool, err error) {
+	c.updateACPRuntimeStatus(profileID, func(status *acpRuntimeStatus) {
+		status.SessionReady = ready
+		status.SessionError = ""
+		if err != nil {
+			status.SessionError = err.Error()
+		}
+	})
+}
+
+func (c *ChatService) setACPAuthMethods(profileID string, methods []string) {
+	c.updateACPRuntimeStatus(profileID, func(status *acpRuntimeStatus) {
+		status.AuthMethods = append([]string{}, methods...)
+	})
+}
+
+func (c *ChatService) runtimeStatusFor(profileID string) acpRuntimeStatus {
+	c.acpStatusMu.Lock()
+	defer c.acpStatusMu.Unlock()
+	status := c.acpStatus[profileID]
+	status.AuthMethods = append([]string{}, status.AuthMethods...)
+	return status
+}
+
+func (c *ChatService) clearACPRuntimeStatus(profileID string) {
+	c.acpStatusMu.Lock()
+	defer c.acpStatusMu.Unlock()
+	delete(c.acpStatus, profileID)
 }
 
 // ACPSettingsView is returned by every settings mutation.
@@ -59,38 +127,6 @@ type ACPTestResult struct {
 	SupportsLoad    bool     `json:"supportsLoad"`
 	SupportsResume  bool     `json:"supportsResume"`
 	AuthMethods     []string `json:"authMethods"`
-}
-
-// CodexACPDetection is kept for the existing settings API and Codex preset.
-type CodexACPDetection struct {
-	Found      bool     `json:"found"`
-	Kind       string   `json:"kind"`
-	Name       string   `json:"name"`
-	Executable string   `json:"executable"`
-	Args       []string `json:"args"`
-	Message    string   `json:"message"`
-}
-
-// DetectCodexACPAgent looks for a native adapter or the published npm package.
-// It never installs or authenticates anything.
-func (c *ChatService) DetectCodexACPAgent() CodexACPDetection {
-	discovery := registry.DetectLocal("codex-acp")
-	if len(discovery.ACP) > 0 {
-		candidate := discovery.ACP[0]
-		kind := "native"
-		if candidate.Source == "npm" {
-			kind = "npm"
-		}
-		return CodexACPDetection{
-			Found: true, Kind: kind, Name: "Codex ACP",
-			Executable: candidate.Executable, Args: append([]string{}, candidate.Args...),
-			Message: discovery.Message,
-		}
-	}
-	if len(discovery.CLI) > 0 {
-		return CodexACPDetection{Message: discovery.Message + "（" + discovery.CLI[0].Executable + "）"}
-	}
-	return CodexACPDetection{Message: discovery.Message}
 }
 
 func (c *ChatService) GetACPSettings() ACPSettingsView {
@@ -128,8 +164,12 @@ func (c *ChatService) acpAgentView(agent config.ACPAgentConfig, catalog registry
 		RegistryID: agent.RegistryID, Version: agent.Version,
 		Executable: agent.Executable, Args: append([]string{}, agent.Args...),
 		Status: "ready", CanEdit: agent.AgentSource() != config.ACPAgentSourceRegistry,
-		CanRemove: true,
+		CanRemove: true, AuthMethods: []string{},
 	}
+	runtimeStatus := c.runtimeStatusFor(agent.ID)
+	view.SessionReady = runtimeStatus.SessionReady
+	view.SessionError = runtimeStatus.SessionError
+	view.AuthMethods = append(view.AuthMethods, runtimeStatus.AuthMethods...)
 	if hasCatalog && agent.RegistryID != "" {
 		if entry, ok := catalog.Index.AgentByID(agent.RegistryID); ok {
 			view.LatestVersion = entry.Version
@@ -158,6 +198,7 @@ func (c *ChatService) acpAgentView(agent config.ACPAgentConfig, catalog registry
 		}
 		view.Executable = installed.Executable
 		view.Args = append([]string{}, installed.Args...)
+		view.Unverified = installed.Unverified
 		return view
 	}
 	if !executableAvailable(agent.Executable) {
@@ -226,7 +267,12 @@ func (c *ChatService) SaveACPAgent(input ACPAgentInput) (ACPSettingsView, error)
 			agent.ID = rand.Text()
 			settings.Agents = append(settings.Agents, agent)
 		} else {
-			// Editing a locally connected entry turns it into a custom command.
+			// Keep the locally connected source so the UI still shows where the
+			// command came from. Custom entries stay custom.
+			if settings.Agents[index].AgentSource() == config.ACPAgentSourceLocal {
+				agent.Source = config.ACPAgentSourceLocal
+				agent.RegistryID = settings.Agents[index].RegistryID
+			}
 			settings.Agents[index] = agent
 		}
 		return nil
@@ -235,12 +281,6 @@ func (c *ChatService) SaveACPAgent(input ACPAgentInput) (ACPSettingsView, error)
 		return ACPSettingsView{}, err
 	}
 	return c.GetACPSettings(), nil
-}
-
-// DeleteACPAgent keeps the previous API name and now also removes managed
-// files for registry installations.
-func (c *ChatService) DeleteACPAgent(id string) (ACPSettingsView, error) {
-	return c.RemoveACPAgent(id)
 }
 
 // SetDefaultACPProfile selects the shared default for new sidebar chats.
@@ -293,7 +333,13 @@ func (c *ChatService) TestACPSavedAgent(id string) (ACPTestResult, error) {
 	if err != nil {
 		return ACPTestResult{}, err
 	}
-	return c.testACPLaunch(agent.Name, launch)
+	result, err := c.testACPLaunch(agent.Name, launch)
+	if err == nil {
+		c.setACPAuthMethods(agent.ID, result.AuthMethods)
+	} else {
+		c.setACPAuthMethods(agent.ID, nil)
+	}
+	return result, err
 }
 
 func (c *ChatService) testACPLaunch(agentName string, launch acpLaunchSpec) (ACPTestResult, error) {
@@ -447,4 +493,220 @@ func (c *ChatService) SetSessionAgent(scopeType, bookPath, sessionID string, cho
 		return ChatSessionSummary{}, err
 	}
 	return c.summaryFromStoredSession(stored), nil
+}
+
+// Registry and install settings endpoints.
+
+// ListACPRegistry loads the registry catalog, using the local cache first.
+func (c *ChatService) ListACPRegistry() (ACPCatalogView, error) {
+	store, err := c.acpRegistryStore()
+	if err != nil {
+		return ACPCatalogView{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	catalog, err := store.LoadCatalog(ctx)
+	if err != nil {
+		return ACPCatalogView{}, err
+	}
+	return c.acpCatalogView(catalog), nil
+}
+
+// RefreshACPRegistry forces a network refresh of the stable index.
+func (c *ChatService) RefreshACPRegistry() (ACPCatalogView, error) {
+	store, err := c.acpRegistryStore()
+	if err != nil {
+		return ACPCatalogView{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	catalog, err := store.RefreshCatalog(ctx)
+	if err != nil {
+		return ACPCatalogView{}, err
+	}
+	return c.acpCatalogView(catalog), nil
+}
+
+// InstallACPAgent downloads, verifies and activates one registry entry, then
+// publishes the new agent configuration. Downloads never hold the chat lock.
+func (c *ChatService) InstallACPAgent(registryID string) (ACPSettingsView, error) {
+	registryID = strings.TrimSpace(registryID)
+	ctx, done, err := c.beginACPOperation(registryID)
+	if err != nil {
+		return ACPSettingsView{}, err
+	}
+	defer done()
+	store, agent, target, err := c.loadRegistryTarget(ctx, registryID, false)
+	if err != nil {
+		if ctx.Err() != nil {
+			c.emitACPCancel(registryID)
+			return ACPSettingsView{}, errors.New("安装已取消")
+		}
+		return ACPSettingsView{}, err
+	}
+	installed, err := c.runRegistryInstall(ctx, agent, target, store)
+	if err != nil {
+		return ACPSettingsView{}, err
+	}
+	if err := c.applyRegistryInstall(registryID, installed); err != nil {
+		c.failAppliedInstall(store, registryID, installed, err)
+		return ACPSettingsView{}, err
+	}
+	c.emit("acp_install_progress", ACPInstallProgress{
+		RegistryID: registryID, Phase: "done", Percent: 100, Message: "安装完成",
+	})
+	return c.GetACPSettings(), nil
+}
+
+// UpdateACPAgent prepares a newer managed version and then switches the saved
+// record. Running sessions keep their already started process.
+func (c *ChatService) UpdateACPAgent(id string) (ACPSettingsView, error) {
+	if c.config == nil {
+		return ACPSettingsView{}, errors.New("配置尚未加载")
+	}
+	settings := c.config.ReadACPSettings()
+	existing, ok := settings.Agent(strings.TrimSpace(id))
+	if !ok {
+		return ACPSettingsView{}, errors.New("此 Agent 配置已不存在")
+	}
+	if existing.AgentSource() != config.ACPAgentSourceRegistry {
+		return ACPSettingsView{}, errors.New("只有目录安装的 Agent 可以更新")
+	}
+	ctx, done, err := c.beginACPOperation(existing.RegistryID)
+	if err != nil {
+		return ACPSettingsView{}, err
+	}
+	defer done()
+	store, agent, target, err := c.loadRegistryTarget(ctx, existing.RegistryID, true)
+	if err != nil {
+		if ctx.Err() != nil {
+			c.emitACPCancel(existing.RegistryID)
+			return ACPSettingsView{}, errors.New("安装已取消")
+		}
+		return ACPSettingsView{}, err
+	}
+	if existing.Version == agent.Version {
+		if _, resolveErr := store.Resolve(agent.ID, agent.Version); resolveErr == nil {
+			return c.GetACPSettings(), nil
+		}
+	}
+	installed, err := c.runRegistryInstall(ctx, agent, target, store)
+	if err != nil {
+		return ACPSettingsView{}, err
+	}
+	err = c.config.UpdateACPSettings(func(settings *config.ACPSettings) error {
+		index := slices.IndexFunc(settings.Agents, func(candidate config.ACPAgentConfig) bool {
+			return candidate.ID == existing.ID
+		})
+		if index < 0 {
+			return errors.New("此 Agent 配置已不存在")
+		}
+		settings.Agents[index].Name = installed.Name
+		settings.Agents[index].Version = installed.Version
+		return nil
+	})
+	if err != nil {
+		c.failAppliedInstall(store, existing.RegistryID, installed, err)
+		return ACPSettingsView{}, err
+	}
+	c.setACPSessionStatus(existing.ID, false, nil)
+	c.emit("acp_install_progress", ACPInstallProgress{
+		RegistryID: existing.RegistryID, Phase: "done", Percent: 100, Message: "更新完成",
+	})
+	return c.GetACPSettings(), nil
+}
+
+// RemoveACPAgent deletes the registration. Managed files are cleaned only for
+// registry installations; custom and locally connected entries keep their
+// user-owned programs untouched.
+func (c *ChatService) RemoveACPAgent(id string) (ACPSettingsView, error) {
+	if c.config == nil {
+		return ACPSettingsView{}, errors.New("配置尚未加载")
+	}
+	settings := c.config.ReadACPSettings()
+	agent, ok := settings.Agent(strings.TrimSpace(id))
+	if !ok {
+		return ACPSettingsView{}, errors.New("此 Agent 配置已不存在")
+	}
+	err := c.config.UpdateACPSettings(func(settings *config.ACPSettings) error {
+		index := slices.IndexFunc(settings.Agents, func(existing config.ACPAgentConfig) bool {
+			return existing.ID == agent.ID
+		})
+		if index < 0 {
+			return errors.New("此 Agent 配置已不存在")
+		}
+		settings.Agents = append(settings.Agents[:index], settings.Agents[index+1:]...)
+		if settings.DefaultAgent == agent.ID {
+			settings.DefaultAgent = ""
+		}
+		return nil
+	})
+	if err != nil {
+		return ACPSettingsView{}, err
+	}
+	c.clearACPRuntimeStatus(agent.ID)
+	warning := ""
+	if agent.AgentSource() == config.ACPAgentSourceRegistry {
+		if store, storeErr := c.acpRegistryStore(); storeErr == nil {
+			if removeErr := store.Remove(agent.RegistryID); removeErr != nil {
+				warning = "登记已移除，但托管文件清理失败：" + removeErr.Error()
+			}
+		} else {
+			warning = "登记已移除，但托管文件清理失败：" + storeErr.Error()
+		}
+	}
+	view := c.GetACPSettings()
+	view.Warning = warning
+	return view, nil
+}
+
+// ConnectACPLocalAgent saves the best discovered local ACP entry as a locally
+// connected agent. It never installs anything.
+func (c *ChatService) ConnectACPLocalAgent(registryID string) (ACPSettingsView, error) {
+	if c.config == nil {
+		return ACPSettingsView{}, errors.New("配置尚未加载")
+	}
+	registryID = strings.TrimSpace(registryID)
+	settings := c.config.ReadACPSettings()
+	if installed, ok := settings.AgentByRegistry(registryID); ok {
+		view := c.GetACPSettings()
+		view.Warning = "已经添加了目录安装的 " + installed.Name + "，无需再连接本机版本。"
+		return view, nil
+	}
+	discovery := registry.DetectLocal(registryID)
+	if len(discovery.ACP) == 0 {
+		return ACPSettingsView{}, errors.New(discovery.Message)
+	}
+	candidate := discovery.ACP[0]
+	err := c.config.UpdateACPSettings(func(settings *config.ACPSettings) error {
+		index := slices.IndexFunc(settings.Agents, func(existing config.ACPAgentConfig) bool {
+			return existing.AgentSource() == config.ACPAgentSourceLocal && existing.RegistryID == registryID
+		})
+		if index >= 0 {
+			settings.Agents[index].Name = candidate.Name
+			settings.Agents[index].Executable = candidate.Executable
+			settings.Agents[index].Args = append([]string{}, candidate.Args...)
+			return nil
+		}
+		settings.Agents = append(settings.Agents, config.ACPAgentConfig{
+			ID: rand.Text(), Name: candidate.Name,
+			Source: config.ACPAgentSourceLocal, RegistryID: registryID,
+			Executable: candidate.Executable, Args: append([]string{}, candidate.Args...),
+		})
+		return nil
+	})
+	if err != nil {
+		return ACPSettingsView{}, err
+	}
+	return c.GetACPSettings(), nil
+}
+
+// CancelACPAgentInstall stops a running install or update.
+func (c *ChatService) CancelACPAgentInstall(registryID string) error {
+	value, ok := c.acpInstalls.Load(strings.TrimSpace(registryID))
+	if !ok {
+		return errors.New("没有正在进行的安装")
+	}
+	value.(context.CancelFunc)()
+	return nil
 }
