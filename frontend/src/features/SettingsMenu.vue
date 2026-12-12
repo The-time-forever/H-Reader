@@ -1,7 +1,7 @@
 <template>
   <Teleport to="body">
     <div v-if="open" class="settings-layer" @click.self="close">
-      <div class="settings-panel" role="dialog" aria-modal="true" aria-label="设置">
+      <div class="settings-panel settings-scope" role="dialog" aria-modal="true" aria-label="设置">
         <div class="settings-header">
           <h3 class="settings-title">设置</h3>
           <button class="settings-close" type="button" :disabled="saving" @click="close" aria-label="关闭设置">×</button>

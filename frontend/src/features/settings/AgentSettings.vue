@@ -1,5 +1,5 @@
 <template>
-  <div class="agent-settings">
+  <div class="agent-settings settings-scope">
     <p v-if="error || operationError" class="settings-error" role="alert">{{ error || operationError }}</p>
     <p v-if="warning" class="settings-warning" role="status">{{ warning }}</p>
     <div v-if="activeInstall" class="settings-warning install-banner" role="status">
