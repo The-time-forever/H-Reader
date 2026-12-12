@@ -157,8 +157,11 @@
         <input id="acp-agent-name" v-model.trim="editor.name" class="settings-input" :disabled="saving" required />
 
         <label class="settings-label" for="acp-agent-executable">可执行文件</label>
-        <input id="acp-agent-executable" v-model.trim="editor.executable" class="settings-input" spellcheck="false"
-          placeholder="例如 codex-acp.exe、opencode 或完整路径" :disabled="saving" required />
+        <div class="input-with-action">
+          <input id="acp-agent-executable" v-model.trim="editor.executable" class="settings-input" spellcheck="false"
+            placeholder="例如 codex-acp.exe、opencode 或完整路径" :disabled="saving" required />
+          <button type="button" class="settings-button secondary" :disabled="saving" @click="chooseExecutable">选择文件</button>
+        </div>
         <p class="settings-hint">名称会通过 PATH 查找，也可以填写绝对路径。启动 npm 安装的 JavaScript 入口时，请选择 node 可执行文件，并将入口路径填为参数。</p>
 
         <label class="settings-label">启动参数</label>
@@ -189,7 +192,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { Events } from '@wailsio/runtime';
+import { Dialogs, Events } from '@wailsio/runtime';
 import { ChatService } from '../../../bindings/hreader/services/chat';
 import { confirm, confirmDelete } from '../../composables/useToast';
 import {
@@ -450,6 +453,21 @@ function openNewEditor() {
 function openEditorWithName(name) {
   editor.value = { id: '', name, executable: '', args: [] };
   resetEditorTest();
+}
+
+async function chooseExecutable() {
+  try {
+    const selected = await Dialogs.OpenFile({
+      Title: '选择 Agent 可执行文件',
+      CanChooseFiles: true,
+      CanChooseDirectories: false,
+      AllowsMultipleSelection: false,
+    });
+    const path = Array.isArray(selected) ? selected[0] : selected;
+    if (path) editor.value.executable = path;
+  } catch (error) {
+    editorTest.error = error?.message || String(error);
+  }
 }
 
 function openEditor(agent) {
@@ -760,6 +778,21 @@ function formatTime(value) {
 
 .agent-editor {
   margin-top: 14px;
+}
+
+.input-with-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.input-with-action .settings-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.input-with-action .settings-button {
+  flex: none;
 }
 
 .arg-row {
