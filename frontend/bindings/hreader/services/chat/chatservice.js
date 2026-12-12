@@ -51,15 +51,7 @@ export function CreateInlineConversation(bookPath, anchor) {
  *   - bookPath:  书籍路径（scopeType=="book" 时必需）
  *   - title:     会话标题（为空时默认使用"新会话"）
  * 
- * 流程：
- *  1. 解析作用域并创建目录
- *  2. 生成唯一的会话 ID（基于纳秒时间戳）
- *  3. 创建空的会话文件（包含元数据但无消息）
- *  4. 更新索引文件（sessions_index.json）
- * 
- * 返回：
- *   - 新创建的会话摘要
- *   - 错误信息（如果文件写入失败）
+ * 会话元数据、消息和上下文在同一事务中保存。
  * @param {string} scopeType
  * @param {string} bookPath
  * @param {string} title
@@ -99,12 +91,7 @@ export function DeleteInlineConversation(bookPath, id) {
  *   - bookPath:  书籍路径
  *   - sessionID: 要删除的会话 ID
  * 
- * 流程：
- *  1. 删除会话文件（s_xxx.json）
- *  2. 从索引中移除该会话的记录
- *  3. 保存更新后的索引
- * 
- * 注意：如果会话文件不存在，不会报错（静默成功）
+ * 在事务内删除会话及相关消息、上下文和附件引用。重复删除同一会话不会报错。
  * @param {string} scopeType
  * @param {string} bookPath
  * @param {string} sessionID

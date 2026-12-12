@@ -5,12 +5,22 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"hreader/services/config"
+	"hreader/services/database"
 )
 
 func TestNotesFollowBookContents(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
+	t.Setenv("APPDATA", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", os.Getenv("HOME"))
 	t.Setenv("USERPROFILE", dir)
+	t.Chdir(os.Getenv("HOME"))
+	if err := config.InitializeStorage(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Close() })
 	book := filepath.Join(dir, "original.pdf")
 	if err := os.WriteFile(book, []byte("note test document"), 0600); err != nil {
 		t.Fatal(err)

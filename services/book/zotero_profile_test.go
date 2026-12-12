@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"hreader/services/config"
+	"hreader/services/database"
 )
 
 func writeZoteroProfileFile(t *testing.T, path, contents string) {
@@ -79,6 +80,7 @@ func isolateLibrarySettings(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Cleanup(func() { database.Close() })
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("APPDATA", home)
 	t.Setenv("XDG_CONFIG_HOME", home)

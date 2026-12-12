@@ -6,11 +6,13 @@ package chat
 import (
 	"errors"
 	"fmt"
-	"hreader/llmkit"
-	"hreader/services/book"
 	"os"
 	"strings"
 	"time"
+
+	"hreader/llmkit"
+	"hreader/services/book"
+	"hreader/services/database"
 )
 
 // ============================================================================
@@ -35,16 +37,7 @@ func (c *ChatService) ListSessions(scopeType, bookPath string) ([]ChatSessionSum
 		return nil, err
 	}
 
-	if err := ensureDir(scope.ScopeDir); err != nil {
-		return nil, err
-	}
-
-	idx, err := c.loadScopeIndex(scope)
-	if err != nil {
-		return nil, err
-	}
-
-	return idx.Sessions, nil
+	return database.Headers[ChatSessionSummary](scope.BookHash, false)
 }
 
 // CreateSession 创建新的会话
@@ -54,25 +47,13 @@ func (c *ChatService) ListSessions(scopeType, bookPath string) ([]ChatSessionSum
 //   - bookPath:  书籍路径（scopeType=="book" 时必需）
 //   - title:     会话标题（为空时默认使用"新会话"）
 //
-// 流程：
-//  1. 解析作用域并创建目录
-//  2. 生成唯一的会话 ID（基于纳秒时间戳）
-//  3. 创建空的会话文件（包含元数据但无消息）
-//  4. 更新索引文件（sessions_index.json）
-//
-// 返回：
-//   - 新创建的会话摘要
-//   - 错误信息（如果文件写入失败）
+// 会话元数据、消息和上下文在同一事务中保存。
 func (c *ChatService) CreateSession(scopeType, bookPath, title string) (ChatSessionSummary, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	scope, err := c.resolveScope(scopeType, bookPath)
 	if err != nil {
-		return ChatSessionSummary{}, err
-	}
-
-	if err := ensureDir(scope.sessionsDir()); err != nil {
 		return ChatSessionSummary{}, err
 	}
 
@@ -84,11 +65,11 @@ func (c *ChatService) CreateSession(scopeType, bookPath, title string) (ChatSess
 	}
 
 	stored := &storedChatSession{
-		SchemaVersion:      chatStoreSchemaVersion,
-		SessionID:          sessionID,
-		ScopeType:          scope.ScopeType,
-		BookHash:           scope.BookHash,
-		BookPath:           scope.BookPath,
+		SchemaVersion: chatStoreSchemaVersion,
+		SessionID:     sessionID,
+		ScopeType:     scope.ScopeType,
+		BookHash:      scope.BookHash,
+
 		Title:              name,
 		CreatedAt:          now,
 		UpdatedAt:          now,
@@ -98,22 +79,10 @@ func (c *ChatService) CreateSession(scopeType, bookPath, title string) (ChatSess
 		Messages:           []ChatMessageRecord{},
 	}
 
-	if err := writeJSONAtomic(scope.sessionFilePath(sessionID), stored); err != nil {
+	if err := c.persistSession(scope, stored); err != nil {
 		return ChatSessionSummary{}, err
 	}
-
-	idx, err := c.loadScopeIndex(scope)
-	if err != nil {
-		return ChatSessionSummary{}, err
-	}
-
-	summary := summaryFromStoredSession(stored)
-	upsertSessionSummary(idx, summary)
-	if err := c.saveScopeIndex(scope, idx); err != nil {
-		return ChatSessionSummary{}, err
-	}
-
-	return summary, nil
+	return summaryFromStoredSession(stored), nil
 }
 
 // LoadSession 加载会话详情（包括完整消息历史和 LLM 状态）
@@ -157,12 +126,7 @@ func (c *ChatService) LoadSession(scopeType, bookPath, sessionID string) (ChatSe
 //   - bookPath:  书籍路径
 //   - sessionID: 要删除的会话 ID
 //
-// 流程：
-//  1. 删除会话文件（s_xxx.json）
-//  2. 从索引中移除该会话的记录
-//  3. 保存更新后的索引
-//
-// 注意：如果会话文件不存在，不会报错（静默成功）
+// 在事务内删除会话及相关消息、上下文和附件引用。重复删除同一会话不会报错。
 func (c *ChatService) DeleteSession(scopeType, bookPath, sessionID string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -198,15 +162,7 @@ func (c *ChatService) DeleteEmptySession(scopeType, bookPath, sessionID string) 
 }
 
 func (c *ChatService) deleteStoredSession(scope *chatScopeMeta, sessionID string) error {
-	idx, err := c.loadScopeIndex(scope)
-	if err != nil {
-		return err
-	}
-	if err := os.Remove(scope.sessionFilePath(sessionID)); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	removeSessionSummary(idx, sessionID)
-	return c.saveScopeIndex(scope, idx)
+	return scope.session(sessionID).Delete()
 }
 
 // UpdateSessionTitle 更新会话标题

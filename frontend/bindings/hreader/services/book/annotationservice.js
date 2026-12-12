@@ -16,14 +16,6 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as $models from "./models.js";
 
 /**
- * AddAnnotation 添加大头针（对外 API）
- * 
- * 参数：
- *   - bookPath: PDF 文件的完整路径
- *   - annotation: 大头针数据
- * 
- * 返回：
- *   - error: 操作失败时的错误
  * @param {string} bookPath
  * @param {$models.Annotation} annotation
  * @returns {$CancellablePromise<void>}
@@ -33,14 +25,6 @@ export function AddAnnotation(bookPath, annotation) {
 }
 
 /**
- * GetAnnotations 获取指定 PDF 的所有大头针（对外 API）
- * 
- * 参数：
- *   - bookPath: PDF 文件的完整路径
- * 
- * 返回：
- *   - []Annotation: 大头针列表
- *   - error: 操作失败时的错误
  * @param {string} bookPath
  * @returns {$CancellablePromise<$models.Annotation[]>}
  */
@@ -51,24 +35,15 @@ export function GetAnnotations(bookPath) {
 }
 
 /**
- * RemoveAnnotation 删除大头针（对外 API）
- * 
- * 参数：
- *   - bookPath: PDF 文件的完整路径
- *   - annotationID: 要删除的大头针 ID
- * 
- * 返回：
- *   - error: 操作失败时的错误
  * @param {string} bookPath
- * @param {string} annotationID
+ * @param {string} id
  * @returns {$CancellablePromise<void>}
  */
-export function RemoveAnnotation(bookPath, annotationID) {
-    return $Call.ByID(2880195868, bookPath, annotationID);
+export function RemoveAnnotation(bookPath, id) {
+    return $Call.ByID(2880195868, bookPath, id);
 }
 
 /**
- * SetAnnotationUnderlineHidden updates a live pin without replacing or recreating it.
  * @param {string} bookPath
  * @param {string} id
  * @param {boolean} hidden

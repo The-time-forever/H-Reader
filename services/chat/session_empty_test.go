@@ -38,8 +38,8 @@ func TestDeleteEmptySessionChecksPersistedMessages(t *testing.T) {
 			t.Fatalf("empty session cleanup failed: deleted=%v, err=%v", deleted, err)
 		}
 	}
-	if _, err := os.Stat(scope.sessionFilePath(empty.SessionID)); !os.IsNotExist(err) {
-		t.Fatalf("empty session file still exists: %v", err)
+	if err := scope.session(empty.SessionID).Load(&storedChatSession{}); !os.IsNotExist(err) {
+		t.Fatalf("empty session still exists: %v", err)
 	}
 	sessions, err := (&ChatService{}).ListSessions("library", "")
 	if err != nil || len(sessions) != 1 || sessions[0].SessionID != nonempty.SessionID {

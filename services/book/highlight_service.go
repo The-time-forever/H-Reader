@@ -1,13 +1,10 @@
 package book
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
-	"os"
-	"path/filepath"
-	"sync"
 	"time"
+
+	"hreader/services/database"
 
 	"github.com/google/uuid"
 )
@@ -27,61 +24,14 @@ type Highlight struct {
 	Rects     []HighlightRect `json:"rects"`
 }
 
-type highlightFile struct {
-	Version    int         `json:"version"`
-	Highlights []Highlight `json:"highlights"`
-}
-
-type HighlightService struct {
-	mu sync.Mutex
-}
-
-func highlightPath(bookPath string) (string, error) {
-	hash, err := CalculateFileHash(bookPath)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(getAppDataDir(), "highlights_"+hash+".json"), nil
-}
-
-func readHighlights(path string) ([]Highlight, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return []Highlight{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var file highlightFile
-	if err := json.Unmarshal(data, &file); err != nil {
-		return nil, err
-	}
-	if file.Version != 1 || file.Highlights == nil {
-		return nil, fmt.Errorf("无法读取高亮文件，版本为 %d", file.Version)
-	}
-	return file.Highlights, nil
-}
-
-func writeHighlights(path string, highlights []Highlight) error {
-	file, err := os.CreateTemp(filepath.Dir(path), ".highlights-*.json")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	if err := errors.Join(json.NewEncoder(file).Encode(highlightFile{Version: 1, Highlights: highlights}), file.Close()); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), path)
-}
+type HighlightService struct{}
 
 func (s *HighlightService) GetHighlights(bookPath string) ([]Highlight, error) {
-	path, err := highlightPath(bookPath)
+	hash, err := CalculateFileHash(bookPath)
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return readHighlights(path)
+	return database.Records[Highlight](database.Highlights, hash)
 }
 
 func (s *HighlightService) AddHighlight(bookPath string, rects []HighlightRect) (Highlight, error) {
@@ -95,38 +45,21 @@ func (s *HighlightService) AddHighlight(bookPath string, rects []HighlightRect) 
 			return Highlight{}, errors.New("无效的高亮坐标")
 		}
 	}
-	path, err := highlightPath(bookPath)
-	if err != nil {
-		return Highlight{}, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	highlights, err := readHighlights(path)
+	hash, err := CalculateFileHash(bookPath)
 	if err != nil {
 		return Highlight{}, err
 	}
 	highlight := Highlight{ID: uuid.NewString(), Color: "yellow", CreatedAt: time.Now().UnixMilli(), Rects: rects}
-	if err := writeHighlights(path, append(highlights, highlight)); err != nil {
+	if err := database.ChangeRecord(database.Highlights, hash, highlight.ID, func([]byte) (any, error) { return highlight, nil }); err != nil {
 		return Highlight{}, err
 	}
 	return highlight, nil
 }
 
 func (s *HighlightService) RemoveHighlight(bookPath, id string) error {
-	path, err := highlightPath(bookPath)
+	hash, err := CalculateFileHash(bookPath)
 	if err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	highlights, err := readHighlights(path)
-	if err != nil {
-		return err
-	}
-	for index, highlight := range highlights {
-		if highlight.ID == id {
-			return writeHighlights(path, append(highlights[:index], highlights[index+1:]...))
-		}
-	}
-	return nil
+	return database.ChangeRecord(database.Highlights, hash, id, func([]byte) (any, error) { return nil, nil })
 }

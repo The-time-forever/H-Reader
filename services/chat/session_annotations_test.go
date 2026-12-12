@@ -162,7 +162,7 @@ func TestPendingPinSynchronizationReplaysOnLoad(t *testing.T) {
 	from := 2
 	stored.PendingAnnotationSync = &annotationSync{RemoveFrom: &from}
 	// Simulate interruption after the session was saved, before the pin file changed.
-	if err := writeJSONAtomic(scope.sessionFilePath(stored.SessionID), stored); err != nil {
+	if err := scope.session(stored.SessionID).Save(stored); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
@@ -203,7 +203,7 @@ func TestPinRestoreReplaysWithoutDuplicatesAndIgnoresInvalidPositions(t *testing
 	pins[3].Note = "changed answer"
 	// Simulate interruption after applying the upsert but before clearing its journal.
 	saved.PendingAnnotationSync = &annotationSync{Upserts: pins[1:4]}
-	if err := writeJSONAtomic(scope.sessionFilePath(saved.SessionID), saved); err != nil {
+	if err := scope.session(saved.SessionID).Save(saved); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.loadStoredSession(scope, saved.SessionID); err != nil {

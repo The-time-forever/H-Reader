@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,9 @@ import (
 
 	"hreader/llmkit"
 	"hreader/services/book"
+	"hreader/services/config"
+	"hreader/services/database"
+	"hreader/services/storage"
 
 	openai "github.com/sashabaranov/go-openai"
 )
@@ -24,6 +28,12 @@ func TestInlineConversationPersistsFullHistoryAndSendsWindow(t *testing.T) {
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("APPDATA", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Chdir(dir)
+	if err := config.InitializeStorage(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Close() })
 	bookPath := filepath.Join(dir, "paper.pdf")
 	if err := os.WriteFile(bookPath, []byte("sample paper"), 0600); err != nil {
 		t.Fatal(err)
@@ -97,6 +107,12 @@ func TestInlineStreamSendsAndPersistsImages(t *testing.T) {
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("APPDATA", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Chdir(dir)
+	if err := config.InitializeStorage(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Close() })
 	bookPath := filepath.Join(dir, "paper.pdf")
 	if err := os.WriteFile(bookPath, []byte("sample paper"), 0600); err != nil {
 		t.Fatal(err)
@@ -155,6 +171,12 @@ func TestDeleteInlineConversationKeepsNotesEditableAfterRestart(t *testing.T) {
 	t.Setenv("USERPROFILE", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("APPDATA", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Chdir(dir)
+	if err := config.InitializeStorage(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Close() })
 	t.Chdir(dir)
 	home, err := os.UserHomeDir()
 	if err != nil || home != dir {
@@ -166,7 +188,7 @@ func TestDeleteInlineConversationKeepsNotesEditableAfterRestart(t *testing.T) {
 	}
 
 	notes := &book.NoteService{}
-	service := &ChatService{notes: notes}
+	service := &ChatService{}
 	anchor := InlineAnchor{PageNum: 1, X: 0.5, Y: 0.5, Quote: "excerpt"}
 	removed, err := service.CreateInlineConversation(bookPath, anchor)
 	if err != nil {
@@ -191,7 +213,7 @@ func TestDeleteInlineConversationKeepsNotesEditableAfterRestart(t *testing.T) {
 	second := note("second", removed.ID)
 	unrelated := note("unrelated", other.ID)
 
-	path, err := service.inlinePath(bookPath, removed.ID)
+	path, err := service.inlineSession(bookPath, removed.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,40 +223,38 @@ func TestDeleteInlineConversationKeepsNotesEditableAfterRestart(t *testing.T) {
 	}
 	service.inlineRequests.Delete(path)
 
-	// Simulate a deletion failure after the note file is written.
-	staged := path + ".fixture"
-	if err := os.Rename(path, staged); err != nil {
+	// Force the session delete to fail after detaching notes inside the transaction.
+	dbPath, _ := storage.Path("data", "hreader.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(path, 0700); err != nil {
+	defer db.Close()
+	if _, err = db.Exec("CREATE TRIGGER reject_delete BEFORE DELETE ON chat_sessions BEGIN SELECT RAISE(ABORT,'test failure'); END"); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.DeleteInlineConversation(bookPath, removed.ID); err == nil {
-		t.Fatal("expected deletion to fail with a directory in place of the conversation")
+	if err = service.DeleteInlineConversation(bookPath, removed.ID); err == nil {
+		t.Fatal("expected deletion to fail")
 	}
 	preserved, err := notes.GetNotes(bookPath)
 	if err != nil || len(preserved) != 3 || !reflect.DeepEqual(preserved[0], first) || !reflect.DeepEqual(preserved[1], second) || !reflect.DeepEqual(preserved[2], unrelated) {
 		t.Fatalf("failed deletion modified notes: %+v, %v", preserved, err)
 	}
-	if err := os.Remove(path); err != nil {
+	if _, err = db.Exec("DROP TRIGGER reject_delete"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(staged, path); err != nil {
-		t.Fatal(err)
-	}
-
 	if err := service.DeleteInlineConversation(bookPath, removed.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("deleted conversation file should be absent: %v", err)
+	if err := path.Load(&storedInlineConversation{}); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("deleted conversation should be absent: %v", err)
 	}
-	reopened := &ChatService{notes: &book.NoteService{}}
+	reopened := &ChatService{}
 	markers, err := reopened.ListInlineConversations(bookPath)
 	if err != nil || len(markers) != 1 || markers[0].ID != other.ID {
 		t.Fatalf("deletion affected the wrong markers: %+v, %v", markers, err)
 	}
-	saved, err := reopened.notes.GetNotes(bookPath)
+	saved, err := notes.GetNotes(bookPath)
 	wantFirst, wantSecond := first, second
 	wantFirst.InlineConversationID, wantSecond.InlineConversationID = "", ""
 	if err != nil || len(saved) != 3 || !reflect.DeepEqual(saved[0], wantFirst) || !reflect.DeepEqual(saved[1], wantSecond) || !reflect.DeepEqual(saved[2], unrelated) {
@@ -243,7 +263,7 @@ func TestDeleteInlineConversationKeepsNotesEditableAfterRestart(t *testing.T) {
 
 	// A stale editing draft must not restore the removed link.
 	first.Text = "edited after restart"
-	edited, err := reopened.notes.SaveNote(bookPath, first)
+	edited, err := notes.SaveNote(bookPath, first)
 	if err != nil || edited.Text != first.Text || edited.InlineConversationID != "" {
 		t.Fatalf("could not save the original note without restoring its link: %+v, %v", edited, err)
 	}

@@ -69,12 +69,13 @@ func (c *Config) UpdateAPISettings(update func(*APISettings) error) error {
 		return err
 	}
 	settings.Version = apiSettingsVersion
-	next := *c
-	next.API = &settings
-	if err := next.saveToFileLocked(); err != nil {
+	if c.loadErr != nil {
+		return c.loadErr
+	}
+	if err := writeSettings(settings, "data", "providers.json"); err != nil {
 		return err
 	}
-	c.API = next.API
+	c.API = &settings
 	return nil
 }
 

@@ -1,41 +1,13 @@
-// Package chat - 聊天会话存储层
-//
-// store.go 负责所有聊天会话的文件持久化和索引管理，采用"作用域分区"设计：
-//
-// 存储结构:
-//
-//	~/.config/hreader/chat_store/
-//	├── scopes/
-//	│   ├── library/              (全局会话)
-//	│   │   ├── sessions_index.json
-//	│   │   └── sessions/
-//	│   │       ├── s_123456.json
-//	│   │       └── s_789012.json
-//	│   └── books/                (单书会话，按内容哈希分区)
-//	│       ├── abc123.../        (书籍内容的SHA1哈希)
-//	│       │   ├── sessions_index.json
-//	│       │   └── sessions/
-//	│       │       └── s_456789.json
-//	│       └── def456.../
-//
-// 核心设计原则：
-// 1. 内容哈希识别书籍：使用文件内容 SHA1 而非路径，防止书籍移动导致会话丢失
-// 2. 原子文件操作：通过临时文件+rename 保证 crash 时数据不损坏
-// 3. 双重持久化：LLMState（conversation state）+ Messages（UI 展示）
-// 4. 索引加速：每个作用域维护 sessions_index.json 快速列表查询，避免遍历文件系统
+// Package chat manages scoped conversations and persistent reading context.
 package chat
 
 import (
-	"crypto/sha1"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"hreader/services/book"
-	"os"
-	"path/filepath"
-	"sort"
 	"strings"
 	"time"
+
+	"hreader/services/book"
+	"hreader/services/database"
 )
 
 // ============================================================================
@@ -56,88 +28,6 @@ func normalizeScopeType(scopeType string) string {
 		return chatScopeLibrary
 	}
 	return v
-}
-
-// hashBookContent 计算书籍文件内容的 SHA1 哈希
-//
-// 相比路径哈希的优势：
-//   - 文件移动不会改变哈希值，会话保持可用
-//   - 文件替换会得到不同哈希，自动分离不同书籍的会话
-//
-// 性能：
-//   - 只在书籍首次打开时计算一次，后续使用缓存的哈希值
-//
-// 参数：
-//   - bookPath: 书籍文件路径
-//
-// 返回：
-//   - SHA1 哈希字符串（十六进制编码）
-//   - 错误信息（如果文件读取失败）
-func hashBookContent(bookPath string) (string, error) {
-	data, err := os.ReadFile(bookPath)
-	if err != nil {
-		return "", err
-	}
-	sum := sha1.Sum(data)
-	return hex.EncodeToString(sum[:]), nil
-}
-
-// ensureDir 确保目录存在，如果不存在则创建
-//
-// 参数：
-//   - path: 目录路径
-//
-// 返回：
-//   - 错误信息（如果创建失败）
-func ensureDir(path string) error {
-	return os.MkdirAll(path, 0o755)
-}
-
-// writeJSONAtomic 原子写入 JSON 文件，防止部分写入时数据损坏
-//
-// 实现：
-//  1. 将对象序列化为 JSON
-//  2. 写到 .tmp 临时文件
-//  3. 原子性 rename 到目标路径（rename 是原子操作）
-//
-// 参数：
-//   - path:  目标文件路径
-//   - value: 要序列化的对象
-//
-// 返回：
-//   - 错误信息（如果序列化或文件写入失败）
-func writeJSONAtomic(path string, value any) error {
-	payload, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		return err
-	}
-
-	if err := ensureDir(filepath.Dir(path)); err != nil {
-		return err
-	}
-
-	tmpPath := path + ".tmp"
-	if err := os.WriteFile(tmpPath, payload, 0o644); err != nil {
-		return err
-	}
-
-	return os.Rename(tmpPath, path)
-}
-
-// readJSONFile 从文件读取并反序列化 JSON 对象
-//
-// 参数：
-//   - path: 文件路径
-//   - out:  输出对象指针（必须是指针类型）
-//
-// 返回：
-//   - 错误信息（如果文件读取或 JSON 解析失败）
-func readJSONFile(path string, out any) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(data, out)
 }
 
 // makeSessionID 生成唯一的会话 ID，基于纳秒级时间戳
@@ -207,44 +97,8 @@ func extractTitleFromFirstMessage(message string) string {
 // 路径解析
 // ============================================================================
 
-// chatStoreRootDir 获取聊天存储根目录
-//
-// 返回：
-//   - ~/.config/hreader/chat_store/
-//   - 错误信息（如果无法获取用户配置目录）
-func chatStoreRootDir() (string, error) {
-	configDir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(configDir, "hreader", "chat_store"), nil
-}
-
-// sessionsDir 获取会话文件存储目录
-//
-// 返回：
-//   - <ScopeDir>/sessions/
-func (s *chatScopeMeta) sessionsDir() string {
-	return filepath.Join(s.ScopeDir, "sessions")
-}
-
-// indexFilePath 获取索引文件路径
-//
-// 返回：
-//   - <ScopeDir>/sessions_index.json
-func (s *chatScopeMeta) indexFilePath() string {
-	return filepath.Join(s.ScopeDir, "sessions_index.json")
-}
-
-// sessionFilePath 获取指定会话的文件路径
-//
-// 参数：
-//   - sessionID: 会话 ID
-//
-// 返回：
-//   - <ScopeDir>/sessions/<sessionID>.json
-func (s *chatScopeMeta) sessionFilePath(sessionID string) string {
-	return filepath.Join(s.sessionsDir(), sessionID+".json")
+func (s *chatScopeMeta) session(id string) database.Session {
+	return database.Session{Book: s.BookHash, ID: id}
 }
 
 // resolveScope 根据作用域类型和书籍信息解析得到作用域元数据
@@ -260,15 +114,9 @@ func (s *chatScopeMeta) sessionFilePath(sessionID string) string {
 //   - 错误信息（如果作用域类型不支持或书籍路径无效）
 func (c *ChatService) resolveScope(scopeType, bookPath string) (*chatScopeMeta, error) {
 	normalizedScope := normalizeScopeType(scopeType)
-	root, err := chatStoreRootDir()
-	if err != nil {
-		return nil, err
-	}
-
 	if normalizedScope == chatScopeLibrary {
 		return &chatScopeMeta{
 			ScopeType: chatScopeLibrary,
-			ScopeDir:  filepath.Join(root, "scopes", "library"),
 		}, nil
 	}
 
@@ -282,7 +130,7 @@ func (c *ChatService) resolveScope(scopeType, bookPath string) (*chatScopeMeta, 
 	}
 
 	// 计算书籍内容哈希
-	bookHash, err := hashBookContent(cleanPath)
+	bookHash, err := book.CalculateFileHash(cleanPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to hash book content: %w", err)
 	}
@@ -291,62 +139,11 @@ func (c *ChatService) resolveScope(scopeType, bookPath string) (*chatScopeMeta, 
 		ScopeType: chatScopeBook,
 		BookHash:  bookHash,
 		BookPath:  cleanPath,
-		ScopeDir:  filepath.Join(root, "scopes", "books", bookHash),
 	}, nil
 }
 
 // ============================================================================
-// 索引操作
-// ============================================================================
-
-// loadScopeIndex 加载指定作用域的会话索引
-//
-// 如果索引文件不存在，返回空索引（新作用域）。
-//
-// 参数：
-//   - scope: 作用域元数据
-//
-// 返回：
-//   - 会话索引对象
-//   - 错误信息（如果文件读取或 JSON 解析失败）
-func (c *ChatService) loadScopeIndex(scope *chatScopeMeta) (*chatScopeIndex, error) {
-	indexPath := scope.indexFilePath()
-	if _, err := os.Stat(indexPath); os.IsNotExist(err) {
-		return &chatScopeIndex{
-			SchemaVersion: chatStoreSchemaVersion,
-			Sessions:      []ChatSessionSummary{},
-		}, nil
-	}
-
-	var idx chatScopeIndex
-	if err := readJSONFile(indexPath, &idx); err != nil {
-		return nil, err
-	}
-
-	// 确保 Sessions 不为 nil
-	if idx.Sessions == nil {
-		idx.Sessions = []ChatSessionSummary{}
-	}
-
-	// 兼容旧版本格式
-	if idx.SchemaVersion == 0 {
-		idx.SchemaVersion = chatStoreSchemaVersion
-	}
-	return &idx, nil
-}
-
-// saveScopeIndex 保存作用域索引到文件（原子操作）
-//
-// 参数：
-//   - scope: 作用域元数据
-//   - idx:   要保存的索引对象
-//
-// 返回：
-//   - 错误信息（如果文件写入失败）
-func (c *ChatService) saveScopeIndex(scope *chatScopeMeta, idx *chatScopeIndex) error {
-	idx.SchemaVersion = chatStoreSchemaVersion
-	return writeJSONAtomic(scope.indexFilePath(), idx)
-}
+// 会话摘要
 
 // summaryFromStoredSession 从存储的会话数据生成会话摘要
 //
@@ -371,74 +168,13 @@ func summaryFromStoredSession(s *storedChatSession) ChatSessionSummary {
 	}
 }
 
-// upsertSessionSummary 更新或插入会话摘要到索引
-//
-// 行为：
-//   - 如果会话已存在，更新其信息
-//   - 如果会话不存在，添加到列表
-//   - 更新后按 UpdatedAt 倒序排列（最新的会话排在前面）
-//
-// 参数：
-//   - idx:     索引对象（会被原地修改）
-//   - summary: 要插入/更新的会话摘要
-func upsertSessionSummary(idx *chatScopeIndex, summary ChatSessionSummary) {
-	replaced := false
-	for i := range idx.Sessions {
-		if idx.Sessions[i].SessionID == summary.SessionID {
-			idx.Sessions[i] = summary
-			replaced = true
-			break
-		}
-	}
-	if !replaced {
-		idx.Sessions = append(idx.Sessions, summary)
-	}
-
-	// 新的/最近更新的会话优先展示
-	sort.SliceStable(idx.Sessions, func(i, j int) bool {
-		return idx.Sessions[i].UpdatedAt > idx.Sessions[j].UpdatedAt
-	})
-}
-
-// removeSessionSummary 从索引中删除指定会话（原地修改）
-//
-// 参数：
-//   - idx:       索引对象（会被原地修改）
-//   - sessionID: 要删除的会话 ID
-func removeSessionSummary(idx *chatScopeIndex, sessionID string) {
-	out := idx.Sessions[:0]
-	for _, s := range idx.Sessions {
-		if s.SessionID != sessionID {
-			out = append(out, s)
-		}
-	}
-	idx.Sessions = out
-}
-
-// ============================================================================
-// 会话加载/保存
-// ============================================================================
-
-// loadStoredSession 从文件系统加载已保存的会话数据
-//
-// 参数：
-//   - scope:     作用域元数据（包含目录路径）
-//   - sessionID: 要加载的会话 ID
-//
-// 返回：
-//   - 完整的会话数据（包括元数据、消息历史、LLM 状态）
-//   - 错误信息（如果文件不存在或 JSON 解析失败）
-//
-// 注意：
-//   - 如果 Messages 为 nil，初始化为空切片
-//   - 如果 SchemaVersion 为 0，设置为当前版本
 func (c *ChatService) loadStoredSession(scope *chatScopeMeta, sessionID string) (*storedChatSession, error) {
 	if strings.TrimSpace(sessionID) == "" {
 		return nil, fmt.Errorf("session id is required")
 	}
 
 	var stored storedChatSession
-	if err := readConversationFile(scope.sessionFilePath(sessionID), &stored); err != nil {
+	if err := scope.session(sessionID).Load(&stored); err != nil {
 		return nil, err
 	}
 
@@ -452,29 +188,19 @@ func (c *ChatService) loadStoredSession(scope *chatScopeMeta, sessionID string) 
 		stored.SchemaVersion = chatStoreSchemaVersion
 	}
 
-	if err := c.syncSessionAnnotations(scope, &stored); err != nil {
-		return nil, err
+	if stored.PendingAnnotationSync != nil {
+		// Finish any interrupted V1 pin operation when the session is first opened.
+		if err := saveSession(scope, &stored); err != nil {
+			return nil, err
+		}
 	}
 	return &stored, nil
 }
 
-// persistSession 原子性保存会话数据和更新索引
-//
-// 步骤：
-//  1. 写入会话文件（原子操作：临时文件 + rename）
-//  2. 加载索引
-//  3. 更新或插入会话摘要（将该会话移到列表顶部）
-//  4. 保存索引（原子操作）
-//
-// 参数：
-//   - scope:  作用域元数据
-//   - stored: 要保存的会话数据
-//
-// 返回：
-//   - 错误信息（如果文件写入失败）
+// Persist the session, messages and model state in one transaction.
 func (c *ChatService) persistSession(scope *chatScopeMeta, stored *storedChatSession) error {
 	stored.SchemaVersion = chatStoreSchemaVersion
-	if pending := stored.EditedMessagePins; pending != nil && len(stored.Messages) >= pending.MessageIndex+2 {
+	if pending := stored.EditedMessagePins; pending != nil && pending.MessageIndex >= 0 && pending.MessageIndex <= len(stored.Messages)-2 {
 		pins := make([]book.Annotation, 0, len(pending.Pins))
 		for _, pin := range pending.Pins {
 			if pin.MessageIndex < pending.MessageIndex || pin.MessageIndex >= pending.MessageIndex+2 {
@@ -486,34 +212,17 @@ func (c *ChatService) persistSession(scope *chatScopeMeta, stored *storedChatSes
 		stored.PendingAnnotationSync = &annotationSync{Upserts: pins}
 		stored.EditedMessagePins = nil
 	}
-	if err := writeJSONAtomic(scope.sessionFilePath(stored.SessionID), stored); err != nil {
-		return err
-	}
-
-	if err := c.syncSessionAnnotations(scope, stored); err != nil {
-		return err
-	}
-	// 更新索引
-	idx, err := c.loadScopeIndex(scope)
-	if err != nil {
-		return err
-	}
-
-	upsertSessionSummary(idx, summaryFromStoredSession(stored))
-	return c.saveScopeIndex(scope, idx)
+	return saveSession(scope, stored)
 }
 
-// Replay a durable pin update before returning a saved session to its caller.
-func (c *ChatService) syncSessionAnnotations(scope *chatScopeMeta, stored *storedChatSession) error {
+func saveSession(scope *chatScopeMeta, stored *storedChatSession) error {
+	session := scope.session(stored.SessionID)
 	change := stored.PendingAnnotationSync
 	if change == nil {
-		return nil
-	}
-	if err := book.ApplySessionAnnotations(scope.BookHash, stored.SessionID, change.RemoveFrom, change.Upserts); err != nil {
-		return fmt.Errorf("同步大头针失败: %w", err)
+		return session.Save(stored)
 	}
 	stored.PendingAnnotationSync = nil
-	if err := writeJSONAtomic(scope.sessionFilePath(stored.SessionID), stored); err != nil {
+	if err := session.SaveWithPins(stored, change.RemoveFrom, change.Upserts); err != nil {
 		stored.PendingAnnotationSync = change
 		return err
 	}

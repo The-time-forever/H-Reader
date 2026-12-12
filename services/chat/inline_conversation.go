@@ -5,14 +5,12 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
 	"hreader/llmkit"
-	"hreader/services/book"
+	"hreader/services/database"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -56,61 +54,41 @@ type storedInlineConversation struct {
 	LLMStateJSON string `json:"llm_state_json,omitempty"`
 }
 
-func (c *ChatService) inlineDirectory(bookPath string) (string, error) {
+func (c *ChatService) inlineSession(bookPath, id string) (database.Session, error) {
+	if !inlineConversationID.MatchString(id) {
+		return database.Session{}, errors.New("无效的原地问对话 ID")
+	}
 	scope, err := c.resolveScope(chatScopeBook, bookPath)
 	if err != nil {
-		return "", err
+		return database.Session{}, err
 	}
-	return filepath.Join(scope.ScopeDir, "inline_sessions"), nil
+	return database.Session{Book: scope.BookHash, Inline: true, ID: id}, nil
 }
 
-func (c *ChatService) inlinePath(bookPath, id string) (string, error) {
-	if !inlineConversationID.MatchString(id) {
-		return "", errors.New("无效的原地问对话 ID")
-	}
-	dir, err := c.inlineDirectory(bookPath)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, id+".json"), nil
-}
-
-func loadInlineConversation(path string) (storedInlineConversation, error) {
+func loadInlineConversation(session database.Session) (storedInlineConversation, error) {
 	var stored storedInlineConversation
-	if err := readConversationFile(path, &stored); err != nil {
+	if err := session.Load(&stored); err != nil {
 		return stored, err
 	}
-	if stored.Version != inlineConversationVersion || stored.ID+".json" != filepath.Base(path) {
-		return stored, errors.New("无效的原地问对话文件")
+	if stored.Version != inlineConversationVersion || stored.ID != session.ID {
+		return stored, errors.New("无效的原地问对话")
 	}
 	return stored, nil
 }
 
 func (c *ChatService) ListInlineConversations(bookPath string) ([]InlineConversationMarker, error) {
-	dir, err := c.inlineDirectory(bookPath)
+	scope, err := c.resolveScope(chatScopeBook, bookPath)
 	if err != nil {
 		return nil, err
 	}
-	markers := []InlineConversationMarker{}
-	files, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return markers, nil
-	}
+	headers, err := database.Headers[InlineConversation](scope.BookHash, true)
 	if err != nil {
 		return nil, err
 	}
-	for _, file := range files {
-		name := file.Name()
-		id, valid := strings.CutSuffix(name, ".json")
-		if file.IsDir() || !valid || !inlineConversationID.MatchString(id) {
-			continue
-		}
-		stored, err := loadInlineConversation(filepath.Join(dir, name))
-		if err != nil {
-			return nil, fmt.Errorf("读取原地问对话 %s 失败：%w", id, err)
-		}
-		anchor := stored.Anchor
-		markers = append(markers, InlineConversationMarker{ID: id, PageNum: anchor.PageNum, X: anchor.X, Y: anchor.Y, Selection: anchor.Selection, UnderlineHidden: anchor.UnderlineHidden})
+	markers := make([]InlineConversationMarker, 0, len(headers))
+	for _, header := range headers {
+		anchor := header.Anchor
+		markers = append(markers, InlineConversationMarker{ID: header.ID, PageNum: anchor.PageNum, X: anchor.X, Y: anchor.Y, Selection: anchor.Selection, UnderlineHidden: anchor.UnderlineHidden})
 	}
 	return markers, nil
 }
@@ -120,7 +98,7 @@ func (c *ChatService) CreateInlineConversation(bookPath string, anchor InlineAnc
 		return InlineConversation{}, errors.New("原地问位置无效")
 	}
 	id := rand.Text()
-	path, err := c.inlinePath(bookPath, id)
+	session, err := c.inlineSession(bookPath, id)
 	if err != nil {
 		return InlineConversation{}, err
 	}
@@ -130,65 +108,50 @@ func (c *ChatService) CreateInlineConversation(bookPath string, anchor InlineAnc
 			ID: id, Anchor: anchor, Messages: []ChatMessageRecord{},
 		},
 	}
-	if err := writeJSONAtomic(path, stored); err != nil {
+	if err := session.Save(stored); err != nil {
 		return InlineConversation{}, fmt.Errorf("保存原地问对话失败：%w", err)
 	}
 	return stored.InlineConversation, nil
 }
 
 func (c *ChatService) LoadInlineConversation(bookPath, id string) (InlineConversation, error) {
-	path, err := c.inlinePath(bookPath, id)
+	session, err := c.inlineSession(bookPath, id)
 	if err != nil {
 		return InlineConversation{}, err
 	}
-	stored, err := loadInlineConversation(path)
+	stored, err := loadInlineConversation(session)
 	return stored.InlineConversation, err
 }
 
 func (c *ChatService) SetInlineUnderlineHidden(bookPath, id string, hidden bool) error {
-	path, err := c.inlinePath(bookPath, id)
+	session, err := c.inlineSession(bookPath, id)
 	if err != nil {
 		return err
 	}
 	c.inlineWriteMu.Lock()
 	defer c.inlineWriteMu.Unlock()
-	stored, err := loadInlineConversation(path)
+	stored, err := loadInlineConversation(session)
 	if err != nil {
 		return err
 	}
 	stored.Anchor.UnderlineHidden = hidden
-	return writeJSONAtomic(path, stored)
+	return session.Save(stored)
 }
 
 func (c *ChatService) DeleteInlineConversation(bookPath, id string) error {
-	path, err := c.inlinePath(bookPath, id)
+	session, err := c.inlineSession(bookPath, id)
 	if err != nil {
 		return err
 	}
-	if _, busy := c.inlineRequests.LoadOrStore(path, struct{}{}); busy {
+	if _, busy := c.inlineRequests.LoadOrStore(session, struct{}{}); busy {
 		return errors.New("对话正在处理，请稍后再删除")
 	}
-	defer c.inlineRequests.Delete(path)
+	defer c.inlineRequests.Delete(session)
 
 	c.inlineWriteMu.Lock()
 	defer c.inlineWriteMu.Unlock()
 
-	return book.RemoveInlineConversationLinks(c.notes, bookPath, id, func() error {
-		info, err := os.Lstat(path)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("读取原地问对话失败：%w", err)
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("原地问路径不是对话文件：%s", path)
-		}
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("删除原地问对话失败：%w", err)
-		}
-		return nil
-	})
+	return session.Delete()
 }
 
 func (c *ChatService) SendInlineQuestion(ctx context.Context, bookPath, id, question string) (InlineConversation, error) {
@@ -260,16 +223,16 @@ func (c *ChatService) sendInlineQuestionWithPDF(ctx context.Context, bookPath, i
 	if question == "" {
 		return InlineConversation{}, errors.New("请输入问题")
 	}
-	path, err := c.inlinePath(bookPath, id)
+	session, err := c.inlineSession(bookPath, id)
 	if err != nil {
 		return InlineConversation{}, err
 	}
-	if _, busy := c.inlineRequests.LoadOrStore(path, struct{}{}); busy {
+	if _, busy := c.inlineRequests.LoadOrStore(session, struct{}{}); busy {
 		return InlineConversation{}, errors.New("这条对话正在处理，请稍后再试")
 	}
-	defer c.inlineRequests.Delete(path)
+	defer c.inlineRequests.Delete(session)
 
-	stored, err := loadInlineConversation(path)
+	stored, err := loadInlineConversation(session)
 	if err != nil {
 		return InlineConversation{}, err
 	}
@@ -364,12 +327,12 @@ func (c *ChatService) sendInlineQuestionWithPDF(ctx context.Context, bookPath, i
 	}
 	c.inlineWriteMu.Lock()
 	defer c.inlineWriteMu.Unlock()
-	latest, err := loadInlineConversation(path)
+	latest, err := loadInlineConversation(session)
 	if err != nil {
 		return InlineConversation{}, err
 	}
 	stored.Anchor.UnderlineHidden = latest.Anchor.UnderlineHidden
-	if err := writeJSONAtomic(path, stored); err != nil {
+	if err := session.Save(stored); err != nil {
 		return InlineConversation{}, fmt.Errorf("保存原地问回答失败：%w", err)
 	}
 	return stored.InlineConversation, nil

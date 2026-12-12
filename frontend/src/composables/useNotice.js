@@ -1,3 +1,4 @@
+import { preferences } from '../preferences.js';
 import { readonly, shallowRef } from 'vue';
 
 const currentNotice = shallowRef(null);
@@ -11,14 +12,14 @@ export function showNotice(message, { duration = 4000, once, key = once, limit =
     const storageKey = `hreader.notice.${key}`;
     let count = shownCounts.get(storageKey) ?? 0;
     try {
-      count = Math.max(count, Number.parseInt(localStorage.getItem(storageKey), 10) || 0);
+      count = Math.max(count, Number.parseInt(preferences.getItem(storageKey), 10) || 0);
     } catch {
       // Keep the current session's count when storage is unavailable.
     }
     if (count >= limit) return;
     shownCounts.set(storageKey, ++count);
     try {
-      localStorage.setItem(storageKey, String(count));
+      preferences.setItem(storageKey, String(count));
     } catch {
       // The session count still limits repeated notices.
     }
