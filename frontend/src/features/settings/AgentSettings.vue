@@ -355,29 +355,27 @@ function progressLabel(state) {
   return state.message || '正在安装…';
 }
 
-async function installAgent(item) {
-  if (props.saving) return;
-  progress[item.id] = { registryId: item.id, phase: 'download', percent: 0, message: '正在准备安装' };
-  const ok = await props.installAcpAgent(item.id);
+async function runRegistryOperation(registryID, preparingMessage, doneMessage, operation) {
+  if (props.saving) return false;
+  progress[registryID] = { registryId: registryID, phase: 'download', percent: 0, message: preparingMessage };
+  const ok = await operation();
   if (ok) {
-    if (!progress[item.id] || progress[item.id].phase !== 'done') {
-      progress[item.id] = { registryId: item.id, phase: 'done', percent: 100, message: '安装完成' };
+    if (!progress[registryID] || progress[registryID].phase !== 'done') {
+      progress[registryID] = { registryId: registryID, phase: 'done', percent: 100, message: doneMessage };
     }
-    await loadCatalog();
-  } else if (progress[item.id] && !['failed', 'cancelled'].includes(progress[item.id].phase)) {
-    delete progress[item.id];
-  }
-}
-
-async function runUpdate(agentID, registryID) {
-  if (props.saving) return;
-  progress[registryID] = { registryId: registryID, phase: 'download', percent: 0, message: '正在准备更新' };
-  const ok = await props.updateAcpAgent(agentID);
-  if (ok) {
     await loadCatalog();
   } else if (progress[registryID] && !['failed', 'cancelled'].includes(progress[registryID].phase)) {
     delete progress[registryID];
   }
+  return ok;
+}
+
+async function installAgent(item) {
+  return runRegistryOperation(item.id, '正在准备安装', '安装完成', () => props.installAcpAgent(item.id));
+}
+
+async function runUpdate(agentID, registryID) {
+  return runRegistryOperation(registryID, '正在准备更新', '更新完成', () => props.updateAcpAgent(agentID));
 }
 
 async function updateCatalogAgent(item) {
