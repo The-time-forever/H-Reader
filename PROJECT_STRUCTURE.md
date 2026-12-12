@@ -42,7 +42,7 @@ hreader/
 | 模块 | 主要入口和职责 |
 | --- | --- |
 | `services/book/` | `bookservice.go` 管理书籍目录与 PDF 文件访问，`zotero.go` 检测 Zotero 数据目录并只读查询 SQLite，`zotero_local_api.go` 在数据库锁定时通过 Zotero 本地 API 读取文库。`reading_progress.go` 保存阅读位置，`annotation_service.go` 保存关联侧栏消息的大头针，`note_service.go` 管理页内笔记。截图相关文件提供 Go 端剪贴板接口。 |
-| `services/chat/` | `service.go` 提供 Wails 聊天接口。侧栏会话由 `session_manager.go`、`global_session.go`、`message_handler.go` 和 `store.go` 协作处理。`inline_conversation.go` 管理页内对话。`pdf_tools.go` 定义 PDF 工具并转发前端执行请求，`pdf_context.go` 生成引用和限制返回文本量，`session_context.go` 管理每会话输入上限、草稿估算和缓存用量。`config_manager.go` 负责聊天服务的模型配置。`acp_runtime.go` 启动和恢复外部 ACP 会话，`agent_settings.go` 与 `acp_registry.go` 提供设置页接口。 |
+| `services/chat/` | `service.go` 提供 Wails 聊天接口。侧栏会话由 `session_manager.go`、`global_session.go`、`message_handler.go` 和 `store.go` 协作处理。`inline_conversation.go` 管理页内对话。`pdf_tools.go` 定义 PDF 工具并转发前端执行请求，`pdf_context.go` 生成引用和限制返回文本量，`session_context.go` 管理每会话输入上限、草稿估算和缓存用量。`config_manager.go` 负责聊天服务的模型配置。`acp_runtime.go` 启动和恢复外部 ACP 会话，`agent_settings.go` 提供设置页 Wails 入口与视图，`acp_registry.go` 负责目录安装、更新、移除和本机连接机制。 |
 | `services/acp/registry/` | `registry.go` 读取并缓存 ACP 官方稳定索引，`install.go` 下载、校验并激活应用托管的二进制或 npm 版本，`checksum.go` 在目录缺少校验值时查询 GitHub Release digest，`package.go` 解析 npm 包入口，`local.go` 查找本机 Codex 与 OpenCode 入口及 Node/npm 运行时。 |
 | `services/config/` | `config.go` 负责应用配置的读取与写入，`api_profiles.go` 定义 API 供应商、模型、侧栏与页内模型选择及旧配置迁移，`acp.go` 保存外部 Agent 来源、目录版本和共享默认项。 |
 | `services/dictionary/` | `dictionary.go` 读取嵌入的 `ecdict.csv`，为 PDF 选文提供离线英文查词。 |

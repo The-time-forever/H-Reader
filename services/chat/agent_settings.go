@@ -497,216 +497,40 @@ func (c *ChatService) SetSessionAgent(scopeType, bookPath, sessionID string, cho
 
 // Registry and install settings endpoints.
 
+// Registry and install settings endpoints. The registry mechanics live in
+// acp_registry.go so this file stays focused on the settings-facing API.
+
 // ListACPRegistry loads the registry catalog, using the local cache first.
 func (c *ChatService) ListACPRegistry() (ACPCatalogView, error) {
-	store, err := c.acpRegistryStore()
-	if err != nil {
-		return ACPCatalogView{}, err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
-	defer cancel()
-	catalog, err := store.LoadCatalog(ctx)
-	if err != nil {
-		return ACPCatalogView{}, err
-	}
-	return c.acpCatalogView(catalog), nil
+	return c.listRegistryCatalog()
 }
 
 // RefreshACPRegistry forces a network refresh of the stable index.
 func (c *ChatService) RefreshACPRegistry() (ACPCatalogView, error) {
-	store, err := c.acpRegistryStore()
-	if err != nil {
-		return ACPCatalogView{}, err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
-	defer cancel()
-	catalog, err := store.RefreshCatalog(ctx)
-	if err != nil {
-		return ACPCatalogView{}, err
-	}
-	return c.acpCatalogView(catalog), nil
+	return c.refreshRegistryCatalog()
 }
 
-// InstallACPAgent downloads, verifies and activates one registry entry, then
-// publishes the new agent configuration. Downloads never hold the chat lock.
+// InstallACPAgent downloads, verifies and activates one registry entry.
 func (c *ChatService) InstallACPAgent(registryID string) (ACPSettingsView, error) {
-	registryID = strings.TrimSpace(registryID)
-	ctx, done, err := c.beginACPOperation(registryID)
-	if err != nil {
-		return ACPSettingsView{}, err
-	}
-	defer done()
-	store, agent, target, err := c.loadRegistryTarget(ctx, registryID, false)
-	if err != nil {
-		if ctx.Err() != nil {
-			c.emitACPCancel(registryID)
-			return ACPSettingsView{}, errors.New("安装已取消")
-		}
-		return ACPSettingsView{}, err
-	}
-	installed, err := c.runRegistryInstall(ctx, agent, target, store)
-	if err != nil {
-		return ACPSettingsView{}, err
-	}
-	if err := c.applyRegistryInstall(registryID, installed); err != nil {
-		c.failAppliedInstall(store, registryID, installed, err)
-		return ACPSettingsView{}, err
-	}
-	c.emit("acp_install_progress", ACPInstallProgress{
-		RegistryID: registryID, Phase: "done", Percent: 100, Message: "安装完成",
-	})
-	return c.GetACPSettings(), nil
+	return c.installRegistryAgent(registryID)
 }
 
-// UpdateACPAgent prepares a newer managed version and then switches the saved
-// record. Running sessions keep their already started process.
+// UpdateACPAgent prepares a newer managed version and then switches the record.
 func (c *ChatService) UpdateACPAgent(id string) (ACPSettingsView, error) {
-	if c.config == nil {
-		return ACPSettingsView{}, errors.New("配置尚未加载")
-	}
-	settings := c.config.ReadACPSettings()
-	existing, ok := settings.Agent(strings.TrimSpace(id))
-	if !ok {
-		return ACPSettingsView{}, errors.New("此 Agent 配置已不存在")
-	}
-	if existing.AgentSource() != config.ACPAgentSourceRegistry {
-		return ACPSettingsView{}, errors.New("只有目录安装的 Agent 可以更新")
-	}
-	ctx, done, err := c.beginACPOperation(existing.RegistryID)
-	if err != nil {
-		return ACPSettingsView{}, err
-	}
-	defer done()
-	store, agent, target, err := c.loadRegistryTarget(ctx, existing.RegistryID, true)
-	if err != nil {
-		if ctx.Err() != nil {
-			c.emitACPCancel(existing.RegistryID)
-			return ACPSettingsView{}, errors.New("安装已取消")
-		}
-		return ACPSettingsView{}, err
-	}
-	if existing.Version == agent.Version {
-		if _, resolveErr := store.Resolve(agent.ID, agent.Version); resolveErr == nil {
-			return c.GetACPSettings(), nil
-		}
-	}
-	installed, err := c.runRegistryInstall(ctx, agent, target, store)
-	if err != nil {
-		return ACPSettingsView{}, err
-	}
-	err = c.config.UpdateACPSettings(func(settings *config.ACPSettings) error {
-		index := slices.IndexFunc(settings.Agents, func(candidate config.ACPAgentConfig) bool {
-			return candidate.ID == existing.ID
-		})
-		if index < 0 {
-			return errors.New("此 Agent 配置已不存在")
-		}
-		settings.Agents[index].Name = installed.Name
-		settings.Agents[index].Version = installed.Version
-		return nil
-	})
-	if err != nil {
-		c.failAppliedInstall(store, existing.RegistryID, installed, err)
-		return ACPSettingsView{}, err
-	}
-	c.setACPSessionStatus(existing.ID, false, nil)
-	c.emit("acp_install_progress", ACPInstallProgress{
-		RegistryID: existing.RegistryID, Phase: "done", Percent: 100, Message: "更新完成",
-	})
-	return c.GetACPSettings(), nil
+	return c.updateRegistryAgent(id)
 }
 
-// RemoveACPAgent deletes the registration. Managed files are cleaned only for
-// registry installations; custom and locally connected entries keep their
-// user-owned programs untouched.
+// RemoveACPAgent deletes a registration and its managed files when applicable.
 func (c *ChatService) RemoveACPAgent(id string) (ACPSettingsView, error) {
-	if c.config == nil {
-		return ACPSettingsView{}, errors.New("配置尚未加载")
-	}
-	settings := c.config.ReadACPSettings()
-	agent, ok := settings.Agent(strings.TrimSpace(id))
-	if !ok {
-		return ACPSettingsView{}, errors.New("此 Agent 配置已不存在")
-	}
-	err := c.config.UpdateACPSettings(func(settings *config.ACPSettings) error {
-		index := slices.IndexFunc(settings.Agents, func(existing config.ACPAgentConfig) bool {
-			return existing.ID == agent.ID
-		})
-		if index < 0 {
-			return errors.New("此 Agent 配置已不存在")
-		}
-		settings.Agents = append(settings.Agents[:index], settings.Agents[index+1:]...)
-		if settings.DefaultAgent == agent.ID {
-			settings.DefaultAgent = ""
-		}
-		return nil
-	})
-	if err != nil {
-		return ACPSettingsView{}, err
-	}
-	c.clearACPRuntimeStatus(agent.ID)
-	warning := ""
-	if agent.AgentSource() == config.ACPAgentSourceRegistry {
-		if store, storeErr := c.acpRegistryStore(); storeErr == nil {
-			if removeErr := store.Remove(agent.RegistryID); removeErr != nil {
-				warning = "登记已移除，但托管文件清理失败：" + removeErr.Error()
-			}
-		} else {
-			warning = "登记已移除，但托管文件清理失败：" + storeErr.Error()
-		}
-	}
-	view := c.GetACPSettings()
-	view.Warning = warning
-	return view, nil
+	return c.removeRegistryAgent(id)
 }
 
-// ConnectACPLocalAgent saves the best discovered local ACP entry as a locally
-// connected agent. It never installs anything.
+// ConnectACPLocalAgent saves the best discovered local ACP entry.
 func (c *ChatService) ConnectACPLocalAgent(registryID string) (ACPSettingsView, error) {
-	if c.config == nil {
-		return ACPSettingsView{}, errors.New("配置尚未加载")
-	}
-	registryID = strings.TrimSpace(registryID)
-	settings := c.config.ReadACPSettings()
-	if installed, ok := settings.AgentByRegistry(registryID); ok {
-		view := c.GetACPSettings()
-		view.Warning = "已经添加了目录安装的 " + installed.Name + "，无需再连接本机版本。"
-		return view, nil
-	}
-	discovery := registry.DetectLocal(registryID)
-	if len(discovery.ACP) == 0 {
-		return ACPSettingsView{}, errors.New(discovery.Message)
-	}
-	candidate := discovery.ACP[0]
-	err := c.config.UpdateACPSettings(func(settings *config.ACPSettings) error {
-		index := slices.IndexFunc(settings.Agents, func(existing config.ACPAgentConfig) bool {
-			return existing.AgentSource() == config.ACPAgentSourceLocal && existing.RegistryID == registryID
-		})
-		if index >= 0 {
-			settings.Agents[index].Name = candidate.Name
-			settings.Agents[index].Executable = candidate.Executable
-			settings.Agents[index].Args = append([]string{}, candidate.Args...)
-			return nil
-		}
-		settings.Agents = append(settings.Agents, config.ACPAgentConfig{
-			ID: rand.Text(), Name: candidate.Name,
-			Source: config.ACPAgentSourceLocal, RegistryID: registryID,
-			Executable: candidate.Executable, Args: append([]string{}, candidate.Args...),
-		})
-		return nil
-	})
-	if err != nil {
-		return ACPSettingsView{}, err
-	}
-	return c.GetACPSettings(), nil
+	return c.connectLocalAgent(registryID)
 }
 
 // CancelACPAgentInstall stops a running install or update.
 func (c *ChatService) CancelACPAgentInstall(registryID string) error {
-	value, ok := c.acpInstalls.Load(strings.TrimSpace(registryID))
-	if !ok {
-		return errors.New("没有正在进行的安装")
-	}
-	value.(context.CancelFunc)()
-	return nil
+	return c.cancelRegistryInstall(registryID)
 }
