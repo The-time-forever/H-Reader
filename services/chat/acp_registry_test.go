@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,8 +16,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"hreader/llmkit"
 	"hreader/services/acp/registry"
+	"hreader/services/config"
 )
 
 func TestACPRegistryInstallLaunchUpdateAndRemove(t *testing.T) {
@@ -413,7 +417,7 @@ func TestRealLocalAgentConnect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("local handshake %s v%d methods=%v path=%s", result.AgentName, result.ProtocolVersion, result.AuthMethods, settings.Agents[0].Executable)
+	t.Logf("local handshake %s v%d methods=%v images=%v load=%v resume=%v path=%s", result.AgentName, result.ProtocolVersion, result.AuthMethods, result.SupportsImages, result.SupportsLoad, result.SupportsResume, settings.Agents[0].Executable)
 	service.ServiceShutdown()
 }
 
@@ -440,6 +444,264 @@ func TestRealRegistryAgentHandshake(t *testing.T) {
 	}
 	t.Logf("handshake %s v%d methods=%v", result.AgentName, result.ProtocolVersion, result.AuthMethods)
 	service.ServiceShutdown()
+}
+
+func TestRealOpenCodePrompt(t *testing.T) {
+	if os.Getenv("HREADER_QA_OPENCODE_PROMPT") != "1" {
+		t.Skip("set HREADER_QA_OPENCODE_PROMPT=1 to send a real prompt through local OpenCode ACP")
+	}
+	service, agentID := newRealOpenCodeService(t)
+	capabilities, err := service.TestACPSavedAgent(agentID)
+	if err != nil {
+		t.Fatalf("OpenCode handshake failed: %v", err)
+	}
+	t.Logf("OpenCode capabilities: images=%v load=%v resume=%v auth=%v",
+		capabilities.SupportsImages, capabilities.SupportsLoad, capabilities.SupportsResume, capabilities.AuthMethods)
+
+	summary, err := service.CreateSessionWithAgent("library", "", "OpenCode real prompt", AgentChoice{Kind: "acp", ProfileID: agentID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := captureEvents(service, nil)
+	if err := service.StreamSessionQuestion("library", "", summary.SessionID,
+		"请只回复一句话：OpenCode ACP 链路成功。不要使用任何工具。", nil, "opencode-real"); err != nil {
+		t.Fatal(err)
+	}
+	answer, chunks, err := waitRealStreamResult(t, events, "opencode-real", 8*time.Minute)
+	if err != nil {
+		t.Fatalf("OpenCode ACP prompt failed: %v", err)
+	}
+	if strings.TrimSpace(answer) == "" {
+		t.Fatal("OpenCode returned an empty answer")
+	}
+	t.Logf("OpenCode answer (%d chunks): %s", chunks, answer)
+
+	// A second turn must reuse the live ACP session and see the first answer.
+	events = captureEvents(service, nil)
+	if err := service.StreamSessionQuestion("library", "", summary.SessionID,
+		"请只回复你上一句回答的原文，不要添加其他内容。", nil, "opencode-followup"); err != nil {
+		t.Fatal(err)
+	}
+	followup, followupChunks, err := waitRealStreamResult(t, events, "opencode-followup", 8*time.Minute)
+	if err != nil {
+		t.Fatalf("OpenCode follow-up failed: %v", err)
+	}
+	t.Logf("OpenCode follow-up (%d chunks): %s", followupChunks, followup)
+	if !strings.Contains(followup, "链路成功") {
+		t.Fatalf("OpenCode did not retain the previous turn: %q", followup)
+	}
+
+	detail, err := service.LoadSession("library", "", summary.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(detail.Messages) != 4 || !detail.Summary.Agent.Pinned {
+		t.Fatalf("local transcript was not saved: %+v", detail.Summary)
+	}
+	service.ServiceShutdown()
+
+	// Restarting H-Reader must restore the saved ACP session.
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted := newChatService(cfg, llmkit.NewClient)
+	events = captureEvents(restarted, nil)
+	if err := restarted.StreamSessionQuestion("library", "", summary.SessionID,
+		"继续这个会话：请只回复“恢复成功”。", nil, "opencode-resume"); err != nil {
+		t.Fatal(err)
+	}
+	resumed, resumedChunks, err := waitRealStreamResult(t, events, "opencode-resume", 8*time.Minute)
+	if err != nil {
+		t.Fatalf("OpenCode session resume failed: %v", err)
+	}
+	t.Logf("OpenCode resumed (%d chunks): %s", resumedChunks, resumed)
+	if strings.TrimSpace(resumed) == "" {
+		t.Fatal("OpenCode returned an empty answer after resume")
+	}
+	restarted.ServiceShutdown()
+}
+
+func TestRealOpenCodeCancelAndContinue(t *testing.T) {
+	if os.Getenv("HREADER_QA_OPENCODE_PROMPT") != "1" {
+		t.Skip("set HREADER_QA_OPENCODE_PROMPT=1 to exercise real OpenCode cancellation")
+	}
+	service, agentID := newRealOpenCodeService(t)
+	summary, err := service.CreateSessionWithAgent("library", "", "OpenCode cancel", AgentChoice{Kind: "acp", ProfileID: agentID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := captureEvents(service, nil)
+	if err := service.StreamSessionQuestion("library", "", summary.SessionID,
+		"请写一篇至少 3000 字的技术文章，分很多段，尽量长时间输出。不要使用工具。", nil, "opencode-cancel"); err != nil {
+		t.Fatal(err)
+	}
+	waitRealEvent(t, events, "chat_chunk:opencode-cancel", 5*time.Minute)
+	started := time.Now()
+	if !service.CancelChatQuestion("opencode-cancel") {
+		t.Fatal("OpenCode cancel was rejected")
+	}
+	elapsed := time.Since(started)
+	t.Logf("OpenCode cancel completed in %s", elapsed)
+	if elapsed > 20*time.Second {
+		t.Fatalf("OpenCode cancel took too long: %s", elapsed)
+	}
+	detail, err := service.LoadSession("library", "", summary.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(detail.Messages) != 0 {
+		t.Fatalf("cancelled OpenCode turn was saved: %+v", detail.Messages)
+	}
+
+	// The same session must remain usable after cancellation.
+	events = captureEvents(service, nil)
+	if err := service.StreamSessionQuestion("library", "", summary.SessionID,
+		"取消已完成。请只回复：继续成功。", nil, "opencode-after-cancel"); err != nil {
+		t.Fatal(err)
+	}
+	answer, _, err := waitRealStreamResult(t, events, "opencode-after-cancel", 8*time.Minute)
+	if err != nil {
+		t.Fatalf("OpenCode session was unusable after cancel: %v", err)
+	}
+	t.Logf("OpenCode after cancel: %s", answer)
+	service.ServiceShutdown()
+}
+
+func TestRealOpenCodePDFTools(t *testing.T) {
+	if os.Getenv("HREADER_QA_OPENCODE_PDF") != "1" {
+		t.Skip("set HREADER_QA_OPENCODE_PDF=1 to exercise real OpenCode PDF tools")
+	}
+	_, bridge := buildACPTestBinaries(t)
+	service, agentID := newRealOpenCodeService(t)
+	service.acpBridgeCmd = bridge
+	bookPath := filepath.Join(t.TempDir(), "opencode-qa.pdf")
+	if err := os.WriteFile(bookPath, []byte("synthetic PDF bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	summary, err := service.CreateSessionWithAgent("book", bookPath, "OpenCode PDF tools", AgentChoice{Kind: "acp", ProfileID: agentID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	toolRequested := false
+	events := captureEvents(service, func(name string, payload any) {
+		if !strings.HasPrefix(name, "chat_pdf_tool_request:") {
+			return
+		}
+		toolRequested = true
+		request, ok := payload.(map[string]any)
+		if !ok {
+			t.Errorf("unexpected PDF tool payload: %T", payload)
+			return
+		}
+		toolName, _ := request["name"].(string)
+		t.Logf("OpenCode requested PDF tool: %s", toolName)
+		source := PDFSource{
+			PDFRegion: PDFRegion{Page: 1, CoordinateSpace: "percent", Rects: [][4]float64{{10, 20, 30, 24}}},
+			Text:      "alpha evidence on page one",
+		}
+		if toolName == "read_pdf_page" {
+			source.Text = "page one text"
+		}
+		service.SubmitPdfToolResult(PDFToolResult{
+			RequestID: request["requestId"].(string), CallID: request["callId"].(string),
+			DocumentID: request["documentId"].(string), Sources: []PDFSource{source},
+		})
+	})
+	request := PDFQuestion{
+		BookPath: bookPath, SessionID: summary.SessionID, RequestID: "opencode-pdf",
+		DocumentID: "doc-opencode-qa",
+		Message:    "请先调用 hreader_pdf 服务的 search_pdf 工具，查询词为 alpha；拿到结果后只回复一句话总结。必须实际调用工具。",
+		Tools:      true,
+	}
+	if err := service.StreamPdfSessionQuestion(request); err != nil {
+		t.Fatal(err)
+	}
+	answer, _, err := waitRealStreamResult(t, events, "opencode-pdf", 8*time.Minute)
+	if err != nil {
+		t.Fatalf("OpenCode PDF tool turn failed: %v", err)
+	}
+	t.Logf("OpenCode PDF answer: %s", answer)
+	if !toolRequested {
+		t.Fatalf("OpenCode answered without calling a PDF tool: %q", answer)
+	}
+	detail, err := service.LoadSession("book", bookPath, summary.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(detail.Messages) != 2 || len(detail.Messages[1].PDFSources) == 0 {
+		t.Fatalf("PDF sources were not saved: %+v", detail.Messages)
+	}
+	service.ServiceShutdown()
+}
+
+func newRealOpenCodeService(t *testing.T) (*ChatService, string) {
+	t.Helper()
+	realHome := os.Getenv("HOME")
+	realProfile := os.Getenv("USERPROFILE")
+	realXDGData := os.Getenv("XDG_DATA_HOME")
+	realNPM := filepath.Join(os.Getenv("APPDATA"), "npm")
+
+	service := newACPTestService(t)
+	// Keep the isolated APPDATA for H-Reader's config and ACP install root, but
+	// let the real OpenCode process find the user's existing login and data.
+	t.Setenv("HOME", realHome)
+	t.Setenv("USERPROFILE", realProfile)
+	if realXDGData != "" {
+		t.Setenv("XDG_DATA_HOME", realXDGData)
+	}
+	t.Setenv("npm_config_prefix", realNPM)
+
+	settings, err := service.ConnectACPLocalAgent("opencode")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(settings.Agents) != 1 {
+		t.Fatalf("unexpected settings: %+v", settings)
+	}
+	return service, settings.Agents[0].ID
+}
+
+func waitRealEvent(t *testing.T, events <-chan capturedEvent, name string, timeout time.Duration) {
+	t.Helper()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for {
+		select {
+		case event := <-events:
+			if event.name == name {
+				return
+			}
+		case <-timer.C:
+			t.Fatalf("timed out waiting for %s", name)
+		}
+	}
+}
+
+func waitRealStreamResult(t *testing.T, events <-chan capturedEvent, requestID string, timeout time.Duration) (string, int, error) {
+	t.Helper()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	chunks := 0
+	for {
+		select {
+		case event := <-events:
+			switch event.name {
+			case "chat_chunk:" + requestID:
+				if chunk, ok := event.data.(streamChunk); ok && chunk.Text != "" {
+					chunks++
+				}
+			case "chat_done:" + requestID:
+				text, _ := event.data.(string)
+				return text, chunks, nil
+			case "chat_stream_error:" + requestID:
+				text, _ := event.data.(string)
+				return "", chunks, errors.New(text)
+			}
+		case <-timer.C:
+			return "", chunks, errors.New("timed out waiting for OpenCode answer")
+		}
+	}
 }
 
 func zipTestBinary(t *testing.T, binaryPath string) ([]byte, string) {

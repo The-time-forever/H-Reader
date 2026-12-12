@@ -61,4 +61,5 @@
 - `services/config/acp.go` 升级为来源模型（`custom` / `local` / `registry`），旧配置读取为自定义来源，保留 ID、默认项和会话关联。
 - `services/chat` 增加目录列表、安装进度事件、取消、更新、移除、本机连接和已保存 Agent 的连接测试；会话启动与测试连接共用 `resolveACPAgentLaunch`。
 - 设置页拆出 `frontend/src/features/settings/AgentSettings.vue`，显示已添加项、平台筛选目录、本机候选、安装进度和自定义表单。
-- Windows 已完成 `go test ./...`、前端测试、Wails bindings 生成和 `bin/hreader.exe` 构建。Codex npm 包与 OpenCode Windows 原生包在真实目录上完成安装和 ACP 握手验证。桌面点击交互和真实 Agent 授权发问仍需人工验收。
+- Windows 已完成 `go test ./...`、前端测试、Wails bindings 生成和 `bin/hreader.exe` 构建。Codex npm 包与 OpenCode Windows 原生包在真实目录上完成安装和 ACP 握手验证。桌面设置、目录安装、本机连接、Agent 选择器和 OpenCode 消息发送已通过 UI 自动化实测；Codex 真实登录发问仍需人工验收。
+- OpenCode ACP `2.5.1` 已完成真实发问验收：单轮回答、同会话多轮上下文、H-Reader 重启后 `session/resume`、取消后继续使用均通过。真实书籍会话中 OpenCode 通过现有 MCP 桥调用 `search_pdf`，返回并保存了 `[S1]` 引用。右侧栏 UI 也已实际发送消息并显示流式回答。对应可选 QA 用例为 `TestRealOpenCodePrompt`、`TestRealOpenCodeCancelAndContinue` 和 `TestRealOpenCodePDFTools`。
