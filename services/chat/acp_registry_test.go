@@ -537,7 +537,7 @@ func TestACPConnectLocalRequiresAdapter(t *testing.T) {
 
 	service := newACPTestService(t)
 	discovery := registry.DetectLocal("codex-acp")
-	if discovery.Ready || len(discovery.CLI) == 0 || !strings.Contains(discovery.CLIHint, "需要 ACP 适配器") {
+	if discovery.Ready || len(discovery.CLI) == 0 || !strings.Contains(discovery.Message, "需要 ACP 适配器") {
 		t.Fatalf("plain CLI was not reported correctly: %+v", discovery)
 	}
 	if _, err := service.ConnectACPLocalAgent("codex-acp"); err == nil {

@@ -105,9 +105,7 @@
             </p>
             <template v-else>
               <p v-if="item.local?.ready" class="agent-status">已找到本机 ACP 入口（{{ localSource(item.local.acp) }}）。</p>
-              <p v-else-if="item.local?.cli" class="agent-status">
-                已发现 {{ item.local.cli.name }}，{{ item.local.cliHint || '需要 ACP 适配器' }}。
-              </p>
+              <p v-else-if="item.local?.cli" class="agent-status">{{ item.local.message }}</p>
               <p v-else-if="item.local?.message" class="settings-hint">{{ item.local.message }}</p>
             </template>
             <p v-if="item.distribution === 'binary' && !item.checksumAvailable" class="settings-hint">

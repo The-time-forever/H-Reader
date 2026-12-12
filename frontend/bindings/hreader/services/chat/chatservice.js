@@ -42,8 +42,7 @@ export function CancelPdfQuestion(requestID) {
 }
 
 /**
- * ConnectACPLocalAgent saves the best discovered local ACP entry as a locally
- * connected agent. It never installs anything.
+ * ConnectACPLocalAgent saves the best discovered local ACP entry.
  * @param {string} registryID
  * @returns {$CancellablePromise<$models.ACPSettingsView>}
  */
@@ -178,8 +177,7 @@ export function GetAPISettings() {
 }
 
 /**
- * InstallACPAgent downloads, verifies and activates one registry entry, then
- * publishes the new agent configuration. Downloads never hold the chat lock.
+ * InstallACPAgent downloads, verifies and activates one registry entry.
  * @param {string} registryID
  * @returns {$CancellablePromise<$models.ACPSettingsView>}
  */
@@ -312,9 +310,7 @@ export function RefreshACPRegistry() {
 }
 
 /**
- * RemoveACPAgent deletes the registration. Managed files are cleaned only for
- * registry installations; custom and locally connected entries keep their
- * user-owned programs untouched.
+ * RemoveACPAgent deletes a registration and its managed files when applicable.
  * @param {string} id
  * @returns {$CancellablePromise<$models.ACPSettingsView>}
  */
@@ -579,8 +575,7 @@ export function TestACPSavedAgent(id) {
 }
 
 /**
- * UpdateACPAgent prepares a newer managed version and then switches the saved
- * record. Running sessions keep their already started process.
+ * UpdateACPAgent prepares a newer managed version and then switches the record.
  * @param {string} id
  * @returns {$CancellablePromise<$models.ACPSettingsView>}
  */

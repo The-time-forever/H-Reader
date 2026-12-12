@@ -36,9 +36,6 @@ func TestDetectLocalCodexCLIWithoutAdapter(t *testing.T) {
 	if !strings.Contains(discovery.Message, "需要 ACP 适配器") {
 		t.Fatalf("missing adapter guidance: %s", discovery.Message)
 	}
-	if !strings.Contains(discovery.CLIHint, "需要 ACP 适配器") {
-		t.Fatalf("missing CLI hint: %q", discovery.CLIHint)
-	}
 }
 
 func TestDetectLocalCodexCommandShimIsNotACPEntry(t *testing.T) {
@@ -111,8 +108,8 @@ func TestDetectLocalOpenCodeCommandShimHasNativeHint(t *testing.T) {
 	if discovery.Ready || len(discovery.ACP) != 0 || len(discovery.CLI) != 1 {
 		t.Fatalf("unexpected OpenCode shim discovery: %+v", discovery)
 	}
-	if !strings.Contains(discovery.CLIHint, "原生") {
-		t.Fatalf("missing native binary hint: %q", discovery.CLIHint)
+	if !strings.Contains(discovery.Message, "原生") {
+		t.Fatalf("missing native binary hint: %q", discovery.Message)
 	}
 }
 

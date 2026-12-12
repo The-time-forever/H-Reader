@@ -559,13 +559,6 @@ export class ACPLocalView {
         if (/** @type {any} */(false)) {
             /**
              * @member
-             * @type {string | undefined}
-             */
-            this["cliHint"] = undefined;
-        }
-        if (/** @type {any} */(false)) {
-            /**
-             * @member
              * @type {ACPLocalCandidateView | null | undefined}
              */
             this["acp"] = undefined;
@@ -587,14 +580,14 @@ export class ACPLocalView {
      * @returns {ACPLocalView}
      */
     static createFrom($$source = {}) {
+        const $$createField4_0 = $$createType5;
         const $$createField5_0 = $$createType5;
-        const $$createField6_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("acp" in $$parsedSource) {
-            $$parsedSource["acp"] = $$createField5_0($$parsedSource["acp"]);
+            $$parsedSource["acp"] = $$createField4_0($$parsedSource["acp"]);
         }
         if ("cli" in $$parsedSource) {
-            $$parsedSource["cli"] = $$createField6_0($$parsedSource["cli"]);
+            $$parsedSource["cli"] = $$createField5_0($$parsedSource["cli"]);
         }
         return new ACPLocalView(/** @type {Partial<ACPLocalView>} */($$parsedSource));
     }

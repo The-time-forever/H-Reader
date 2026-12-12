@@ -39,7 +39,6 @@ type ACPLocalView struct {
 	Found      bool                   `json:"found"`
 	Ready      bool                   `json:"ready"`
 	Message    string                 `json:"message,omitempty"`
-	CLIHint    string                 `json:"cliHint,omitempty"`
 	ACP        *ACPLocalCandidateView `json:"acp,omitempty"`
 	CLI        *ACPLocalCandidateView `json:"cli,omitempty"`
 }
@@ -181,7 +180,7 @@ func storeFilesPresent(store *registry.Store, agent config.ACPAgentConfig) bool 
 func acpLocalView(discovery registry.LocalDiscovery) ACPLocalView {
 	view := ACPLocalView{
 		RegistryID: discovery.RegistryID, Found: discovery.Found,
-		Ready: discovery.Ready, Message: discovery.Message, CLIHint: discovery.CLIHint,
+		Ready: discovery.Ready, Message: discovery.Message,
 	}
 	if len(discovery.ACP) > 0 {
 		candidate := discovery.ACP[0]
