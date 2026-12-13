@@ -132,10 +132,12 @@ const { captureCurrentPage, startAreaSelection } = useScreenshot(currentPage, pa
  * - 通过 watch 监听 props 变化并同步更新
  */
 const bookPathRef = ref(props.bookPath || '');
-const { notes, notesByPage, editing, saving, saveError, loadError, addNote, editNote, removeNote, flushNote, detachInlineNoteLinks } = useNotes(bookPathRef);
+const importRevision = ref(0);
+const { notes, notesByPage, editing, saving, saveError, loadError, addNote, editNote, removeNote, flushNote, detachInlineNoteLinks } = useNotes(bookPathRef, importRevision);
 const noteMenu = ref(null);
 const deletingInlineIds = new Set();
 const {
+  hasPendingInlineWork,
   active: inlineAsk,
   markers: inlineMarkers,
   markersByPage: inlineMarkersByPage,
@@ -149,7 +151,7 @@ const {
   stop: stopInlineQuestion,
   load: loadInlineConversation,
   remove: removeInlineConversation,
-} = useInlineAsk(bookPathRef, () => pdfEvidence);
+} = useInlineAsk(bookPathRef, () => pdfEvidence, importRevision);
 
 async function saveInlineAnswerAsNote(text) {
   const conversation = inlineAsk.value;
@@ -364,7 +366,7 @@ watch([selectedText, showFormulaPopup, selectedIsFormulaNumber], async ([text, o
 });
 
 const { highlightsByPage, highlightLoadError, addHighlight, removeHighlight } =
-  useHighlights(bookPathRef, readerContainer);
+  useHighlights(bookPathRef, readerContainer, importRevision);
 
 const selectionActions = computed(() => {
   const text = selectedText.value;
@@ -498,6 +500,7 @@ const {
   restoreProgress,
   markPdfLoaded,
   setupAutoSave,
+  preserveImportedProgress,
 } = useReadingProgress(bookPathRef, currentPage, { value: null });
 
 /**
@@ -738,6 +741,15 @@ const selectionUnderlines = computed(() => groupSelectionUnderlines({
 
 // 暴露给父组件的方法和属性
 defineExpose({
+  async prepareImport() {
+    if (hasPendingInlineWork()) throw new Error('请先处理原地问中的回答或草稿。');
+    if (!await flushNote()) throw new Error('笔记尚未保存，请先保存笔记。');
+  },
+  async refreshImported() {
+    preserveImportedProgress();
+    importRevision.value++;
+    await loadAnnotations();
+  },
   getPdfDocumentId: pdfEvidence.documentId,
   executePdfTool: pdfEvidence.executeTool,
   showPdfSource: pdfEvidence.showSource,

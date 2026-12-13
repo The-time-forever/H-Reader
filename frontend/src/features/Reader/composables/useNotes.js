@@ -2,7 +2,7 @@ import { noticePdfMarkerShortcut } from './noticePdfMarkerShortcut.js';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { NoteService } from '../../../../bindings/hreader/services/book';
 
-export function useNotes(bookPath) {
+export function useNotes(bookPath, revision = ref(0)) {
   const notes = ref([]);
   const editing = ref(null);
   const saving = ref(false);
@@ -11,7 +11,7 @@ export function useNotes(bookPath) {
   let loadPromise;
   let savePromise;
 
-  watch(bookPath, (path, _, onCleanup) => {
+  watch([bookPath, revision], ([path], _, onCleanup) => {
     let stale = false;
     onCleanup(() => { stale = true; });
     notes.value = [];

@@ -1,0 +1,195 @@
+package database
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Snapshot contains portable business tables only. Dir is never serialized.
+type Snapshot struct {
+	Device   string
+	Sequence int64
+	Dir      string
+	Counts   map[string]int64
+	Assets   map[string]int64
+	Files    map[string][]byte
+}
+
+// SnapshotTo populates an empty file. nil hashes means the entire profile.
+func SnapshotTo(ctx context.Context, path string, hashes []string, providers, prefs bool) (Snapshot, error) {
+	var snap Snapshot
+	s, err := Current()
+	if err != nil {
+		return snap, err
+	}
+	snap = Snapshot{Dir: s.dir, Counts: map[string]int64{}, Assets: map[string]int64{}, Files: map[string][]byte{}}
+	db, err := connect(path)
+	if err != nil {
+		return snap, err
+	}
+	defer db.Close()
+	src := filepath.ToSlash(filepath.Join(s.dir, "hreader.db"))
+	if !strings.HasPrefix(src, "/") {
+		src = "/" + src
+	}
+	uri := url.URL{Scheme: "file", Path: src, RawQuery: "mode=ro"}
+	if _, err = db.ExecContext(ctx, "ATTACH DATABASE ? AS src", uri.String()); err != nil {
+		return snap, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return snap, err
+	}
+	defer tx.Rollback()
+	// Briefly serialize with JSON publishers while pinning a WAL read snapshot.
+	// The expensive table copies run on a separate connection.
+	err = func() error {
+		lock, err := s.db.Conn(ctx)
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+		if err = tx.QueryRowContext(ctx, "SELECT id,(SELECT coalesce(max(seq),0) FROM src.change_log) FROM src.devices WHERE local=1").Scan(&snap.Device, &snap.Sequence); err != nil {
+			return err
+		}
+		if hashes != nil {
+			return nil
+		}
+		return snap.readConfig(providers, prefs)
+	}()
+	if err != nil {
+		return snap, err
+	}
+	if _, err = tx.ExecContext(ctx, "PRAGMA main.user_version=1; CREATE TEMP TABLE chosen(hash TEXT PRIMARY KEY)"); err != nil {
+		return snap, err
+	}
+	full := hashes == nil
+	if full {
+		_, err = tx.ExecContext(ctx, "INSERT INTO chosen SELECT hash FROM src.books")
+	} else {
+		for _, hash := range hashes {
+			if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO chosen VALUES(?)", hash); err != nil {
+				return snap, err
+			}
+		}
+	}
+	if err != nil {
+		return snap, err
+	}
+	sessions := "book_hash IN chosen"
+	if full {
+		sessions = "1"
+	}
+	scope := `(substr(record_id,1,5)='chat:' AND substr(record_id,6,40) IN chosen AND substr(record_id,46,1)=':')
+ OR (substr(record_id,1,7)='inline:' AND substr(record_id,8,40) IN chosen AND substr(record_id,48,1)=':')`
+	if full {
+		scope = "1"
+	}
+	type table struct{ name, query string }
+	tables := []table{
+		{"books", `SELECT hash,json_object('book_hash',hash,'filename',json_extract(metadata,'$.filename')) AS metadata FROM src.books WHERE hash IN chosen`},
+		{"reading_progress", "SELECT * FROM src.reading_progress WHERE book_hash IN chosen"},
+		{"notes", "SELECT * FROM src.notes WHERE book_hash IN chosen"},
+		{"annotations", "SELECT * FROM src.annotations WHERE book_hash IN chosen"},
+		{"highlights", "SELECT * FROM src.highlights WHERE book_hash IN chosen"},
+		{"chat_sessions", "SELECT * FROM src.chat_sessions WHERE " + sessions},
+		{"chat_messages", "SELECT * FROM src.chat_messages WHERE session_key IN (SELECT key FROM main.chat_sessions)"},
+		{"chat_states", "SELECT * FROM src.chat_states WHERE session_key IN (SELECT key FROM main.chat_sessions)"},
+		{"inline_anchors", "SELECT * FROM src.inline_anchors WHERE session_key IN (SELECT key FROM main.chat_sessions)"},
+		{"session_assets", "SELECT * FROM src.session_assets WHERE session_key IN (SELECT key FROM main.chat_sessions)"},
+		{"assets", "SELECT * FROM src.assets WHERE hash IN (SELECT hash FROM main.session_assets)"},
+		{"chat_rollbacks", "SELECT * FROM src.chat_rollbacks WHERE session_key IN (SELECT key FROM main.chat_sessions)"},
+		{"chat_branches", "SELECT * FROM src.chat_branches WHERE session_key IN (SELECT key FROM main.chat_sessions) AND branch_key IN (SELECT key FROM main.chat_sessions)"},
+	}
+	versions := `SELECT change_id,device_id,origin_seq,entity,record_id,operation,changed_ms FROM src.record_versions WHERE
+ (entity IN ('books','reading_progress') AND record_id IN chosen)
+ OR (entity IN ('notes','annotations','highlights') AND substr(record_id,1,40) IN chosen AND substr(record_id,41,1)=':')
+ OR (entity IN ('chat_sessions','chat_states','inline_anchors') AND (` + scope + `))
+ OR (entity='chat_messages' AND record_id IN (SELECT id FROM main.chat_messages))
+ OR (entity='assets' AND record_id IN (SELECT hash FROM main.assets))
+ OR (entity='chat_rollbacks' AND record_id IN (SELECT id FROM main.chat_rollbacks))`
+	if full {
+		versions += ` OR (operation='delete' AND entity IN ('books','chat_messages','chat_rollbacks')) OR (entity='settings' AND record_id='preferences:pdfReadingMode')`
+		if providers {
+			versions += ` OR (entity='settings' AND record_id LIKE 'api:%')`
+		}
+	}
+	tables = append(tables, table{"record_versions", versions})
+	for _, t := range tables {
+		if _, err = tx.ExecContext(ctx, "CREATE TABLE main."+t.name+" AS "+t.query); err != nil {
+			return snap, fmt.Errorf("%s: %w", t.name, err)
+		}
+		var count int64
+		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM main."+t.name).Scan(&count); err != nil {
+			return snap, err
+		}
+		snap.Counts[t.name] = count
+	}
+	var missing int
+	if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT hash FROM main.session_assets EXCEPT SELECT hash FROM main.assets)").Scan(&missing); err != nil {
+		return snap, err
+	}
+	if missing != 0 {
+		return snap, fmt.Errorf("附件索引不完整")
+	}
+	if !full && snap.Counts["books"] == 0 {
+		return snap, fmt.Errorf("所选 PDF 尚无阅读数据")
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT hash,size FROM main.assets")
+	if err != nil {
+		return snap, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var hash string
+		var size int64
+		if err = rows.Scan(&hash, &size); err != nil {
+			return snap, err
+		}
+		snap.Assets[hash] = size
+	}
+	if err = rows.Err(); err != nil {
+		return snap, err
+	}
+	return snap, tx.Commit()
+}
+
+func (s *Snapshot) readConfig(providers, prefs bool) error {
+	for _, name := range []string{"data/providers.json", "config/preferences.json"} {
+		if name == "data/providers.json" && !providers {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(filepath.Dir(s.Dir), name))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !json.Valid(data) {
+			return fmt.Errorf("配置文件无效 %s", name)
+		}
+		if name == "config/preferences.json" && !prefs {
+			var values map[string]string
+			if err = json.Unmarshal(data, &values); err != nil {
+				return err
+			}
+			const key = "hreader.pdfReadingMode"
+			mode, ok := values[key]
+			if !ok {
+				continue
+			}
+			data, err = json.Marshal(map[string]string{key: mode})
+			if err != nil {
+				return err
+			}
+		}
+		s.Files[name] = data
+	}
+	return nil
+}

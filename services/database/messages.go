@@ -11,6 +11,14 @@ import (
 // Message order is local to a session. Existing positions keep their identity;
 // rollback deletes the suffix, so a subsequent branch gets fresh IDs.
 func saveMessages(tx *sql.Tx, key string, messages []json.RawMessage, a assetSet, importing bool) error {
+	// Capture the old tip before removing messages. A session deletion
+	// cascades separately and must not count as an explicit rollback.
+	if !importing {
+		if _, err := tx.Exec(`INSERT INTO chat_rollbacks(id,session_key,cutoff,old_tip)
+ SELECT ?,session_key,?,id FROM chat_messages WHERE session_key=? AND position>=? ORDER BY position DESC LIMIT 1`, uuid.NewString(), len(messages), key, len(messages)); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.Exec("DELETE FROM chat_messages WHERE session_key=? AND position>=?", key, len(messages)); err != nil {
 		return err
 	}

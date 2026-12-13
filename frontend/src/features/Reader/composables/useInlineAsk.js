@@ -11,7 +11,7 @@ import { ChatService } from '../../../../bindings/hreader/services/chat';
 
 export const defaultInlineQuestion = '这是什么意思';
 
-export function useInlineAsk(bookPath, getPdfEvidence) {
+export function useInlineAsk(bookPath, getPdfEvidence, revision = ref(0)) {
   const active = ref(null);
   const markers = ref([]);
   const loadError = ref('');
@@ -27,7 +27,7 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
 
   onBeforeUnmount(cancelPendingRequests);
 
-  watch(bookPath, async (path) => {
+  watch([bookPath, revision], async ([path]) => {
     cancelPendingRequests();
     const version = ++bookVersion;
     active.value = null;
@@ -257,5 +257,10 @@ export function useInlineAsk(bookPath, getPdfEvidence) {
     active.value = null;
   }
 
-  return { active, markers, markersByPage, toggleUnderline, loadError, openNew, openScreenshot, openSaved, close, send, stop, load, remove };
+  function hasPendingInlineWork() {
+    const unsaved = view => view?.question || view?.attachments.length || view?.processingPaste;
+    return requests.size > 0 || unsaved(active.value) || [...sessions.values()].some(unsaved);
+  }
+
+  return { hasPendingInlineWork, active, markers, markersByPage, toggleUnderline, loadError, openNew, openScreenshot, openSaved, close, send, stop, load, remove };
 }

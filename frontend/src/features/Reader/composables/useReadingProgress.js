@@ -32,6 +32,12 @@ export function useReadingProgress(bookPath, currentPage, readerRef) {
    * 用于延迟保存阅读进度，避免频繁写入
    */
   let saveProgressTimer = null;
+  let imported = false;
+  function preserveImportedProgress() {
+    clearTimeout(saveProgressTimer);
+    saveProgressTimer = null;
+    imported = true;
+  }
 
   // ========================================
   // 核心方法
@@ -145,6 +151,7 @@ export function useReadingProgress(bookPath, currentPage, readerRef) {
     const stopWatch = watch(
       currentPage,
       (newPage) => {
+        imported = false;
         // 只在 PDF 加载完成后才自动保存
         if (isPdfLoaded.value && newPage > 1) {
           debouncedSaveProgress(newPage);
@@ -179,7 +186,7 @@ export function useReadingProgress(bookPath, currentPage, readerRef) {
     }
     
     // 步骤 2: 立即保存当前页码
-    if (isPdfLoaded.value && currentPage.value > 1 && bookPath.value) {
+    if (!imported && isPdfLoaded.value && currentPage.value > 1 && bookPath.value) {
       console.log(`[阅读进度] 离开书籍，立即保存: ${bookPath.value} - 第 ${currentPage.value} 页`);
       // 同步调用保存（不等待 Promise，让后端异步处理）
       BookService.SaveReadingProgress(bookPath.value, currentPage.value).catch(err => {
@@ -194,6 +201,7 @@ export function useReadingProgress(bookPath, currentPage, readerRef) {
 
   return {
     isPdfLoaded,
+    preserveImportedProgress,
     restoreProgress,
     saveProgress,
     debouncedSaveProgress,

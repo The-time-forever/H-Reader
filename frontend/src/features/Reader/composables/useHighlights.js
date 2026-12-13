@@ -37,12 +37,12 @@ function selectionRects(reader, range) {
   return rects;
 }
 
-export function useHighlights(bookPath, readerContainer) {
+export function useHighlights(bookPath, readerContainer, revision = ref(0)) {
   const highlights = ref([]);
   const highlightLoadError = ref('');
   let activeBook;
 
-  watch(bookPath, path => {
+  watch([bookPath, revision], ([path]) => {
     const book = { path };
     activeBook = book;
     highlights.value = [];

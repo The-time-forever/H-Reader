@@ -1,5 +1,6 @@
 <template>
   <div class="app-container">
+    <ExportStatus />
     <!-- 顶部栏：现代简洁风格 -->
     <header class="header" :class="{ 'mac-header': isMac, 'mac-fullscreen': isMacFullscreen, 'reader-header': view === 'reader' }">
       <div class="header-left">
@@ -34,6 +35,8 @@
               :update="update"
               @check-update="checkUpdate"
               @show-update="updateOpen = true"
+              :before-import="beforeImport"
+              :after-import="afterImport"
               @save-selections="saveApiSelections"
             />
           </div>
@@ -193,6 +196,11 @@ import { isMacPlatform } from './composables/keyboardPlatform.js';
 import Bookshelf from './features/Bookshelf/Bookshelf.vue';
 import Reader from './features/Reader/Reader.vue';
 import ChatPanel from './features/ChatPanel/ChatPanel.vue';
+import { initializePreferences, preferences } from './preferences.js';
+import * as preferenceService from '../bindings/hreader/services/config/preferenceservice.js';
+import { pdfReadingMode } from './composables/usePdfReadingMode.js';
+import { sidebarSendShortcut } from './composables/useChatShortcut.js';
+import ExportStatus from './features/DataManagement/ExportStatus.vue';
 import SettingsMenu from './features/SettingsMenu.vue';
 import ToastConfirm from './components/ToastConfirm.vue';
 import ToastNotice from './components/ToastNotice.vue';
@@ -355,6 +363,18 @@ const {
 const workspaceStyle = computed(() => ({
   '--chat-panel-width': `${chatPanelWidth.value}px`,
 }));
+
+async function beforeImport() {
+  if (chatPanelRef.value?.canLeaveSession?.() === false) throw new Error('请等待聊天完成后再导入。');
+  if (readerRef.value) await readerRef.value.prepareImport();
+}
+
+async function afterImport() {
+  await initializePreferences(preferenceService);
+  pdfReadingMode.value = preferences.getItem('hreader.pdfReadingMode') || 'allowed';
+  sidebarSendShortcut.value = preferences.getItem('hreader.sidebarSendShortcut') || 'enter';
+  await Promise.all([loadApiSettings(), readerRef.value?.refreshImported(), chatPanelRef.value?.refreshImported()]);
+}
 
 const hasAnyApiKey = computed(() => apiSettings.value.profiles.some(profile => profile.hasKey));
 
