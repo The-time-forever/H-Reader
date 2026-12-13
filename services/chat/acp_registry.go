@@ -437,7 +437,6 @@ func (c *ChatService) updateRegistryAgent(id string) (ACPSettingsView, error) {
 		c.failAppliedInstall(plan, installed, err)
 		return ACPSettingsView{}, err
 	}
-	c.setACPSessionStatus(existing.ID, false, nil)
 	c.emit("acp_install_progress", ACPInstallProgress{
 		RegistryID: existing.RegistryID, Phase: "done", Percent: 100, Message: "更新完成",
 	})
