@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
 )
 
 type rpcMessage struct {
@@ -43,10 +44,11 @@ type mcpServer struct {
 }
 
 func main() {
-	mode := flag.String("mode", "basic", "basic, cancel, permission, mcp, or restore-fail")
+	mode := flag.String("mode", "basic", "basic, cancel, permission, mcp, exit-after-prompt, or restore-fail")
 	logPath := flag.String("log", "", "optional JSONL log path")
 	flag.Parse()
 	p := &peer{mode: *mode, logPath: *logPath}
+	p.log(map[string]any{"event": "start", "pid": os.Getpid()})
 	if err := p.run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -166,6 +168,10 @@ func (p *peer) handleRequest(message rpcMessage) {
 			p.sendWrongUpdate()
 			p.sendUpdate("Mock ACP answer [S1]")
 			p.respond(message.ID, map[string]string{"stopReason": "end_turn"})
+			if p.mode == "exit-after-prompt" {
+				time.Sleep(100 * time.Millisecond)
+				os.Exit(0)
+			}
 		}
 	case "session/cancel":
 		if len(p.pendingID) > 0 {

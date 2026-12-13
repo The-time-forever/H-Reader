@@ -169,6 +169,71 @@ func readACPTestLog(t *testing.T, path string) []map[string]any {
 	return entries
 }
 
+func waitForACPConnectionClosed(t *testing.T, service *ChatService) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		service.acpMu.Lock()
+		closed := false
+		for _, connection := range service.acpConnections {
+			if connection.Client.Closed() {
+				closed = true
+				break
+			}
+		}
+		service.acpMu.Unlock()
+		if closed {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("agent process never reported as closed")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestACPStartsNewProcessAfterIdleExit(t *testing.T) {
+	peer, _ := buildACPTestBinaries(t)
+	service := newACPTestService(t)
+	logPath := filepath.Join(t.TempDir(), "peer.jsonl")
+	profileID := saveACPTestAgent(t, service, peer, "exit-after-prompt", logPath)
+	summary, err := service.CreateSessionWithAgent("library", "", "Exit recovery", AgentChoice{Kind: "acp", ProfileID: profileID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := captureEvents(service, nil)
+	if err := service.StreamSessionQuestion("library", "", summary.SessionID, "first turn", nil, "exit-first"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := waitStreamResult(t, events, "exit-first"); err != nil {
+		t.Fatal(err)
+	}
+	waitForACPConnectionClosed(t, service)
+	if err := service.StreamSessionQuestion("library", "", summary.SessionID, "second turn", nil, "exit-second"); err != nil {
+		t.Fatal(err)
+	}
+	answer, err := waitStreamResult(t, events, "exit-second")
+	if err != nil {
+		t.Fatalf("session was not reusable after the agent exited: %v", err)
+	}
+	if !strings.Contains(answer, "Mock ACP answer") {
+		t.Fatalf("unexpected answer after restart: %q", answer)
+	}
+	starts := 0
+	for _, entry := range readACPTestLog(t, logPath) {
+		if entry["event"] == "start" {
+			starts++
+		}
+	}
+	if starts < 2 {
+		t.Fatalf("agent was not restarted: %d process starts", starts)
+	}
+	if settings := service.GetACPSettings(); len(settings.Agents) != 1 || !settings.Agents[0].SessionReady {
+		t.Fatalf("restarted session is not ready: %+v", settings.Agents)
+	}
+	service.ServiceShutdown()
+}
+
 func TestACPRoutingPinsAgentAndKeepsPromptLocal(t *testing.T) {
 	peer, _ := buildACPTestBinaries(t)
 	service := newACPTestService(t)

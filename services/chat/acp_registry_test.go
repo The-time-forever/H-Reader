@@ -150,6 +150,9 @@ func TestACPRegistryInstallLaunchUpdateAndRemove(t *testing.T) {
 	if settings.Agents[0].Version != "9.9.10" {
 		t.Fatalf("version was not switched: %+v", settings.Agents[0])
 	}
+	if !settings.Agents[0].SessionReady {
+		t.Fatalf("update cleared the running session readiness: %+v", settings.Agents[0])
+	}
 	if _, err := service.TestACPSavedAgent(agent.ID); err != nil {
 		t.Fatalf("updated agent did not launch: %v", err)
 	}
