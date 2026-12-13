@@ -137,7 +137,7 @@
             <button v-if="item.installed && item.installedReady && item.updateAvailable && installedAgentFor(item, agents)" class="settings-button primary" type="button" :disabled="saving" @click="updateCatalogAgent(item)">
               更新到 v{{ item.version }}
             </button>
-            <button class="settings-button secondary" type="button" :disabled="saving" @click="openEditorWithName(item)">手动添加</button>
+            <button class="settings-button secondary" type="button" :disabled="saving" @click="openEditorFromCatalog(item)">手动添加</button>
             <button v-if="isInstalling(item.id)" class="settings-button secondary" type="button" @click="cancelInstall(item)">取消</button>
             <span v-if="item.installed && item.installedReady && !item.updateAvailable" class="installed-tag">已添加</span>
             <span v-else-if="localAgentFor(item, agents)" class="installed-tag">本机已连接</span>
@@ -470,10 +470,12 @@ async function saveDefaultAgent() {
 }
 
 function openNewEditor() {
-  openEditorWithName({ name: '', id: '' });
+  editor.value = { id: '', name: '', executable: '', args: [], registryId: '' };
+  resetEditorTest();
+  localDetectionMessage.value = '';
 }
 
-function openEditorWithName(item) {
+function openEditorFromCatalog(item) {
   editor.value = { id: '', name: item.name, executable: '', args: [], registryId: item.id || '' };
   resetEditorTest();
   localDetectionMessage.value = '';
