@@ -359,7 +359,7 @@ func (c *ChatService) loadInstallPlan(ctx context.Context, registryID string, re
 	return plan, nil
 }
 
-// InstallACPAgent downloads, verifies and activates one registry entry, then
+// installRegistryAgent downloads, verifies and activates one registry entry, then
 // publishes the new agent configuration. Downloads never hold the chat lock.
 func (c *ChatService) installRegistryAgent(registryID string) (ACPSettingsView, error) {
 	registryID = strings.TrimSpace(registryID)
@@ -386,7 +386,7 @@ func (c *ChatService) installRegistryAgent(registryID string) (ACPSettingsView, 
 	return c.GetACPSettings(), nil
 }
 
-// UpdateACPAgent prepares a newer managed version and then switches the saved
+// updateRegistryAgent prepares a newer managed version and then switches the saved
 // record. Running sessions keep their already started process.
 func (c *ChatService) updateRegistryAgent(id string) (ACPSettingsView, error) {
 	if c.config == nil {
@@ -440,7 +440,7 @@ func (c *ChatService) updateRegistryAgent(id string) (ACPSettingsView, error) {
 	return c.GetACPSettings(), nil
 }
 
-// RemoveACPAgent deletes the registration. Managed files are cleaned only for
+// removeRegistryAgent deletes the registration. Managed files are cleaned only for
 // registry installations; custom and locally connected entries keep their
 // user-owned programs untouched.
 func (c *ChatService) removeRegistryAgent(id string) (ACPSettingsView, error) {
@@ -484,7 +484,7 @@ func (c *ChatService) removeRegistryAgent(id string) (ACPSettingsView, error) {
 	return view, nil
 }
 
-// ConnectACPLocalAgent saves the best discovered local ACP entry as a locally
+// connectLocalAgent saves the best discovered local ACP entry as a locally
 // connected agent. It never installs anything.
 func (c *ChatService) connectLocalAgent(registryID string) (ACPSettingsView, error) {
 	if c.config == nil {
@@ -525,7 +525,7 @@ func (c *ChatService) connectLocalAgent(registryID string) (ACPSettingsView, err
 	return c.GetACPSettings(), nil
 }
 
-// CancelACPAgentInstall stops a running install or update.
+// cancelRegistryInstall stops a running install or update.
 func (c *ChatService) cancelRegistryInstall(registryID string) error {
 	value, ok := c.acpInstalls.Load(strings.TrimSpace(registryID))
 	if !ok {
