@@ -273,6 +273,17 @@ func (c *ChatService) emitACPCancel(registryID string) {
 	})
 }
 
+func (c *ChatService) acpInstallCancelled(registryID string) error {
+	c.emitACPCancel(registryID)
+	return errors.New("安装已取消")
+}
+
+func (c *ChatService) emitACPInstallFailure(registryID string, err error) {
+	c.emit("acp_install_progress", ACPInstallProgress{
+		RegistryID: registryID, Phase: "failed", Message: err.Error(),
+	})
+}
+
 func (c *ChatService) runRegistryInstall(ctx context.Context, plan acpRegistryInstallPlan) (registry.InstallResult, error) {
 	c.emit("acp_install_progress", ACPInstallProgress{
 		RegistryID: plan.agent.ID, Phase: registry.PhaseDownload,
@@ -286,12 +297,9 @@ func (c *ChatService) runRegistryInstall(ctx context.Context, plan acpRegistryIn
 	})
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, registry.ErrInstallCancelled) || ctx.Err() != nil {
-			c.emitACPCancel(plan.agent.ID)
-			return registry.InstallResult{}, errors.New("安装已取消")
+			return registry.InstallResult{}, c.acpInstallCancelled(plan.agent.ID)
 		}
-		c.emit("acp_install_progress", ACPInstallProgress{
-			RegistryID: plan.agent.ID, Phase: "failed", Message: err.Error(),
-		})
+		c.emitACPInstallFailure(plan.agent.ID, err)
 		return registry.InstallResult{}, err
 	}
 	return result, nil
@@ -320,9 +328,7 @@ func (c *ChatService) applyRegistryInstall(registryID string, installed registry
 
 func (c *ChatService) failAppliedInstall(plan acpRegistryInstallPlan, installed registry.InstallResult, err error) {
 	_ = plan.store.RemoveVersion(installed.AgentID, installed.Version)
-	c.emit("acp_install_progress", ACPInstallProgress{
-		RegistryID: plan.agent.ID, Phase: "failed", Message: err.Error(),
-	})
+	c.emitACPInstallFailure(plan.agent.ID, err)
 }
 
 // listRegistryCatalog loads the registry catalog, using the local cache first.
@@ -358,12 +364,9 @@ func (c *ChatService) loadInstallPlan(ctx context.Context, registryID string, re
 	plan, err := c.loadRegistryTarget(ctx, registryID, refresh)
 	if err != nil {
 		if ctx.Err() != nil {
-			c.emitACPCancel(registryID)
-			return acpRegistryInstallPlan{}, errors.New("安装已取消")
+			return acpRegistryInstallPlan{}, c.acpInstallCancelled(registryID)
 		}
-		c.emit("acp_install_progress", ACPInstallProgress{
-			RegistryID: registryID, Phase: "failed", Message: err.Error(),
-		})
+		c.emitACPInstallFailure(registryID, err)
 		return acpRegistryInstallPlan{}, err
 	}
 	return plan, nil
