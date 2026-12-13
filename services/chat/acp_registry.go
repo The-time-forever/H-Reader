@@ -345,6 +345,18 @@ func (c *ChatService) loadRegistryCatalog(refresh bool) (ACPCatalogView, error) 
 	return c.acpCatalogView(catalog), nil
 }
 
+func (c *ChatService) loadInstallPlan(ctx context.Context, registryID string, refresh bool) (acpRegistryInstallPlan, error) {
+	plan, err := c.loadRegistryTarget(ctx, registryID, refresh)
+	if err != nil {
+		if ctx.Err() != nil {
+			c.emitACPCancel(registryID)
+			return acpRegistryInstallPlan{}, errors.New("安装已取消")
+		}
+		return acpRegistryInstallPlan{}, err
+	}
+	return plan, nil
+}
+
 // InstallACPAgent downloads, verifies and activates one registry entry, then
 // publishes the new agent configuration. Downloads never hold the chat lock.
 func (c *ChatService) installRegistryAgent(registryID string) (ACPSettingsView, error) {
@@ -354,12 +366,8 @@ func (c *ChatService) installRegistryAgent(registryID string) (ACPSettingsView, 
 		return ACPSettingsView{}, err
 	}
 	defer done()
-	plan, err := c.loadRegistryTarget(ctx, registryID, false)
+	plan, err := c.loadInstallPlan(ctx, registryID, false)
 	if err != nil {
-		if ctx.Err() != nil {
-			c.emitACPCancel(registryID)
-			return ACPSettingsView{}, errors.New("安装已取消")
-		}
 		return ACPSettingsView{}, err
 	}
 	installed, err := c.runRegistryInstall(ctx, plan)
@@ -395,12 +403,8 @@ func (c *ChatService) updateRegistryAgent(id string) (ACPSettingsView, error) {
 		return ACPSettingsView{}, err
 	}
 	defer done()
-	plan, err := c.loadRegistryTarget(ctx, existing.RegistryID, true)
+	plan, err := c.loadInstallPlan(ctx, existing.RegistryID, true)
 	if err != nil {
-		if ctx.Err() != nil {
-			c.emitACPCancel(existing.RegistryID)
-			return ACPSettingsView{}, errors.New("安装已取消")
-		}
 		return ACPSettingsView{}, err
 	}
 	if existing.Version == plan.agent.Version {
