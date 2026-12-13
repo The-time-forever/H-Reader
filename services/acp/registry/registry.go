@@ -30,8 +30,8 @@ const (
 	installRootName = "agents"
 	tempRootName    = "tmp"
 
-	// DefaultGitHubAPIBase is used for release digest lookups.
-	DefaultGitHubAPIBase = "https://api.github.com"
+	// defaultGitHubAPIBase is used for release digest lookups.
+	defaultGitHubAPIBase = "https://api.github.com"
 )
 
 // Distribution kinds published by the registry.
@@ -215,7 +215,7 @@ func NewStore(dir string, options ...Option) *Store {
 		client:        &http.Client{},
 		now:           time.Now,
 		node:          FindNodeRuntime,
-		githubAPIBase: DefaultGitHubAPIBase,
+		githubAPIBase: defaultGitHubAPIBase,
 	}
 	for _, option := range options {
 		option(store)
