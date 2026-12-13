@@ -198,7 +198,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { Dialogs, Events } from '@wailsio/runtime';
 import { ChatService } from '../../../bindings/hreader/services/chat';
-import { confirm, confirmDelete } from '../../composables/useToast';
+import { confirmDanger, confirmDelete } from '../../composables/useToast';
 import {
   canInstallCatalogItem, canReinstallAgent, canReinstallCatalogItem, catalogAgentFor, catalogUpdateVersion,
   filterCatalogAgents, installedAgentFor, localAgentFor,
@@ -378,17 +378,23 @@ async function runRegistryOperation(registryID, preparingMessage, doneMessage, o
   return ok;
 }
 
+async function confirmUnverifiedInstall(item) {
+  if (item && !(item.distribution === 'binary' && !item.checksumAvailable)) return true;
+  const name = item?.name || '此 Agent';
+  const message = item
+    ? `${name} 的目录条目没有 SHA-256。安装时会尝试读取 GitHub Release digest；如果仍无法获取，将跳过完整性校验。是否继续？`
+    : `${name} 的目录信息当前不可用，无法确认安装包的 SHA-256。是否继续下载并安装？`;
+  return confirmDanger({
+    title: '无法确认安装包完整性',
+    message,
+    confirmText: '仍然安装',
+    cancelText: '取消',
+  });
+}
+
 async function installCatalogItem(item) {
-  if (item.distribution === 'binary' && !item.checksumAvailable) {
-    const proceed = await confirm({
-      title: '未提供完整性校验值',
-      message: `${item.name} 的目录条目没有 SHA-256。安装时会尝试读取 GitHub Release digest；如果仍无法获取，将跳过完整性校验。是否继续？`,
-      confirmText: '仍然安装',
-      cancelText: '取消',
-      danger: true,
-    });
-    if (!proceed) return;
-  }
+  if (props.saving) return;
+  if (!await confirmUnverifiedInstall(item)) return;
   await installAgent(item.id);
 }
 
@@ -402,19 +408,24 @@ async function runUpdate(agentID, registryID) {
 
 async function updateCatalogAgent(item) {
   const agent = installedAgentFor(item, agents.value);
-  if (!agent) return;
+  if (!agent || props.saving) return;
+  if (!await confirmUnverifiedInstall(item)) return;
   await runUpdate(agent.id, item.id);
 }
 
 async function updateAgent(agent) {
+  if (props.saving) return;
+  const item = catalogAgentFor(agent, catalog.value.agents);
+  if (!await confirmUnverifiedInstall(item)) return;
   await runUpdate(agent.id, agent.registryId);
 }
 
 async function reinstallAgent(agent) {
+  if (props.saving) return;
   const item = catalogAgentFor(agent, catalog.value.agents);
   if (item) {
     await installCatalogItem(item);
-  } else {
+  } else if (await confirmUnverifiedInstall(null)) {
     await installAgent(agent.registryId);
   }
 }
