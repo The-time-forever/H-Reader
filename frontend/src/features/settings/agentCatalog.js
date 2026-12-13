@@ -43,5 +43,7 @@ export function canReinstallCatalogItem(item) {
 // catalog. Entries with no platform target must not show the action.
 export function canReinstallAgent(agent, catalogAgents) {
   if (agent.source !== 'registry' || agent.status !== 'missing') return false;
-  return canReinstallCatalogItem(catalogAgentFor(agent, catalogAgents));
+  const item = catalogAgentFor(agent, catalogAgents);
+  // With no usable catalog (offline/empty cache), keep the repair action.
+  return item ? canReinstallCatalogItem(item) : true;
 }

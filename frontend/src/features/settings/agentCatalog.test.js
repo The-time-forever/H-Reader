@@ -58,4 +58,5 @@ test('agent-list reinstall is gated by the platform installable flag', () => {
   assert.equal(canReinstallAgent({ source: 'registry', status: 'missing', registryId: 'opencode' }, catalogAgents), true);
   assert.equal(canReinstallAgent({ source: 'registry', status: 'missing', registryId: 'elsewhere' }, catalogAgents), false);
   assert.equal(canReinstallAgent({ source: 'custom', status: 'missing', registryId: 'opencode' }, catalogAgents), false);
+  assert.equal(canReinstallAgent({ source: 'registry', status: 'missing', registryId: 'opencode' }, []), true);
 });
