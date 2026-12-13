@@ -39,6 +39,9 @@
               {{ testState(agent.id).loading ? '正在测试…' : '测试连接' }}
             </button>
             <button v-if="canUpdateAgent(agent)" class="settings-button secondary" type="button" :disabled="saving" @click="updateAgent(agent)">更新</button>
+            <p v-if="agent.status === 'missing' && agent.source === 'registry'" class="settings-hint">
+              {{ catalogReinstallHint(agent, catalog.agents) }}
+            </p>
             <button v-if="canReinstallAgent(agent, catalog.agents)" class="settings-button secondary" type="button" :disabled="saving" @click="reinstallAgent(agent)">重新安装</button>
             <button v-if="agent.canEdit" class="settings-button secondary" type="button" :disabled="saving" @click="openEditor(agent)">编辑</button>
             <button class="settings-button secondary danger" type="button" :disabled="saving" @click="removeAgent(agent)">移除</button>
@@ -202,8 +205,8 @@ import { Browser, Dialogs, Events } from '@wailsio/runtime';
 import { ChatService } from '../../../bindings/hreader/services/chat';
 import { confirmDanger, confirmDelete } from '../../composables/useToast';
 import {
-  canInstallCatalogItem, canReinstallAgent, canReinstallCatalogItem, catalogAgentFor, catalogUpdateVersion,
-  filterCatalogAgents, installedAgentFor, localAgentFor,
+  canInstallCatalogItem, canReinstallAgent, canReinstallCatalogItem, catalogAgentFor,
+  catalogReinstallHint, catalogUpdateVersion, filterCatalogAgents, installedAgentFor, localAgentFor,
 } from './agentCatalog.js';
 
 const props = defineProps({
@@ -430,11 +433,8 @@ async function updateAgent(agent) {
 async function reinstallAgent(agent) {
   if (props.saving) return;
   const item = catalogAgentFor(agent, catalog.value.agents);
-  if (item) {
-    await installCatalogItem(item);
-  } else if (await confirmUnverifiedInstall(null, '重新安装')) {
-    await installAgent(agent.registryId);
-  }
+  if (!item || !canReinstallCatalogItem(item)) return;
+  await installCatalogItem(item);
 }
 
 async function cancelInstall(item) {
