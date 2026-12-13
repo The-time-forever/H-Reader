@@ -106,8 +106,8 @@
             <template v-else>
               <p v-if="item.local?.ready" class="agent-status">已找到本机 ACP 入口（{{ localSource(item.local.acp) }}）。</p>
               <p v-else-if="item.local?.cli" class="agent-status">{{ item.local.message }}</p>
-              <p v-if="item.local?.cli && item.local.nextStep" class="settings-hint">{{ item.local.nextStep }}</p>
               <p v-else-if="item.local?.message" class="settings-hint">{{ item.local.message }}</p>
+              <p v-if="item.local?.cli && item.local.nextStep" class="settings-hint">建议：{{ item.local.nextStep }}</p>
             </template>
             <p v-if="item.distribution === 'binary' && !item.checksumAvailable" class="settings-hint">
               目录未提供 SHA-256。安装时会尝试读取 GitHub Release digest；仍无法获取时跳过完整性校验。
