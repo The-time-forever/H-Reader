@@ -394,9 +394,15 @@ func TestACPInstallCatalogTimeoutIsNotCancellation(t *testing.T) {
 	service := newACPTestService(t)
 	service.acpRegistry = registry.NewStore(t.TempDir(),
 		registry.WithHTTPClient(&http.Client{Transport: deadlineTransport{}}))
+	events := captureEvents(service, nil)
 	if _, err := service.InstallACPAgent("codex-acp"); err == nil ||
 		!strings.Contains(err.Error(), "超时") || strings.Contains(err.Error(), "取消") {
 		t.Fatalf("catalog timeout was misreported: %v", err)
+	}
+	event := waitForEvent(t, events, "acp_install_progress")
+	progress, ok := event.(ACPInstallProgress)
+	if !ok || progress.Phase != "failed" || !strings.Contains(progress.Message, "超时") {
+		t.Fatalf("timeout did not publish a failed phase: %#v", event)
 	}
 	service.ServiceShutdown()
 }

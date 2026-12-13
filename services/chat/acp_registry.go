@@ -355,6 +355,9 @@ func (c *ChatService) loadInstallPlan(ctx context.Context, registryID string, re
 			c.emitACPCancel(registryID)
 			return acpRegistryInstallPlan{}, errors.New("安装已取消")
 		}
+		c.emit("acp_install_progress", ACPInstallProgress{
+			RegistryID: registryID, Phase: "failed", Message: err.Error(),
+		})
 		return acpRegistryInstallPlan{}, err
 	}
 	return plan, nil
