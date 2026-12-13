@@ -149,17 +149,13 @@ func applyCatalogInstalledState(entry *ACPCatalogAgentView, settings config.ACPS
 
 func catalogInstallState(target registry.Target, nodeAvailable, npmAvailable bool) (bool, string, string) {
 	capabilities := target.Capabilities()
-	label := map[string]string{
-		registry.KindBinary: "原生安装包",
-		registry.KindNPX:    "npm",
-		registry.KindUVX:    "uvx",
-	}[capabilities.Kind]
+	label := capabilities.Label
 	switch {
-	case capabilities.Kind == "":
+	case !capabilities.Known:
 		return false, "当前平台不可用", "此 Agent 没有适用于当前平台的安装包。"
 	case !capabilities.Direct:
 		return false, label, "此平台的启动命令是命令行脚本，首版暂不支持托管安装。"
-	case capabilities.Kind == registry.KindUVX:
+	case capabilities.UVX:
 		return false, label, "首版尚未支持 uvx 分发，可从本机安装或手动添加启动命令。"
 	case capabilities.NeedsNode && !nodeAvailable:
 		return false, label, "安装此 Agent 需要 Node.js，请先安装 Node.js 后重试。"
