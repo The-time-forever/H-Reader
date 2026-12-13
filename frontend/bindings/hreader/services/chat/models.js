@@ -34,6 +34,13 @@ export class ACPAgentInput {
              */
             this["name"] = "";
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["registryId"] = undefined;
+        }
         if (!("executable" in $$source)) {
             /**
              * @member
@@ -58,10 +65,10 @@ export class ACPAgentInput {
      * @returns {ACPAgentInput}
      */
     static createFrom($$source = {}) {
-        const $$createField3_0 = $$createType0;
+        const $$createField4_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("args" in $$parsedSource) {
-            $$parsedSource["args"] = $$createField3_0($$parsedSource["args"]);
+            $$parsedSource["args"] = $$createField4_0($$parsedSource["args"]);
         }
         return new ACPAgentInput(/** @type {Partial<ACPAgentInput>} */($$parsedSource));
     }

@@ -485,6 +485,33 @@ func TestACPSaveLocalAgentPreservesSource(t *testing.T) {
 	service.ServiceShutdown()
 }
 
+func TestACPSaveCustomAgentKeepsRegistryLink(t *testing.T) {
+	service := newACPTestService(t)
+	settings, err := service.SaveACPAgent(ACPAgentInput{
+		Name: "Codex manual", RegistryID: "codex-acp", Executable: "codex-acp",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(settings.Agents) != 1 {
+		t.Fatalf("unexpected agents: %+v", settings.Agents)
+	}
+	agent := settings.Agents[0]
+	if agent.Source != "custom" || agent.RegistryID != "codex-acp" {
+		t.Fatalf("custom registry link was not saved: %+v", agent)
+	}
+	settings, err = service.SaveACPAgent(ACPAgentInput{
+		ID: agent.ID, Name: agent.Name, RegistryID: agent.RegistryID, Executable: agent.Executable,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.Agents[0].RegistryID != "codex-acp" {
+		t.Fatalf("custom registry link was lost on edit: %+v", settings.Agents[0])
+	}
+	service.ServiceShutdown()
+}
+
 func TestACPRemoveKeepsRunningSession(t *testing.T) {
 	peer, _ := buildACPTestBinaries(t)
 	service := newACPTestService(t)

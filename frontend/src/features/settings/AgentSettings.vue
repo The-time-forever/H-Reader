@@ -564,6 +564,7 @@ async function testEditor() {
     editorTest.result = await ChatService.TestACPAgent({
       id: editor.value.id,
       name: editor.value.name,
+      registryId: editor.value.registryId,
       executable: editor.value.executable,
       args: [...editor.value.args],
     });
@@ -576,8 +577,8 @@ async function testEditor() {
 
 async function saveEditor() {
   if (!editor.value || props.saving) return;
-  const { id, name, executable, args } = editor.value;
-  if (await props.saveAcpAgent({ id, name, executable, args: [...args] })) {
+  const { id, name, registryId, executable, args } = editor.value;
+  if (await props.saveAcpAgent({ id, name, registryId, executable, args: [...args] })) {
     if (id) delete testStates[id];
     closeEditor();
   }

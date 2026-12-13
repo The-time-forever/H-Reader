@@ -22,6 +22,7 @@ import (
 type ACPAgentInput struct {
 	ID         string   `json:"id"`
 	Name       string   `json:"name"`
+	RegistryID string   `json:"registryId,omitempty"`
 	Executable string   `json:"executable"`
 	Args       []string `json:"args"`
 }
@@ -225,6 +226,7 @@ func validateACPAgentInput(input ACPAgentInput) (config.ACPAgentConfig, error) {
 	agent := config.ACPAgentConfig{
 		ID: strings.TrimSpace(input.ID), Name: strings.TrimSpace(input.Name),
 		Source:     config.ACPAgentSourceCustom,
+		RegistryID: strings.TrimSpace(input.RegistryID),
 		Executable: strings.TrimSpace(input.Executable), Args: []string{},
 	}
 	if agent.Name == "" || agent.Executable == "" {
