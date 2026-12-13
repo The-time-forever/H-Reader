@@ -664,10 +664,11 @@ func (c *ChatService) streamACPSessionQuestion(ctx context.Context, emit func(st
 	connection.Client.SetUpdateHandler(func(string, acp.SessionUpdate) {})
 	connection.Client.SetPermissionHandler(nil)
 	if err != nil {
-		if !errors.Is(err, context.Canceled) {
+		markUnready, retire := acpPromptFailureState(ctx, err)
+		if markUnready {
 			c.setACPSessionStatus(connection.ProfileID, false, err)
 		}
-		if shouldRetireACPConnection(err) || connection.Client.Closed() {
+		if retire || connection.Client.Closed() {
 			c.retireACPConnection(connection)
 		}
 		return nil, err
@@ -677,6 +678,18 @@ func (c *ChatService) streamACPSessionQuestion(ctx context.Context, emit func(st
 	}
 	c.setACPSessionStatus(connection.ProfileID, true, nil)
 	return nil, nil
+}
+
+// acpPromptFailureState decides how a failed prompt affects the connection.
+// A user stop leaves the session usable, so it neither clears readiness nor
+// retires the process. Idle timers cancel the prompt context while the parent
+// context stays alive; those timeouts must clear readiness and retire the
+// connection instead of being mistaken for a user stop.
+func acpPromptFailureState(parentCtx context.Context, err error) (markUnready, retire bool) {
+	if parentCtx.Err() != nil {
+		return false, false
+	}
+	return true, errors.Is(err, context.Canceled) || shouldRetireACPConnection(err)
 }
 
 func shouldRetireACPConnection(err error) bool {
