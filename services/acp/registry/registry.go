@@ -29,6 +29,9 @@ const (
 	fetchTimeout    = 20 * time.Second
 	installRootName = "agents"
 	tempRootName    = "tmp"
+
+	// DefaultGitHubAPIBase is used for release digest lookups.
+	DefaultGitHubAPIBase = "https://api.github.com"
 )
 
 // Distribution kinds published by the registry.
@@ -213,7 +216,7 @@ func NewStore(dir string, options ...Option) *Store {
 		client:        &http.Client{},
 		now:           time.Now,
 		node:          FindNodeRuntime,
-		githubAPIBase: "https://api.github.com",
+		githubAPIBase: DefaultGitHubAPIBase,
 	}
 	for _, option := range options {
 		option(store)

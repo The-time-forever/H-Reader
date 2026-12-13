@@ -254,7 +254,7 @@ func (s *Store) resolveGitHubDigest(ctx context.Context, archiveURL string) (str
 	}
 	base := s.githubAPIBase
 	if base == "" {
-		base = "https://api.github.com"
+		base = DefaultGitHubAPIBase
 	}
 	return githubReleaseAssetSHA256(ctx, s.client, base, archiveURL)
 }
