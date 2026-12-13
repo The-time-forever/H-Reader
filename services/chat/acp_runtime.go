@@ -28,6 +28,23 @@ const (
 	acpMaxConnections = 8
 )
 
+// acpPromptTimeouts holds the first-response and idle limits for one prompt.
+// Zero values fall back to the package defaults; tests set shorter limits.
+type acpPromptTimeouts struct {
+	firstResponse time.Duration
+	idle          time.Duration
+}
+
+func (t acpPromptTimeouts) resolved() acpPromptTimeouts {
+	if t.firstResponse <= 0 {
+		t.firstResponse = acpFirstTimeout
+	}
+	if t.idle <= 0 {
+		t.idle = acpIdleTimeout
+	}
+	return t
+}
+
 var (
 	errACPSessionRestore = errors.New("无法恢复外部 Agent 会话")
 	errACPClosed         = errors.New("外部 Agent 服务已关闭")
@@ -626,15 +643,16 @@ func (c *ChatService) streamACPSessionQuestion(ctx context.Context, emit func(st
 		return nil, err
 	}
 
+	timeouts := c.acpTimeouts.resolved()
 	promptCtx, cancel := context.WithTimeout(ctx, acpTotalTimeout)
 	defer cancel()
-	timer := time.AfterFunc(acpFirstTimeout, cancel)
+	timer := time.AfterFunc(timeouts.firstResponse, cancel)
 	defer timer.Stop()
 	connection.Client.SetUpdateHandler(func(sessionID string, update acp.SessionUpdate) {
 		if sessionID != connection.SessionID || promptCtx.Err() != nil {
 			return
 		}
-		timer.Reset(acpIdleTimeout)
+		timer.Reset(timeouts.idle)
 		switch update.SessionUpdate {
 		case "agent_message_chunk":
 			if update.Content == nil || update.Content.Type != "text" || update.Content.Text == "" {
@@ -665,31 +683,54 @@ func (c *ChatService) streamACPSessionQuestion(ctx context.Context, emit func(st
 	connection.Client.SetPermissionHandler(nil)
 	if err != nil {
 		c.handleACPPromptFailure(connection, ctx, err)
-		return nil, err
+		return nil, acpTurnFailure(ctx, err)
 	}
 	if result.StopReason == "cancelled" {
 		c.handleACPPromptFailure(connection, ctx, context.Canceled)
-		return nil, context.Canceled
+		return nil, acpTurnFailure(ctx, context.Canceled)
 	}
 	c.setACPSessionStatus(connection.ProfileID, true, nil)
 	return nil, nil
 }
 
+// acpTurnFailure keeps a user stop as context.Canceled so the stream layer can
+// stay silent, and turns agent-side cancellations into an actionable timeout.
+func acpTurnFailure(parentCtx context.Context, err error) error {
+	if parentCtx.Err() != nil {
+		return context.Canceled
+	}
+	return acpSessionFailure(err)
+}
+
 func (c *ChatService) handleACPPromptFailure(connection *acpChatConnection, parentCtx context.Context, err error) {
 	markUnready, retire := acpPromptFailureState(parentCtx, err)
 	if markUnready {
-		c.setACPSessionStatus(connection.ProfileID, false, err)
+		c.setACPSessionStatus(connection.ProfileID, false, acpSessionFailure(err))
 	}
 	if retire || connection.Client.Closed() {
 		c.retireACPConnection(connection)
 	}
 }
 
+// acpSessionFailure presents cancellation and closed-process failures in the
+// same Chinese style as the rest of the settings UI. The original error still
+// flows back to the stream caller.
+func acpSessionFailure(err error) error {
+	switch {
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded), errors.Is(err, acp.ErrCancelNotAcknowledged):
+		return errors.New("外部 Agent 响应超时，请重试")
+	case errors.Is(err, acp.ErrConnectionClosed):
+		return errors.New("外部 Agent 进程已退出")
+	default:
+		return err
+	}
+}
+
 // acpPromptFailureState decides how a failed prompt affects the connection.
-// A user stop leaves the session usable, so it neither clears readiness nor
-// retires the process. Idle timers cancel the prompt context while the parent
-// context stays alive; those timeouts must clear readiness and retire the
-// connection instead of being mistaken for a user stop.
+// A user stop is identified by a cancelled parent context, not by the error
+// value: it leaves the session usable and keeps the process. Any other
+// cancellation is an idle or total timeout and must clear readiness and
+// retire the connection.
 func acpPromptFailureState(parentCtx context.Context, err error) (markUnready, retire bool) {
 	if parentCtx.Err() != nil {
 		return false, false

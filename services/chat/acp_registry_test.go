@@ -509,6 +509,29 @@ func TestACPSaveCustomAgentKeepsRegistryLink(t *testing.T) {
 	if settings.Agents[0].RegistryID != "codex-acp" {
 		t.Fatalf("custom registry link was lost on edit: %+v", settings.Agents[0])
 	}
+	settings, err = service.SaveACPAgent(ACPAgentInput{
+		Name: "Unknown link", RegistryID: "not-a-local-agent", Executable: "unknown-agent",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.Agents[1].RegistryID != "" {
+		t.Fatalf("unsupported registry link was kept: %+v", settings.Agents[1])
+	}
+	service.ServiceShutdown()
+}
+
+func TestACPUpdateCannotRecreateRemovedAgent(t *testing.T) {
+	service := newACPTestService(t)
+	err := service.applyRegistryInstall("codex-acp", registry.InstallResult{
+		AgentID: "codex-acp", Name: "Codex", Version: "9.9.9",
+	}, acpRegistryInstallReplace)
+	if err == nil || !strings.Contains(err.Error(), "不存在") {
+		t.Fatalf("update recreated a removed agent: %v", err)
+	}
+	if agents := service.GetACPSettings().Agents; len(agents) != 0 {
+		t.Fatalf("removed agent was resurrected: %+v", agents)
+	}
 	service.ServiceShutdown()
 }
 

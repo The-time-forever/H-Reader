@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  canInstallCatalogItem, canReinstallAgent, canReinstallCatalogItem, catalogReinstallHint,
+  canInstallCatalogItem, canReinstallAgent, canReinstallCatalogItem,
   catalogUpdateVersion, filterCatalogAgents, installedAgentFor, localAgentFor,
 } from './agentCatalog.js';
 
@@ -59,6 +59,4 @@ test('agent-list reinstall requires a platform catalog entry', () => {
   assert.equal(canReinstallAgent({ source: 'registry', status: 'missing', registryId: 'elsewhere' }, catalogAgents), false);
   assert.equal(canReinstallAgent({ source: 'custom', status: 'missing', registryId: 'opencode' }, catalogAgents), false);
   assert.equal(canReinstallAgent({ source: 'registry', status: 'missing', registryId: 'opencode' }, []), false);
-  assert.match(catalogReinstallHint({ source: 'registry', status: 'missing', registryId: 'opencode' }, []), /刷新目录/);
-  assert.match(catalogReinstallHint({ source: 'registry', status: 'missing', registryId: 'elsewhere' }, catalogAgents), /没有可用的安装包/);
 });

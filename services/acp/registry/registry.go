@@ -104,7 +104,6 @@ type Target struct {
 // TargetCapabilities describes how a target starts and what verification it
 // needs. It centralizes distribution-kind branching.
 type TargetCapabilities struct {
-	Kind      string
 	Supported bool
 	Direct    bool
 	Checksum  bool
@@ -116,13 +115,13 @@ func (t Target) Capabilities() TargetCapabilities {
 	switch t.Kind {
 	case KindBinary:
 		return TargetCapabilities{
-			Kind: KindBinary, Supported: true, Direct: LaunchesDirectly(t.Binary.Cmd),
+			Supported: true, Direct: LaunchesDirectly(t.Binary.Cmd),
 			Checksum: strings.TrimSpace(t.Binary.SHA256) != "",
 		}
 	case KindNPX:
-		return TargetCapabilities{Kind: KindNPX, Supported: true, Direct: true, Checksum: true, NeedsNode: true}
+		return TargetCapabilities{Supported: true, Direct: true, Checksum: true, NeedsNode: true}
 	case KindUVX:
-		return TargetCapabilities{Kind: KindUVX, Supported: true, Direct: true}
+		return TargetCapabilities{Supported: true, Direct: true}
 	default:
 		return TargetCapabilities{}
 	}

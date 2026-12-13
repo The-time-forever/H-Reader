@@ -33,15 +33,13 @@
               该 Agent 提供登录方式：{{ agent.authMethods.join('、') }}。登录仍在该 Agent 自身完成。
             </p>
             <p v-if="canUpdateAgent(agent)" class="agent-update">目录中有新版本 {{ catalogAgentFor(agent, catalog.agents)?.version }}，更新后新会话使用新版本。</p>
+            <p v-if="reinstallHint(agent)" class="settings-hint">{{ reinstallHint(agent) }}</p>
           </div>
           <div class="agent-actions">
             <button class="settings-button secondary" type="button" :disabled="saving || testState(agent.id).loading" @click="testAgent(agent)">
               {{ testState(agent.id).loading ? '正在测试…' : '测试连接' }}
             </button>
             <button v-if="canUpdateAgent(agent)" class="settings-button secondary" type="button" :disabled="saving" @click="updateAgent(agent)">更新</button>
-            <p v-if="agent.status === 'missing' && agent.source === 'registry'" class="settings-hint">
-              {{ catalogReinstallHint(agent, catalog.agents) }}
-            </p>
             <button v-if="canReinstallAgent(agent, catalog.agents)" class="settings-button secondary" type="button" :disabled="saving" @click="reinstallAgent(agent)">重新安装</button>
             <button v-if="agent.canEdit" class="settings-button secondary" type="button" :disabled="saving" @click="openEditor(agent)">编辑</button>
             <button class="settings-button secondary danger" type="button" :disabled="saving" @click="removeAgent(agent)">移除</button>
@@ -113,7 +111,7 @@
               <p v-if="item.local?.cli && item.local.nextStep" class="settings-hint">建议：{{ item.local.nextStep }}</p>
             </template>
             <p v-if="item.distribution === 'binary' && !item.checksumAvailable" class="settings-hint">
-              目录未提供 SHA-256。安装时会尝试读取 GitHub Release digest；仍无法获取时跳过完整性校验。
+              目录未提供 SHA-256。安装或更新时会尝试读取 GitHub Release digest；仍无法获取时跳过完整性校验。
             </p>
             <div v-if="item.distribution === 'npm' && !catalog.nodeAvailable" class="settings-hint">
               <span>需要 Node.js：</span>
@@ -206,7 +204,7 @@ import { ChatService } from '../../../bindings/hreader/services/chat';
 import { confirmDanger, confirmDelete } from '../../composables/useToast';
 import {
   canInstallCatalogItem, canReinstallAgent, canReinstallCatalogItem, catalogAgentFor,
-  catalogReinstallHint, catalogUpdateVersion, filterCatalogAgents, installedAgentFor, localAgentFor,
+  catalogUpdateVersion, filterCatalogAgents, installedAgentFor, localAgentFor,
 } from './agentCatalog.js';
 
 const props = defineProps({
@@ -306,8 +304,20 @@ function agentPath(agent) {
 }
 
 function agentStatus(agent) {
-  if (agent.status === 'missing') return agent.launchError || '不可用，请重新安装或编辑';
+  if (agent.status === 'missing') {
+    if (agent.source === 'registry' && !canReinstallAgent(agent, catalog.value.agents)) {
+      return '安装文件缺失，暂时无法重新安装，请移除或刷新目录后重试';
+    }
+    return agent.launchError || '不可用，请重新安装或编辑';
+  }
   return '可启动';
+}
+
+function reinstallHint(agent) {
+  if (agent.source !== 'registry' || agent.status !== 'missing') return '';
+  if (canReinstallAgent(agent, catalog.value.agents)) return '';
+  const item = catalogAgentFor(agent, catalog.value.agents);
+  return item?.unavailableReason || '目录尚未加载或不可用，刷新目录后可尝试重新安装。';
 }
 
 function localSource(candidate) {
@@ -383,28 +393,27 @@ async function runRegistryOperation(registryID, preparingMessage, doneMessage, o
   return ok;
 }
 
+const INSTALL_CONFIRMATION = { verb: '安装', confirmText: '仍然安装' };
+const UPDATE_CONFIRMATION = { verb: '更新', confirmText: '仍然更新' };
+const REINSTALL_CONFIRMATION = { verb: '重新安装', confirmText: '仍然重新安装' };
+
 function needsUnverifiedConfirmation(item) {
-  if (!item) return true;
   return item.distribution === 'binary' && !item.checksumAvailable;
 }
 
-async function confirmUnverifiedInstall(item, action) {
+async function confirmUnverifiedInstall(item, confirmation) {
   if (!needsUnverifiedConfirmation(item)) return true;
-  const name = item?.name || '此 Agent';
-  const message = item
-    ? `${name} 的目录条目没有 SHA-256。${action}时会尝试读取 GitHub Release digest；如果仍无法获取，将跳过完整性校验。是否继续？`
-    : `${name} 的目录信息当前不可用，无法确认安装包的 SHA-256。是否继续${action}？`;
   return confirmDanger({
     title: '无法确认安装包完整性',
-    message,
-    confirmText: `仍然${action}`,
+    message: `${item.name} 的目录条目没有 SHA-256。${confirmation.verb}时会尝试读取 GitHub Release digest；如果仍无法获取，将跳过完整性校验。是否继续？`,
+    confirmText: confirmation.confirmText,
     cancelText: '取消',
   });
 }
 
-async function installCatalogItem(item) {
+async function installCatalogItem(item, confirmation = INSTALL_CONFIRMATION) {
   if (props.saving) return;
-  if (!await confirmUnverifiedInstall(item, '安装')) return;
+  if (!await confirmUnverifiedInstall(item, confirmation)) return;
   await installAgent(item.id);
 }
 
@@ -419,14 +428,15 @@ async function runUpdate(agentID, registryID) {
 async function updateCatalogAgent(item) {
   const agent = installedAgentFor(item, agents.value);
   if (!agent || props.saving) return;
-  if (!await confirmUnverifiedInstall(item, '更新')) return;
+  if (!await confirmUnverifiedInstall(item, UPDATE_CONFIRMATION)) return;
   await runUpdate(agent.id, item.id);
 }
 
 async function updateAgent(agent) {
   if (props.saving) return;
   const item = catalogAgentFor(agent, catalog.value.agents);
-  if (!await confirmUnverifiedInstall(item, '更新')) return;
+  if (!item) return;
+  if (!await confirmUnverifiedInstall(item, UPDATE_CONFIRMATION)) return;
   await runUpdate(agent.id, agent.registryId);
 }
 
@@ -434,7 +444,7 @@ async function reinstallAgent(agent) {
   if (props.saving) return;
   const item = catalogAgentFor(agent, catalog.value.agents);
   if (!item || !canReinstallCatalogItem(item)) return;
-  await installCatalogItem(item);
+  await installCatalogItem(item, REINSTALL_CONFIRMATION);
 }
 
 async function cancelInstall(item) {
@@ -469,16 +479,18 @@ async function saveDefaultAgent() {
   await props.setDefaultAcpAgent(defaultChoice.value);
 }
 
-function openNewEditor() {
-  editor.value = { id: '', name: '', executable: '', args: [], registryId: '' };
+function beginEditor(name = '', registryId = '') {
+  editor.value = { id: '', name, executable: '', args: [], registryId };
   resetEditorTest();
   localDetectionMessage.value = '';
 }
 
+function openNewEditor() {
+  beginEditor();
+}
+
 function openEditorFromCatalog(item) {
-  editor.value = { id: '', name: item.name, executable: '', args: [], registryId: item.id || '' };
-  resetEditorTest();
-  localDetectionMessage.value = '';
+  beginEditor(item.name, item.id || '');
 }
 
 async function openNodeDownload() {
@@ -523,15 +535,10 @@ async function chooseExecutable() {
 }
 
 function openEditor(agent) {
-  editor.value = {
-    id: agent.id,
-    name: agent.name,
-    executable: agent.executable || '',
-    args: [...(agent.args || [])],
-    registryId: agent.registryId || '',
-  };
-  resetEditorTest();
-  localDetectionMessage.value = '';
+  beginEditor(agent.name, agent.registryId || '');
+  editor.value.id = agent.id;
+  editor.value.executable = agent.executable || '';
+  editor.value.args = [...(agent.args || [])];
 }
 
 function closeEditor() {
@@ -564,7 +571,6 @@ async function testEditor() {
     editorTest.result = await ChatService.TestACPAgent({
       id: editor.value.id,
       name: editor.value.name,
-      registryId: editor.value.registryId,
       executable: editor.value.executable,
       args: [...editor.value.args],
     });

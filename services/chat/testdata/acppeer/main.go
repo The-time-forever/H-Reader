@@ -44,11 +44,13 @@ type mcpServer struct {
 }
 
 func main() {
-	mode := flag.String("mode", "basic", "basic, cancel, permission, mcp, exit-after-prompt, or restore-fail")
+	mode := flag.String("mode", "basic", "basic, cancel, permission, mcp, stall, stall-after-update, exit-after-prompt, or restore-fail")
 	logPath := flag.String("log", "", "optional JSONL log path")
 	flag.Parse()
 	p := &peer{mode: *mode, logPath: *logPath}
-	p.log(map[string]any{"event": "start", "pid": os.Getpid()})
+	if p.mode == "exit-after-prompt" {
+		p.log(map[string]any{"event": "start", "pid": os.Getpid()})
+	}
 	if err := p.run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -149,6 +151,13 @@ func (p *peer) handleRequest(message rpcMessage) {
 			p.sendUpdate("partial")
 			p.pendingID = append(json.RawMessage(nil), message.ID...)
 			p.pendingLog = "cancelled"
+		case "stall":
+			p.pendingID = append(json.RawMessage(nil), message.ID...)
+			p.pendingLog = "stalled"
+		case "stall-after-update":
+			p.sendUpdate("partial")
+			p.pendingID = append(json.RawMessage(nil), message.ID...)
+			p.pendingLog = "stalled"
 		case "permission":
 			p.pendingID = append(json.RawMessage(nil), message.ID...)
 			p.request(map[string]any{

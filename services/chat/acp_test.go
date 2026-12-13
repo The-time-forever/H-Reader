@@ -234,6 +234,47 @@ func TestACPStartsNewProcessAfterIdleExit(t *testing.T) {
 	service.ServiceShutdown()
 }
 
+func testACPPromptTimeout(t *testing.T, mode string, timeouts acpPromptTimeouts) {
+	t.Helper()
+	peer, _ := buildACPTestBinaries(t)
+	service := newACPTestService(t)
+	service.acpTimeouts = timeouts
+	logPath := filepath.Join(t.TempDir(), "stalled-peer.jsonl")
+	profileID := saveACPTestAgent(t, service, peer, mode, logPath)
+	summary, err := service.CreateSessionWithAgent("library", "", "Stall recovery", AgentChoice{Kind: "acp", ProfileID: profileID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := captureEvents(service, nil)
+	if err := service.StreamSessionQuestion("library", "", summary.SessionID, "never answer", nil, "stall-turn"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := waitStreamResult(t, events, "stall-turn"); err == nil {
+		t.Fatal("stalled prompt did not fail")
+	}
+	settings := service.GetACPSettings()
+	if len(settings.Agents) != 1 {
+		t.Fatalf("unexpected agents: %+v", settings.Agents)
+	}
+	if settings.Agents[0].SessionReady {
+		t.Fatalf("stalled prompt left the session ready: %+v", settings.Agents[0])
+	}
+	if !strings.Contains(settings.Agents[0].SessionError, "响应超时") {
+		t.Fatalf("stalled prompt error is not user-facing: %+v", settings.Agents[0])
+	}
+	service.ServiceShutdown()
+}
+
+func TestACPFirstResponseTimeoutClearsReadiness(t *testing.T) {
+	testACPPromptTimeout(t, "stall", acpPromptTimeouts{firstResponse: 200 * time.Millisecond})
+}
+
+func TestACPIdleTimeoutClearsReadiness(t *testing.T) {
+	testACPPromptTimeout(t, "stall-after-update", acpPromptTimeouts{
+		firstResponse: 2 * time.Second, idle: 200 * time.Millisecond,
+	})
+}
+
 func TestACPRoutingPinsAgentAndKeepsPromptLocal(t *testing.T) {
 	peer, _ := buildACPTestBinaries(t)
 	service := newACPTestService(t)

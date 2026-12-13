@@ -223,10 +223,14 @@ func executableAvailable(executable string) bool {
 }
 
 func validateACPAgentInput(input ACPAgentInput) (config.ACPAgentConfig, error) {
+	registryID := strings.TrimSpace(input.RegistryID)
+	if !registry.SupportsLocal(registryID) {
+		registryID = ""
+	}
 	agent := config.ACPAgentConfig{
 		ID: strings.TrimSpace(input.ID), Name: strings.TrimSpace(input.Name),
 		Source:     config.ACPAgentSourceCustom,
-		RegistryID: strings.TrimSpace(input.RegistryID),
+		RegistryID: registryID,
 		Executable: strings.TrimSpace(input.Executable), Args: []string{},
 	}
 	if agent.Name == "" || agent.Executable == "" {

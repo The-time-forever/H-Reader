@@ -37,6 +37,7 @@ type ChatService struct {
 	acpInstalls    sync.Map // Registry ID -> install context cancel function.
 	acpStatusMu    sync.Mutex
 	acpStatus      map[string]acpRuntimeStatus
+	acpTimeouts    acpPromptTimeouts                   // test seam; zero uses defaults
 	emitEvent      func(name string, payload any) bool // test seam
 }
 
