@@ -489,7 +489,8 @@ async function chooseExecutable() {
     const path = Array.isArray(selected) ? selected[0] : selected;
     if (path) editor.value.executable = path;
   } catch (error) {
-    editorTest.error = error?.message || String(error);
+    const message = error?.message || String(error);
+    if (!/cancel/i.test(message)) editorTest.error = message;
   }
 }
 
