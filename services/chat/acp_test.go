@@ -137,10 +137,10 @@ func waitForEvent(t *testing.T, events <-chan capturedEvent, name string) any {
 
 func saveACPTestAgent(t *testing.T, service *ChatService, peer, mode, logPath string) string {
 	t.Helper()
-	view, err := service.SaveACPAgent(ACPAgentInput{
+	view, err := service.SaveACPAgent(ACPSaveAgentInput{ACPAgentInput: ACPAgentInput{
 		Name: "Synthetic ACP", Executable: peer,
 		Args: []string{"--mode=" + mode, "--log=" + logPath},
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -522,10 +522,10 @@ func TestACPRestoreFailureKeepsHistoryAndAllowsNewChat(t *testing.T) {
 		t.Fatal(err)
 	}
 	restarted := newChatService(cfg, llmkit.NewClient)
-	if _, err := restarted.SaveACPAgent(ACPAgentInput{
+	if _, err := restarted.SaveACPAgent(ACPSaveAgentInput{ACPAgentInput: ACPAgentInput{
 		ID: profileID, Name: "Synthetic ACP", Executable: peer,
 		Args: []string{"--mode=restore-fail", "--log=" + filepath.Join(t.TempDir(), "restore.jsonl")},
-	}); err != nil {
+	}}); err != nil {
 		t.Fatal(err)
 	}
 	events = captureEvents(restarted, nil)
@@ -610,10 +610,10 @@ func TestACPTransientRestoreFailureRemainsRetryable(t *testing.T) {
 		t.Fatal(err)
 	}
 	restarted := newChatService(cfg, llmkit.NewClient)
-	if _, err := restarted.SaveACPAgent(ACPAgentInput{
+	if _, err := restarted.SaveACPAgent(ACPSaveAgentInput{ACPAgentInput: ACPAgentInput{
 		ID: profileID, Name: "Synthetic ACP", Executable: peer,
 		Args: []string{"--mode=restore-transient", "--log=" + filepath.Join(t.TempDir(), "transient.jsonl")},
-	}); err != nil {
+	}}); err != nil {
 		t.Fatal(err)
 	}
 	events = captureEvents(restarted, nil)
@@ -660,10 +660,10 @@ func TestACPLoadRestoreDropsReplayedHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	restarted := newChatService(cfg, llmkit.NewClient)
-	if _, err := restarted.SaveACPAgent(ACPAgentInput{
+	if _, err := restarted.SaveACPAgent(ACPSaveAgentInput{ACPAgentInput: ACPAgentInput{
 		ID: profileID, Name: "Synthetic ACP", Executable: peer,
 		Args: []string{"--mode=load", "--log=" + filepath.Join(t.TempDir(), "load.jsonl")},
-	}); err != nil {
+	}}); err != nil {
 		t.Fatal(err)
 	}
 	events = captureEvents(restarted, nil)
@@ -869,10 +869,10 @@ func TestExternalPDFMCPCollectsStableSourcesAndLibraryHasNoTools(t *testing.T) {
 	// Library chats must not receive any PDF MCP server. Use a separate log so
 	// the book session's non-empty server list does not confuse the assertion.
 	libraryLog := filepath.Join(t.TempDir(), "library.jsonl")
-	libraryProfile, err := service.SaveACPAgent(ACPAgentInput{
+	libraryProfile, err := service.SaveACPAgent(ACPSaveAgentInput{ACPAgentInput: ACPAgentInput{
 		Name: "Synthetic library", Executable: peer,
 		Args: []string{"--mode=basic", "--log=" + libraryLog},
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -948,18 +948,6 @@ func TestACPPromptReflectsAllowedAndEncouragedPDFModes(t *testing.T) {
 	disabled := acpPromptText("question", &request)
 	if !strings.Contains(disabled, "当前未启用 PDF 工具") {
 		t.Fatalf("disabled mode prompt is wrong: %q", disabled)
-	}
-}
-
-func TestACPConnectionRetirementClassification(t *testing.T) {
-	if !shouldRetireACPConnection(acp.ErrCancelNotAcknowledged) ||
-		!shouldRetireACPConnection(acp.ErrConnectionClosed) ||
-		!shouldRetireACPConnection(context.DeadlineExceeded) ||
-		!shouldRetireACPConnection(&acp.ProcessError{}) {
-		t.Fatal("transport and unacknowledged cancellation errors must retire the connection")
-	}
-	if shouldRetireACPConnection(context.Canceled) {
-		t.Fatal("a clean cancellation must keep the connection usable")
 	}
 }
 

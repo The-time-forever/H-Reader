@@ -163,10 +163,36 @@ func TestACPRegistryInstallLaunchUpdateAndRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	settings, err = service.RemoveACPAgent(agent.ID)
-	if err != nil {
-		t.Fatal(err)
+	writeRegistryIndex("9.9.11")
+	var removed bool
+	var failedMessage string
+	service.emitEvent = func(name string, payload any) bool {
+		progress, ok := payload.(ACPInstallProgress)
+		if name != "acp_install_progress" || !ok {
+			return false
+		}
+		if progress.Phase == registry.PhaseVerify && !removed {
+			removed = true
+			if _, err := service.RemoveACPAgent(agent.ID); err != nil {
+				t.Fatalf("remove during update: %v", err)
+			}
+		}
+		if progress.Phase == "failed" {
+			failedMessage = progress.Message
+			if _, err := service.acpRegistry.Resolve("codex-acp", "9.9.11"); err == nil {
+				t.Fatal("failed update left the new version usable")
+			}
+		}
+		return true
 	}
+	if _, err := service.UpdateACPAgent(agent.ID); !removed || err == nil ||
+		!strings.Contains(err.Error(), "不存在") || failedMessage != err.Error() {
+		t.Fatalf("update after removal did not report the apply error: %v (progress: %q)", err, failedMessage)
+	}
+	if _, err := os.Stat(filepath.Join(storeRoot, "agents", "codex-acp", "9.9.11")); !os.IsNotExist(err) {
+		t.Fatalf("new version was not rolled back: %v", err)
+	}
+	settings = service.GetACPSettings()
 	if len(settings.Agents) != 0 || settings.DefaultAgent != "" {
 		t.Fatalf("agent registration or default was not removed: %+v", settings)
 	}
@@ -180,7 +206,7 @@ func TestACPRegistryInstallLaunchUpdateAndRemove(t *testing.T) {
 	if _, err := service.TestACPSavedAgent(agent.ID); err == nil {
 		t.Fatal("removed agent still launches")
 	}
-	if _, err := os.Stat(filepath.Join(storeRoot, "agents", "codex-acp")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(storeRoot, "agents", "codex-acp", "9.9.10")); !os.IsNotExist(err) {
 		t.Fatalf("managed files were not removed: %v", err)
 	}
 	service.ServiceShutdown()
@@ -469,9 +495,9 @@ func TestACPSaveLocalAgentPreservesSource(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	settings, err := service.SaveACPAgent(ACPAgentInput{
+	settings, err := service.SaveACPAgent(ACPSaveAgentInput{ACPAgentInput: ACPAgentInput{
 		ID: "local-agent", Name: "OpenCode edited", Executable: "opencode-custom", Args: []string{"acp", "--verbose"},
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -487,8 +513,17 @@ func TestACPSaveLocalAgentPreservesSource(t *testing.T) {
 
 func TestACPSaveCustomAgentKeepsRegistryLink(t *testing.T) {
 	service := newACPTestService(t)
-	settings, err := service.SaveACPAgent(ACPAgentInput{
-		Name: "Codex manual", RegistryID: "codex-acp", Executable: "codex-acp",
+	const registryID = "catalog-only-agent"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(registry.Index{Version: "1.0.0", Agents: []registry.Agent{
+			{ID: registryID, Name: "Catalog Agent", Version: "1.0.0"},
+		}})
+	}))
+	defer server.Close()
+	service.acpRegistry = registry.NewStore(t.TempDir(), registry.WithIndexURL(server.URL))
+	settings, err := service.SaveACPAgent(ACPSaveAgentInput{
+		ACPAgentInput: ACPAgentInput{Name: "Catalog Agent", Executable: "catalog-agent"},
+		RegistryID:    registryID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -497,40 +532,27 @@ func TestACPSaveCustomAgentKeepsRegistryLink(t *testing.T) {
 		t.Fatalf("unexpected agents: %+v", settings.Agents)
 	}
 	agent := settings.Agents[0]
-	if agent.Source != "custom" || agent.RegistryID != "codex-acp" {
+	if agent.Source != "custom" || agent.RegistryID != registryID {
 		t.Fatalf("custom registry link was not saved: %+v", agent)
 	}
-	settings, err = service.SaveACPAgent(ACPAgentInput{
-		ID: agent.ID, Name: agent.Name, RegistryID: agent.RegistryID, Executable: agent.Executable,
-	})
+	settings, err = service.SaveACPAgent(ACPSaveAgentInput{ACPAgentInput: ACPAgentInput{
+		ID: agent.ID, Name: agent.Name, Executable: agent.Executable,
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if settings.Agents[0].RegistryID != "codex-acp" {
+	if settings.Agents[0].RegistryID != registryID {
 		t.Fatalf("custom registry link was lost on edit: %+v", settings.Agents[0])
 	}
-	settings, err = service.SaveACPAgent(ACPAgentInput{
-		Name: "Unknown link", RegistryID: "not-a-local-agent", Executable: "unknown-agent",
+	_, err = service.SaveACPAgent(ACPSaveAgentInput{
+		ACPAgentInput: ACPAgentInput{Name: "Unknown link", Executable: "unknown-agent"},
+		RegistryID:    "unknown-agent",
 	})
-	if err != nil {
-		t.Fatal(err)
+	if err == nil || !strings.Contains(err.Error(), "目录中没有此 Agent") {
+		t.Fatalf("expected an unknown catalog entry error, got %v", err)
 	}
-	if settings.Agents[1].RegistryID != "" {
-		t.Fatalf("unsupported registry link was kept: %+v", settings.Agents[1])
-	}
-	service.ServiceShutdown()
-}
-
-func TestACPUpdateCannotRecreateRemovedAgent(t *testing.T) {
-	service := newACPTestService(t)
-	err := service.applyRegistryInstall("codex-acp", registry.InstallResult{
-		AgentID: "codex-acp", Name: "Codex", Version: "9.9.9",
-	}, acpRegistryInstallReplace)
-	if err == nil || !strings.Contains(err.Error(), "不存在") {
-		t.Fatalf("update recreated a removed agent: %v", err)
-	}
-	if agents := service.GetACPSettings().Agents; len(agents) != 0 {
-		t.Fatalf("removed agent was resurrected: %+v", agents)
+	if agents := service.GetACPSettings().Agents; len(agents) != 1 {
+		t.Fatalf("invalid link modified settings: %+v", agents)
 	}
 	service.ServiceShutdown()
 }

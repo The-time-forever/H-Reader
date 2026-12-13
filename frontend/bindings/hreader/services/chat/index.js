@@ -14,6 +14,7 @@ export {
     ACPCatalogView,
     ACPLocalCandidateView,
     ACPLocalView,
+    ACPSaveAgentInput,
     ACPSettingsView,
     ACPTestResult,
     APIProfileInput,

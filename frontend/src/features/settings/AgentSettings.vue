@@ -17,7 +17,7 @@
       <p v-if="loading && !agents.length" class="settings-hint" role="status">正在读取设置…</p>
 
       <ul v-if="agents.length" class="agent-list">
-        <li v-for="agent in agents" :key="agent.id" class="agent-card">
+        <li v-for="{ agent, repair } in agentCards" :key="agent.id" class="agent-card">
           <div class="agent-card-main">
             <div class="agent-title">
               <strong>{{ agent.name }}</strong>
@@ -33,14 +33,14 @@
               该 Agent 提供登录方式：{{ agent.authMethods.join('、') }}。登录仍在该 Agent 自身完成。
             </p>
             <p v-if="canUpdateAgent(agent)" class="agent-update">目录中有新版本 {{ catalogAgentFor(agent, catalog.agents)?.version }}，更新后新会话使用新版本。</p>
-            <p v-if="reinstallHint(agent)" class="settings-hint">{{ reinstallHint(agent) }}</p>
+            <p v-if="repair.hint && repair.hint !== agent.launchError" class="settings-hint">{{ repair.hint }}</p>
           </div>
           <div class="agent-actions">
             <button class="settings-button secondary" type="button" :disabled="saving || testState(agent.id).loading" @click="testAgent(agent)">
               {{ testState(agent.id).loading ? '正在测试…' : '测试连接' }}
             </button>
             <button v-if="canUpdateAgent(agent)" class="settings-button secondary" type="button" :disabled="saving" @click="updateAgent(agent)">更新</button>
-            <button v-if="canReinstallAgent(agent, catalog.agents)" class="settings-button secondary" type="button" :disabled="saving" @click="reinstallAgent(agent)">重新安装</button>
+            <button v-if="repair.item" class="settings-button secondary" type="button" :disabled="saving" @click="reinstallCatalogItem(repair.item)">重新安装</button>
             <button v-if="agent.canEdit" class="settings-button secondary" type="button" :disabled="saving" @click="openEditor(agent)">编辑</button>
             <button class="settings-button secondary danger" type="button" :disabled="saving" @click="removeAgent(agent)">移除</button>
           </div>
@@ -100,7 +100,7 @@
               <span v-if="item.featured" class="agent-badge featured">推荐</span>
             </div>
             <p v-if="item.description" class="catalog-description">{{ item.description }}</p>
-            <p v-if="item.installed && !item.installedReady" class="settings-error">安装文件缺失，可重新安装。</p>
+            <p v-if="item.installed && !item.installedReady" class="settings-error">安装文件缺失。</p>
             <p v-else-if="item.installed" class="agent-status">
               已添加{{ item.installedVersion ? ` v${item.installedVersion}` : '' }}{{ item.updateAvailable ? `，可更新到 v${item.version}` : '' }}。
             </p>
@@ -117,7 +117,7 @@
               <span>需要 Node.js：</span>
               <button class="settings-button secondary" type="button" :disabled="saving" @click="openNodeDownload">打开 Node.js 下载页</button>
             </div>
-            <p v-if="!item.installed && !item.installable && item.unavailableReason" class="settings-hint">{{ item.unavailableReason }}</p>
+            <p v-if="!item.installable && !item.installedReady && item.unavailableReason" class="settings-hint">{{ item.unavailableReason }}</p>
             <div v-if="progressFor(item.id)" class="install-progress">
               <div class="install-progress-track">
                 <div class="install-progress-fill" :class="{ failed: progressFor(item.id).phase === 'failed' }" :style="{ width: progressPercent(item.id) }"></div>
@@ -132,7 +132,7 @@
             <button v-if="canInstallCatalogItem(item)" class="settings-button primary" type="button" :disabled="saving" @click="installCatalogItem(item)">
               安装
             </button>
-            <button v-else-if="canReinstallCatalogItem(item)" class="settings-button secondary" type="button" :disabled="saving" @click="installCatalogItem(item)">
+            <button v-else-if="canReinstallCatalogItem(item)" class="settings-button secondary" type="button" :disabled="saving" @click="reinstallCatalogItem(item)">
               重新安装
             </button>
             <button v-if="item.installed && item.installedReady && item.updateAvailable && installedAgentFor(item, agents)" class="settings-button primary" type="button" :disabled="saving" @click="updateCatalogAgent(item)">
@@ -203,7 +203,7 @@ import { Browser, Dialogs, Events } from '@wailsio/runtime';
 import { ChatService } from '../../../bindings/hreader/services/chat';
 import { confirmDanger, confirmDelete } from '../../composables/useToast';
 import {
-  canInstallCatalogItem, canReinstallAgent, canReinstallCatalogItem, catalogAgentFor,
+  canInstallCatalogItem, canReinstallCatalogItem, catalogAgentFor, catalogRepair,
   catalogUpdateVersion, filterCatalogAgents, installedAgentFor, localAgentFor,
 } from './agentCatalog.js';
 
@@ -235,6 +235,10 @@ const defaultChoice = ref('');
 let stopProgress;
 
 const agents = computed(() => props.acpSettings.agents || []);
+const agentCards = computed(() => agents.value.map(agent => ({
+  agent,
+  repair: catalogRepair(agent, catalog.value),
+})));
 const defaultChanged = computed(() => defaultChoice.value !== (props.acpSettings.defaultAgent || ''));
 const activeInstall = computed(() =>
   Object.values(progress).find(state => state && !['done', 'failed', 'cancelled'].includes(state.phase))
@@ -304,20 +308,7 @@ function agentPath(agent) {
 }
 
 function agentStatus(agent) {
-  if (agent.status === 'missing') {
-    if (agent.source === 'registry' && !canReinstallAgent(agent, catalog.value.agents)) {
-      return '安装文件缺失，暂时无法重新安装，请移除或刷新目录后重试';
-    }
-    return agent.launchError || '不可用，请重新安装或编辑';
-  }
-  return '可启动';
-}
-
-function reinstallHint(agent) {
-  if (agent.source !== 'registry' || agent.status !== 'missing') return '';
-  if (canReinstallAgent(agent, catalog.value.agents)) return '';
-  const item = catalogAgentFor(agent, catalog.value.agents);
-  return item?.unavailableReason || '目录尚未加载或不可用，刷新目录后可尝试重新安装。';
+  return agent.status === 'missing' ? agent.launchError || '无法启动' : '可启动';
 }
 
 function localSource(candidate) {
@@ -414,11 +405,8 @@ async function confirmUnverifiedInstall(item, confirmation) {
 async function installCatalogItem(item, confirmation = INSTALL_CONFIRMATION) {
   if (props.saving) return;
   if (!await confirmUnverifiedInstall(item, confirmation)) return;
-  await installAgent(item.id);
-}
-
-async function installAgent(registryID) {
-  return runRegistryOperation(registryID, '正在准备安装', '安装完成', () => props.installAcpAgent(registryID));
+  const verb = confirmation.verb;
+  await runRegistryOperation(item.id, `正在准备${verb}`, `${verb}完成`, () => props.installAcpAgent(item.id));
 }
 
 async function runUpdate(agentID, registryID) {
@@ -440,11 +428,8 @@ async function updateAgent(agent) {
   await runUpdate(agent.id, agent.registryId);
 }
 
-async function reinstallAgent(agent) {
-  if (props.saving) return;
-  const item = catalogAgentFor(agent, catalog.value.agents);
-  if (!item || !canReinstallCatalogItem(item)) return;
-  await installCatalogItem(item, REINSTALL_CONFIRMATION);
+function reinstallCatalogItem(item) {
+  return installCatalogItem(item, REINSTALL_CONFIRMATION);
 }
 
 async function cancelInstall(item) {

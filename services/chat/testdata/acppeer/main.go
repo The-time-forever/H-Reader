@@ -48,9 +48,7 @@ func main() {
 	logPath := flag.String("log", "", "optional JSONL log path")
 	flag.Parse()
 	p := &peer{mode: *mode, logPath: *logPath}
-	if p.mode == "exit-after-prompt" {
-		p.log(map[string]any{"event": "start", "pid": os.Getpid()})
-	}
+	p.log(map[string]any{"event": "start", "pid": os.Getpid()})
 	if err := p.run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

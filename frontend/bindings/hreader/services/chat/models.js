@@ -11,8 +11,7 @@ import { Create as $Create } from "@wailsio/runtime";
 import * as config$0 from "../config/models.js";
 
 /**
- * ACPAgentInput is the custom-agent form payload. Registry installations and
- * locally discovered entries are created through their dedicated methods.
+ * ACPAgentInput holds the command fields shared by testing and saving.
  */
 export class ACPAgentInput {
     /**
@@ -33,13 +32,6 @@ export class ACPAgentInput {
              * @type {string}
              */
             this["name"] = "";
-        }
-        if (/** @type {any} */(false)) {
-            /**
-             * @member
-             * @type {string | undefined}
-             */
-            this["registryId"] = undefined;
         }
         if (!("executable" in $$source)) {
             /**
@@ -65,10 +57,10 @@ export class ACPAgentInput {
      * @returns {ACPAgentInput}
      */
     static createFrom($$source = {}) {
-        const $$createField4_0 = $$createType0;
+        const $$createField3_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("args" in $$parsedSource) {
-            $$parsedSource["args"] = $$createField4_0($$parsedSource["args"]);
+            $$parsedSource["args"] = $$createField3_0($$parsedSource["args"]);
         }
         return new ACPAgentInput(/** @type {Partial<ACPAgentInput>} */($$parsedSource));
     }
@@ -604,6 +596,69 @@ export class ACPLocalView {
             $$parsedSource["cli"] = $$createField6_0($$parsedSource["cli"]);
         }
         return new ACPLocalView(/** @type {Partial<ACPLocalView>} */($$parsedSource));
+    }
+}
+
+/**
+ * ACPSaveAgentInput optionally associates a new custom command with a catalog entry.
+ */
+export class ACPSaveAgentInput {
+    /**
+     * Creates a new ACPSaveAgentInput instance.
+     * @param {Partial<ACPSaveAgentInput>} [$$source = {}] - The source object to create the ACPSaveAgentInput.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["name"] = "";
+        }
+        if (!("executable" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["executable"] = "";
+        }
+        if (!("args" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["args"] = [];
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["registryId"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ACPSaveAgentInput instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {ACPSaveAgentInput}
+     */
+    static createFrom($$source = {}) {
+        const $$createField3_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("args" in $$parsedSource) {
+            $$parsedSource["args"] = $$createField3_0($$parsedSource["args"]);
+        }
+        return new ACPSaveAgentInput(/** @type {Partial<ACPSaveAgentInput>} */($$parsedSource));
     }
 }
 

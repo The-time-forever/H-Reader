@@ -644,9 +644,11 @@ func (c *ChatService) streamACPSessionQuestion(ctx context.Context, emit func(st
 	}
 
 	timeouts := c.acpTimeouts.resolved()
-	promptCtx, cancel := context.WithTimeout(ctx, acpTotalTimeout)
-	defer cancel()
-	timer := time.AfterFunc(timeouts.firstResponse, cancel)
+	totalCtx, cancelTotal := context.WithTimeoutCause(ctx, acpTotalTimeout, errACPPromptTimeout)
+	defer cancelTotal()
+	promptCtx, cancel := context.WithCancelCause(totalCtx)
+	defer cancel(nil)
+	timer := time.AfterFunc(timeouts.firstResponse, func() { cancel(errACPPromptTimeout) })
 	defer timer.Stop()
 	connection.Client.SetUpdateHandler(func(sessionID string, update acp.SessionUpdate) {
 		if sessionID != connection.SessionID || promptCtx.Err() != nil {
@@ -681,74 +683,42 @@ func (c *ChatService) streamACPSessionQuestion(ctx context.Context, emit func(st
 	c.cancelACPPermissions(requestID)
 	connection.Client.SetUpdateHandler(func(string, acp.SessionUpdate) {})
 	connection.Client.SetPermissionHandler(nil)
-	if err != nil {
-		c.handleACPPromptFailure(connection, ctx, err)
-		return nil, acpTurnFailure(ctx, err)
-	}
-	if result.StopReason == "cancelled" {
-		c.handleACPPromptFailure(connection, ctx, context.Canceled)
-		return nil, acpTurnFailure(ctx, context.Canceled)
+	if err != nil || result.StopReason == "cancelled" {
+		displayErr, retire := acpPromptFailure(ctx, promptCtx, err)
+		if !errors.Is(displayErr, context.Canceled) {
+			c.setACPSessionStatus(connection.ProfileID, false, displayErr)
+		}
+		if retire || connection.Client.Closed() {
+			c.retireACPConnection(connection)
+		}
+		return nil, displayErr
 	}
 	c.setACPSessionStatus(connection.ProfileID, true, nil)
 	return nil, nil
 }
 
-// acpTurnFailure keeps a user stop as context.Canceled so the stream layer can
-// stay silent, and turns agent-side cancellations into an actionable timeout.
-func acpTurnFailure(parentCtx context.Context, err error) error {
-	if parentCtx.Err() != nil {
-		return context.Canceled
-	}
-	return acpSessionFailure(err)
-}
+var errACPPromptTimeout = errors.New("外部 Agent 响应超时，请重试")
 
-func (c *ChatService) handleACPPromptFailure(connection *acpChatConnection, parentCtx context.Context, err error) {
-	markUnready, retire := acpPromptFailureState(parentCtx, err)
-	if markUnready {
-		c.setACPSessionStatus(connection.ProfileID, false, acpSessionFailure(err))
-	}
-	if retire || connection.Client.Closed() {
-		c.retireACPConnection(connection)
-	}
-}
-
-// acpSessionFailure presents cancellation and closed-process failures in the
-// same Chinese style as the rest of the settings UI. The original error still
-// flows back to the stream caller.
-func acpSessionFailure(err error) error {
-	switch {
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded), errors.Is(err, acp.ErrCancelNotAcknowledged):
-		return errors.New("外部 Agent 响应超时，请重试")
-	case errors.Is(err, acp.ErrConnectionClosed):
-		return errors.New("外部 Agent 进程已退出")
-	default:
-		return err
-	}
-}
-
-// acpPromptFailureState decides how a failed prompt affects the connection.
-// A user stop is identified by a cancelled parent context, not by the error
-// value: it leaves the session usable and keeps the process. Any other
-// cancellation is an idle or total timeout and must clear readiness and
-// retire the connection.
-func acpPromptFailureState(parentCtx context.Context, err error) (markUnready, retire bool) {
-	if parentCtx.Err() != nil {
-		return false, false
-	}
-	return true, errors.Is(err, context.Canceled) || shouldRetireACPConnection(err)
-}
-
-func shouldRetireACPConnection(err error) bool {
-	if err == nil {
-		return false
-	}
-	if errors.Is(err, acp.ErrCancelNotAcknowledged) ||
-		errors.Is(err, acp.ErrConnectionClosed) ||
-		errors.Is(err, context.DeadlineExceeded) {
-		return true
-	}
+// acpPromptFailure handles failed prompts and the Agent's cancelled stop reason.
+func acpPromptFailure(parentCtx, promptCtx context.Context, err error) (displayErr error, retire bool) {
 	var processErr *acp.ProcessError
-	return errors.As(err, &processErr)
+	switch {
+	case errors.Is(err, acp.ErrCancelNotAcknowledged):
+		displayErr, retire = acp.ErrCancelNotAcknowledged, true
+	case errors.Is(err, acp.ErrConnectionClosed), errors.As(err, &processErr):
+		displayErr, retire = err, true
+	case errors.Is(err, context.DeadlineExceeded) ||
+		((err == nil || errors.Is(err, context.Canceled)) && errors.Is(context.Cause(promptCtx), errACPPromptTimeout)):
+		displayErr, retire = errACPPromptTimeout, true
+	case err == nil || errors.Is(err, context.Canceled):
+		displayErr = errors.New("外部 Agent 已取消本次请求")
+	default:
+		displayErr = err
+	}
+	if errors.Is(parentCtx.Err(), context.Canceled) {
+		displayErr = context.Canceled
+	}
+	return displayErr, retire
 }
 
 func emitChunkOn(emit func(string, any), chunk streamChunk) {

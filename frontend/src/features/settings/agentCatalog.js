@@ -39,9 +39,14 @@ export function canReinstallCatalogItem(item) {
   return !!item?.installable && !!item.installed && !item.installedReady;
 }
 
-// canReinstallAgent reports whether a managed agent can be repaired from the
-// catalog. Without a platform entry there is no archive to reinstall.
-export function canReinstallAgent(agent, catalogAgents) {
-  if (agent.source !== 'registry' || agent.status !== 'missing') return false;
-  return canReinstallCatalogItem(catalogAgentFor(agent, catalogAgents));
+export function catalogRepair(agent, catalog) {
+  if (agent.source !== 'registry' || agent.status !== 'missing') return {};
+
+  const item = catalogAgentFor(agent, catalog.agents);
+  if (canReinstallCatalogItem(item)) return { item };
+  if (item?.installedReady) return {};
+  if (item?.unavailableReason) return { hint: item.unavailableReason };
+  if (!catalog.fetchedAt) return { hint: '目录尚未加载，请刷新目录后重试。' };
+  if (!item) return { hint: '当前目录中没有此 Agent，可刷新目录或移除此配置。' };
+  return {};
 }

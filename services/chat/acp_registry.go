@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -301,10 +302,11 @@ func (c *ChatService) runRegistryInstall(ctx context.Context, plan acpRegistryIn
 	return result, nil
 }
 
-func (c *ChatService) applyRegistryInstall(registryID string, installed registry.InstallResult, mode acpRegistryInstallMode) error {
+func (c *ChatService) applyRegistryInstall(installed registry.InstallResult, existing *config.ACPAgentConfig) error {
 	return c.config.UpdateACPSettings(func(settings *config.ACPSettings) error {
-		index := slices.IndexFunc(settings.Agents, func(existing config.ACPAgentConfig) bool {
-			return existing.AgentSource() == config.ACPAgentSourceRegistry && existing.RegistryID == registryID
+		index := slices.IndexFunc(settings.Agents, func(agent config.ACPAgentConfig) bool {
+			return agent.AgentSource() == config.ACPAgentSourceRegistry && agent.RegistryID == installed.AgentID &&
+				(existing == nil || agent.ID == existing.ID)
 		})
 		if index >= 0 {
 			settings.Agents[index].Name = installed.Name
@@ -313,21 +315,16 @@ func (c *ChatService) applyRegistryInstall(registryID string, installed registry
 			settings.Agents[index].Args = nil
 			return nil
 		}
-		if mode == acpRegistryInstallReplace {
+		if existing != nil {
 			return errors.New("此 Agent 配置已不存在")
 		}
 		settings.Agents = append(settings.Agents, config.ACPAgentConfig{
 			ID: rand.Text(), Name: installed.Name,
-			Source: config.ACPAgentSourceRegistry, RegistryID: registryID,
+			Source: config.ACPAgentSourceRegistry, RegistryID: installed.AgentID,
 			Version: installed.Version,
 		})
 		return nil
 	})
-}
-
-func (c *ChatService) failAppliedInstall(plan acpRegistryInstallPlan, installed registry.InstallResult, err error) {
-	_ = plan.store.RemoveVersion(installed.AgentID, installed.Version)
-	c.emitACPInstallFailure(plan.agent.ID, err)
 }
 
 // listRegistryCatalog loads the registry catalog, using the local cache first.
@@ -371,43 +368,48 @@ func (c *ChatService) loadInstallPlan(ctx context.Context, registryID string, re
 	return plan, nil
 }
 
-type acpRegistryInstallOutcome struct {
-	plan      acpRegistryInstallPlan
-	installed registry.InstallResult
-	skipped   bool
-}
-
-type acpRegistryInstallMode int
-
-const (
-	acpRegistryInstallCreate acpRegistryInstallMode = iota
-	acpRegistryInstallReplace
-)
-
-func (c *ChatService) executeRegistryInstall(ctx context.Context, registryID string, refresh bool, keepVersion string) (acpRegistryInstallOutcome, error) {
-	plan, err := c.loadInstallPlan(ctx, registryID, refresh)
+func (c *ChatService) installFromRegistry(registryID string, existing *config.ACPAgentConfig) (ACPSettingsView, error) {
+	ctx, done, err := c.beginACPOperation(registryID)
 	if err != nil {
-		return acpRegistryInstallOutcome{}, err
+		return ACPSettingsView{}, err
 	}
-	if keepVersion != "" && plan.agent.Version == keepVersion {
-		if _, resolveErr := plan.store.Resolve(plan.agent.ID, plan.agent.Version); resolveErr == nil {
-			return acpRegistryInstallOutcome{plan: plan, skipped: true}, nil
+	defer done()
+
+	plan, err := c.loadInstallPlan(ctx, registryID, existing != nil)
+	if err != nil {
+		return ACPSettingsView{}, err
+	}
+	message := "安装完成"
+	if existing != nil {
+		current, ok := c.config.ReadACPSettings().Agent(existing.ID)
+		if !ok || current.AgentSource() != config.ACPAgentSourceRegistry || current.RegistryID != registryID {
+			err := errors.New("此 Agent 配置已不存在")
+			c.emitACPInstallFailure(registryID, err)
+			return ACPSettingsView{}, err
 		}
+		if current.Version == plan.agent.Version {
+			if _, err := plan.store.Resolve(plan.agent.ID, plan.agent.Version); err == nil {
+				return c.GetACPSettings(), nil
+			}
+		}
+		message = "更新完成"
 	}
+	hadPayload := plan.store.FilesPresent(plan.agent.ID, plan.agent.Version)
 	installed, err := c.runRegistryInstall(ctx, plan)
 	if err != nil {
-		return acpRegistryInstallOutcome{}, err
+		return ACPSettingsView{}, err
 	}
-	return acpRegistryInstallOutcome{plan: plan, installed: installed}, nil
-}
-
-func (c *ChatService) finishRegistryInstall(registryID string, outcome acpRegistryInstallOutcome, doneMessage string, mode acpRegistryInstallMode) (ACPSettingsView, error) {
-	if err := c.applyRegistryInstall(registryID, outcome.installed, mode); err != nil {
-		c.failAppliedInstall(outcome.plan, outcome.installed, err)
+	if err := c.applyRegistryInstall(installed, existing); err != nil {
+		if !hadPayload {
+			if cleanupErr := plan.store.RemoveVersion(installed.AgentID, installed.Version); cleanupErr != nil {
+				err = fmt.Errorf("%w；清理新版本失败：%v", err, cleanupErr)
+			}
+		}
+		c.emitACPInstallFailure(registryID, err)
 		return ACPSettingsView{}, err
 	}
 	c.emit("acp_install_progress", ACPInstallProgress{
-		RegistryID: registryID, Phase: "done", Percent: 100, Message: doneMessage,
+		RegistryID: registryID, Phase: "done", Percent: 100, Message: message,
 	})
 	return c.GetACPSettings(), nil
 }
@@ -415,20 +417,7 @@ func (c *ChatService) finishRegistryInstall(registryID string, outcome acpRegist
 // installRegistryAgent downloads, verifies and activates one registry entry, then
 // publishes the new agent configuration. Downloads never hold the chat lock.
 func (c *ChatService) installRegistryAgent(registryID string) (ACPSettingsView, error) {
-	registryID = strings.TrimSpace(registryID)
-	ctx, done, err := c.beginACPOperation(registryID)
-	if err != nil {
-		return ACPSettingsView{}, err
-	}
-	defer done()
-	outcome, err := c.executeRegistryInstall(ctx, registryID, false, "")
-	if err != nil {
-		return ACPSettingsView{}, err
-	}
-	if outcome.skipped {
-		return c.GetACPSettings(), nil
-	}
-	return c.finishRegistryInstall(registryID, outcome, "安装完成", acpRegistryInstallCreate)
+	return c.installFromRegistry(strings.TrimSpace(registryID), nil)
 }
 
 // updateRegistryAgent prepares a newer managed version and then switches the saved
@@ -445,19 +434,7 @@ func (c *ChatService) updateRegistryAgent(id string) (ACPSettingsView, error) {
 	if existing.AgentSource() != config.ACPAgentSourceRegistry {
 		return ACPSettingsView{}, errors.New("只有目录安装的 Agent 可以更新")
 	}
-	ctx, done, err := c.beginACPOperation(existing.RegistryID)
-	if err != nil {
-		return ACPSettingsView{}, err
-	}
-	defer done()
-	outcome, err := c.executeRegistryInstall(ctx, existing.RegistryID, true, existing.Version)
-	if err != nil {
-		return ACPSettingsView{}, err
-	}
-	if outcome.skipped {
-		return c.GetACPSettings(), nil
-	}
-	return c.finishRegistryInstall(existing.RegistryID, outcome, "更新完成", acpRegistryInstallReplace)
+	return c.installFromRegistry(existing.RegistryID, &existing)
 }
 
 // removeRegistryAgent deletes the registration. Managed files are cleaned only for

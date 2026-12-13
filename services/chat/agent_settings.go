@@ -17,14 +17,18 @@ import (
 	"hreader/services/config"
 )
 
-// ACPAgentInput is the custom-agent form payload. Registry installations and
-// locally discovered entries are created through their dedicated methods.
+// ACPAgentInput holds the command fields shared by testing and saving.
 type ACPAgentInput struct {
 	ID         string   `json:"id"`
 	Name       string   `json:"name"`
-	RegistryID string   `json:"registryId,omitempty"`
 	Executable string   `json:"executable"`
 	Args       []string `json:"args"`
+}
+
+// ACPSaveAgentInput optionally associates a new custom command with a catalog entry.
+type ACPSaveAgentInput struct {
+	ACPAgentInput
+	RegistryID string `json:"registryId,omitempty"`
 }
 
 // ACPAgentView is one added agent in the settings list.
@@ -191,7 +195,7 @@ func (c *ChatService) acpAgentView(agent config.ACPAgentConfig, catalog registry
 			view.Executable = ""
 			view.Args = []string{}
 			if errors.Is(err, registry.ErrNotInstalled) {
-				view.LaunchError = "安装文件缺失，请重新安装或移除"
+				view.LaunchError = "安装文件缺失"
 			} else {
 				view.LaunchError = err.Error()
 			}
@@ -223,14 +227,9 @@ func executableAvailable(executable string) bool {
 }
 
 func validateACPAgentInput(input ACPAgentInput) (config.ACPAgentConfig, error) {
-	registryID := strings.TrimSpace(input.RegistryID)
-	if !registry.SupportsLocal(registryID) {
-		registryID = ""
-	}
 	agent := config.ACPAgentConfig{
 		ID: strings.TrimSpace(input.ID), Name: strings.TrimSpace(input.Name),
 		Source:     config.ACPAgentSourceCustom,
-		RegistryID: registryID,
 		Executable: strings.TrimSpace(input.Executable), Args: []string{},
 	}
 	if agent.Name == "" || agent.Executable == "" {
@@ -251,13 +250,29 @@ func validateACPAgentInput(input ACPAgentInput) (config.ACPAgentConfig, error) {
 	return agent, nil
 }
 
-func (c *ChatService) SaveACPAgent(input ACPAgentInput) (ACPSettingsView, error) {
+func (c *ChatService) SaveACPAgent(input ACPSaveAgentInput) (ACPSettingsView, error) {
 	if c.config == nil {
 		return ACPSettingsView{}, errors.New("配置尚未加载")
 	}
-	agent, err := validateACPAgentInput(input)
+	agent, err := validateACPAgentInput(input.ACPAgentInput)
 	if err != nil {
 		return ACPSettingsView{}, err
+	}
+	if registryID := strings.TrimSpace(input.RegistryID); agent.ID == "" && registryID != "" {
+		store, err := c.acpRegistryStore()
+		if err != nil {
+			return ACPSettingsView{}, err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+		defer cancel()
+		catalog, err := store.LoadCatalog(ctx)
+		if err != nil {
+			return ACPSettingsView{}, fmt.Errorf("无法验证 Agent 的目录条目：%w", err)
+		}
+		if _, ok := catalog.Index.AgentByID(registryID); !ok {
+			return ACPSettingsView{}, errors.New("目录中没有此 Agent，请刷新目录后重试")
+		}
+		agent.RegistryID = registryID
 	}
 	err = c.config.UpdateACPSettings(func(settings *config.ACPSettings) error {
 		index := slices.IndexFunc(settings.Agents, func(old config.ACPAgentConfig) bool {
@@ -273,12 +288,8 @@ func (c *ChatService) SaveACPAgent(input ACPAgentInput) (ACPSettingsView, error)
 			agent.ID = rand.Text()
 			settings.Agents = append(settings.Agents, agent)
 		} else {
-			// Keep the locally connected source so the UI still shows where the
-			// command came from. Custom entries stay custom.
-			if settings.Agents[index].AgentSource() == config.ACPAgentSourceLocal {
-				agent.Source = config.ACPAgentSourceLocal
-				agent.RegistryID = settings.Agents[index].RegistryID
-			}
+			agent.Source = settings.Agents[index].AgentSource()
+			agent.RegistryID = settings.Agents[index].RegistryID
 			settings.Agents[index] = agent
 		}
 		return nil

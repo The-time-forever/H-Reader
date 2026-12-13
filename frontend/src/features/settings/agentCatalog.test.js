@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  canInstallCatalogItem, canReinstallAgent, canReinstallCatalogItem,
+  canInstallCatalogItem, canReinstallCatalogItem, catalogRepair,
   catalogUpdateVersion, filterCatalogAgents, installedAgentFor, localAgentFor,
 } from './agentCatalog.js';
 
@@ -50,13 +50,17 @@ test('install actions repair a managed entry whose files are missing', () => {
   assert.equal(canReinstallCatalogItem({ installable: false, installed: true, installedReady: false }), false);
 });
 
-test('agent-list reinstall requires a platform catalog entry', () => {
+test('agent-list repair uses the loaded catalog and its availability reason', () => {
+  const runtimeHint = '安装此 Agent 需要 Node.js，请先安装 Node.js。';
   const catalogAgents = [
     { id: 'opencode', installable: true, installed: true, installedReady: false },
-    { id: 'elsewhere', installable: false, installed: true, installedReady: false },
+    { id: 'elsewhere', installable: false, installed: true, installedReady: false, unavailableReason: runtimeHint },
   ];
-  assert.equal(canReinstallAgent({ source: 'registry', status: 'missing', registryId: 'opencode' }, catalogAgents), true);
-  assert.equal(canReinstallAgent({ source: 'registry', status: 'missing', registryId: 'elsewhere' }, catalogAgents), false);
-  assert.equal(canReinstallAgent({ source: 'custom', status: 'missing', registryId: 'opencode' }, catalogAgents), false);
-  assert.equal(canReinstallAgent({ source: 'registry', status: 'missing', registryId: 'opencode' }, []), false);
+  const loaded = { agents: catalogAgents, fetchedAt: '2026-01-01T00:00:00Z' };
+  const agent = { source: 'registry', status: 'missing', registryId: 'opencode' };
+  assert.deepEqual(catalogRepair(agent, loaded), { item: catalogAgents[0] });
+  assert.deepEqual(catalogRepair({ ...agent, registryId: 'elsewhere' }, loaded), { hint: runtimeHint });
+  assert.deepEqual(catalogRepair({ ...agent, source: 'custom' }, loaded), {});
+  assert.match(catalogRepair(agent, { ...loaded, agents: [] }).hint, /目录中没有此 Agent/);
+  assert.match(catalogRepair(agent, { agents: [] }).hint, /目录尚未加载/);
 });

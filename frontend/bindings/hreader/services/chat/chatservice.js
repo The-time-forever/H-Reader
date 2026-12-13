@@ -372,7 +372,7 @@ export function RollbackSessionMessages(scopeType, bookPath, sessionID, n) {
 }
 
 /**
- * @param {$models.ACPAgentInput} input
+ * @param {$models.ACPSaveAgentInput} input
  * @returns {$CancellablePromise<$models.ACPSettingsView>}
  */
 export function SaveACPAgent(input) {
