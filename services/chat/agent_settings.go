@@ -493,8 +493,6 @@ func (c *ChatService) SetSessionAgent(scopeType, bookPath, sessionID string, cho
 	return c.summaryFromStoredSession(stored), nil
 }
 
-// Registry and install settings endpoints.
-
 // Registry and install settings endpoints. The registry mechanics live in
 // acp_registry.go so this file stays focused on the settings-facing API.
 
