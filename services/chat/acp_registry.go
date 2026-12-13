@@ -83,6 +83,7 @@ func (c *ChatService) acpCatalogView(catalog registry.Catalog) ACPCatalogView {
 		settings = c.config.ReadACPSettings()
 	}
 	store, storeErr := c.acpRegistryStore()
+	source := catalogInstallSource{store: store, err: storeErr}
 	node, nodeOK := registry.FindNodeRuntime()
 	platform := registry.PlatformKey()
 	view := ACPCatalogView{
@@ -105,7 +106,7 @@ func (c *ChatService) acpCatalogView(catalog registry.Catalog) ACPCatalogView {
 			entry.Distribution = ""
 			entry.DistributionLabel = "当前平台不可用"
 			entry.UnavailableReason = "此 Agent 没有适用于当前平台的安装包。"
-			applyCatalogInstalledState(&entry, settings, store, storeErr, agent)
+			applyCatalogInstalledState(&entry, settings, source, agent)
 			if registry.SupportsLocal(agent.ID) {
 				entry.Local = acpLocalView(registry.DetectLocal(agent.ID))
 			}
@@ -119,7 +120,7 @@ func (c *ChatService) acpCatalogView(catalog registry.Catalog) ACPCatalogView {
 		entry.ChecksumAvailable = target.ChecksumAvailable()
 		entry.Installable, entry.DistributionLabel, entry.UnavailableReason =
 			catalogInstallState(target, view.NodeAvailable, view.NpmAvailable)
-		applyCatalogInstalledState(&entry, settings, store, storeErr, agent)
+		applyCatalogInstalledState(&entry, settings, source, agent)
 		if registry.SupportsLocal(agent.ID) {
 			entry.Local = acpLocalView(registry.DetectLocal(agent.ID))
 		}
@@ -134,7 +135,12 @@ func (c *ChatService) acpCatalogView(catalog registry.Catalog) ACPCatalogView {
 	return view
 }
 
-func applyCatalogInstalledState(entry *ACPCatalogAgentView, settings config.ACPSettings, store *registry.Store, storeErr error, agent registry.Agent) {
+type catalogInstallSource struct {
+	store *registry.Store
+	err   error
+}
+
+func applyCatalogInstalledState(entry *ACPCatalogAgentView, settings config.ACPSettings, source catalogInstallSource, agent registry.Agent) {
 	installed, ok := settings.AgentByRegistry(agent.ID)
 	if !ok {
 		return
@@ -142,8 +148,8 @@ func applyCatalogInstalledState(entry *ACPCatalogAgentView, settings config.ACPS
 	entry.Installed = true
 	entry.InstalledVersion = installed.Version
 	entry.UpdateAvailable = installed.Version != "" && installed.Version != agent.Version
-	if storeErr == nil && store != nil && installed.RegistryID != "" && installed.Version != "" {
-		entry.InstalledReady = store.FilesPresent(installed.RegistryID, installed.Version)
+	if source.err == nil && source.store != nil && installed.RegistryID != "" && installed.Version != "" {
+		entry.InstalledReady = source.store.FilesPresent(installed.RegistryID, installed.Version)
 	}
 }
 
