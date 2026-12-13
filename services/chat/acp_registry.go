@@ -316,30 +316,29 @@ func (c *ChatService) failAppliedInstall(plan acpRegistryInstallPlan, installed 
 	})
 }
 
-// ListACPRegistry loads the registry catalog, using the local cache first.
+// listRegistryCatalog loads the registry catalog, using the local cache first.
 func (c *ChatService) listRegistryCatalog() (ACPCatalogView, error) {
-	store, err := c.acpRegistryStore()
-	if err != nil {
-		return ACPCatalogView{}, err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
-	defer cancel()
-	catalog, err := store.LoadCatalog(ctx)
-	if err != nil {
-		return ACPCatalogView{}, err
-	}
-	return c.acpCatalogView(catalog), nil
+	return c.loadRegistryCatalog(false)
 }
 
-// RefreshACPRegistry forces a network refresh of the stable index.
+// refreshRegistryCatalog forces a network refresh of the stable index.
 func (c *ChatService) refreshRegistryCatalog() (ACPCatalogView, error) {
+	return c.loadRegistryCatalog(true)
+}
+
+func (c *ChatService) loadRegistryCatalog(refresh bool) (ACPCatalogView, error) {
 	store, err := c.acpRegistryStore()
 	if err != nil {
 		return ACPCatalogView{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
-	catalog, err := store.RefreshCatalog(ctx)
+	var catalog registry.Catalog
+	if refresh {
+		catalog, err = store.RefreshCatalog(ctx)
+	} else {
+		catalog, err = store.LoadCatalog(ctx)
+	}
 	if err != nil {
 		return ACPCatalogView{}, err
 	}
