@@ -664,20 +664,25 @@ func (c *ChatService) streamACPSessionQuestion(ctx context.Context, emit func(st
 	connection.Client.SetUpdateHandler(func(string, acp.SessionUpdate) {})
 	connection.Client.SetPermissionHandler(nil)
 	if err != nil {
-		markUnready, retire := acpPromptFailureState(ctx, err)
-		if markUnready {
-			c.setACPSessionStatus(connection.ProfileID, false, err)
-		}
-		if retire || connection.Client.Closed() {
-			c.retireACPConnection(connection)
-		}
+		c.handleACPPromptFailure(connection, ctx, err)
 		return nil, err
 	}
 	if result.StopReason == "cancelled" {
+		c.handleACPPromptFailure(connection, ctx, context.Canceled)
 		return nil, context.Canceled
 	}
 	c.setACPSessionStatus(connection.ProfileID, true, nil)
 	return nil, nil
+}
+
+func (c *ChatService) handleACPPromptFailure(connection *acpChatConnection, parentCtx context.Context, err error) {
+	markUnready, retire := acpPromptFailureState(parentCtx, err)
+	if markUnready {
+		c.setACPSessionStatus(connection.ProfileID, false, err)
+	}
+	if retire || connection.Client.Closed() {
+		c.retireACPConnection(connection)
+	}
 }
 
 // acpPromptFailureState decides how a failed prompt affects the connection.
