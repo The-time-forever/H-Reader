@@ -5,6 +5,7 @@ package acp
 import (
 	"os/exec"
 	"sync"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -17,7 +18,13 @@ type windowsProcessGuard struct {
 
 func newProcessGuard() processGuard { return &windowsProcessGuard{} }
 
-func (*windowsProcessGuard) configure(*exec.Cmd) {}
+func (*windowsProcessGuard) configure(cmd *exec.Cmd) {
+	// Give the agent a hidden console that its child tools can inherit.
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: windows.CREATE_NEW_CONSOLE,
+	}
+}
 
 func (g *windowsProcessGuard) attach(cmd *exec.Cmd) error {
 	job, err := windows.CreateJobObject(nil, nil)
