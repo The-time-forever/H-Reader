@@ -39,6 +39,7 @@ type ACPLocalView struct {
 	Found      bool                   `json:"found"`
 	Ready      bool                   `json:"ready"`
 	Message    string                 `json:"message,omitempty"`
+	NextStep   string                 `json:"nextStep,omitempty"`
 	ACP        *ACPLocalCandidateView `json:"acp,omitempty"`
 	CLI        *ACPLocalCandidateView `json:"cli,omitempty"`
 }
@@ -175,7 +176,7 @@ func catalogInstallState(target registry.Target, nodeAvailable, npmAvailable boo
 func acpLocalView(discovery registry.LocalDiscovery) ACPLocalView {
 	view := ACPLocalView{
 		RegistryID: discovery.RegistryID, Found: discovery.Found,
-		Ready: discovery.Ready, Message: discovery.Message,
+		Ready: discovery.Ready, Message: discovery.Message, NextStep: discovery.NextStep,
 	}
 	if len(discovery.ACP) > 0 {
 		candidate := discovery.ACP[0]

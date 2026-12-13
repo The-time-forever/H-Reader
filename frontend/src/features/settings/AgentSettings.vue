@@ -106,14 +106,16 @@
             <template v-else>
               <p v-if="item.local?.ready" class="agent-status">已找到本机 ACP 入口（{{ localSource(item.local.acp) }}）。</p>
               <p v-else-if="item.local?.cli" class="agent-status">{{ item.local.message }}</p>
+              <p v-if="item.local?.cli && item.local.nextStep" class="settings-hint">{{ item.local.nextStep }}</p>
               <p v-else-if="item.local?.message" class="settings-hint">{{ item.local.message }}</p>
             </template>
             <p v-if="item.distribution === 'binary' && !item.checksumAvailable" class="settings-hint">
               目录未提供 SHA-256。安装时会尝试读取 GitHub Release digest；仍无法获取时跳过完整性校验。
             </p>
-            <p v-if="item.distribution === 'npm' && !catalog.nodeAvailable" class="settings-hint">
-              需要 Node.js：<a href="https://nodejs.org" target="_blank" rel="noreferrer">安装 Node.js</a>
-            </p>
+            <div v-if="item.distribution === 'npm' && !catalog.nodeAvailable" class="settings-hint">
+              <span>需要 Node.js：</span>
+              <button class="settings-button secondary" type="button" :disabled="saving" @click="openNodeDownload">打开 Node.js 下载页</button>
+            </div>
             <p v-if="!item.installed && !item.installable && item.unavailableReason" class="settings-hint">{{ item.unavailableReason }}</p>
             <div v-if="progressFor(item.id)" class="install-progress">
               <div class="install-progress-track">
@@ -135,7 +137,7 @@
             <button v-if="item.installed && item.installedReady && item.updateAvailable && installedAgentFor(item, agents)" class="settings-button primary" type="button" :disabled="saving" @click="updateCatalogAgent(item)">
               更新到 v{{ item.version }}
             </button>
-            <button class="settings-button secondary" type="button" :disabled="saving" @click="openEditorWithName(item.name)">手动添加</button>
+            <button class="settings-button secondary" type="button" :disabled="saving" @click="openEditorWithName(item)">手动添加</button>
             <button v-if="isInstalling(item.id)" class="settings-button secondary" type="button" @click="cancelInstall(item)">取消</button>
             <span v-if="item.installed && item.installedReady && !item.updateAvailable" class="installed-tag">已添加</span>
             <span v-else-if="localAgentFor(item, agents)" class="installed-tag">本机已连接</span>
@@ -196,7 +198,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { Dialogs, Events } from '@wailsio/runtime';
+import { Browser, Dialogs, Events } from '@wailsio/runtime';
 import { ChatService } from '../../../bindings/hreader/services/chat';
 import { confirmDanger, confirmDelete } from '../../composables/useToast';
 import {
@@ -463,13 +465,21 @@ async function saveDefaultAgent() {
 }
 
 function openNewEditor() {
-  openEditorWithName('');
+  openEditorWithName({ name: '', id: '' });
 }
 
-function openEditorWithName(name) {
-  editor.value = { id: '', name, executable: '', args: [], registryId: '' };
+function openEditorWithName(item) {
+  editor.value = { id: '', name: item.name, executable: '', args: [], registryId: item.id || '' };
   resetEditorTest();
   localDetectionMessage.value = '';
+}
+
+async function openNodeDownload() {
+  try {
+    await Browser.OpenURL('https://nodejs.org/en/download');
+  } catch (error) {
+    operationError.value = error?.message || String(error);
+  }
 }
 
 async function redetectLocalAgent() {

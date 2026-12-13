@@ -30,10 +30,11 @@ type LocalDiscovery struct {
 	// Found reports whether any ACP or CLI candidate exists on this machine.
 	Found bool `json:"found"`
 	// Ready reports whether an ACP-capable candidate exists.
-	Ready   bool             `json:"ready"`
-	Message string           `json:"message"`
-	ACP     []LocalCandidate `json:"acp"`
-	CLI     []LocalCandidate `json:"cli"`
+	Ready    bool             `json:"ready"`
+	Message  string           `json:"message"`
+	NextStep string           `json:"nextStep,omitempty"`
+	ACP      []LocalCandidate `json:"acp"`
+	CLI      []LocalCandidate `json:"cli"`
 }
 
 type localCollector struct {
@@ -189,6 +190,7 @@ func detectCodex() LocalDiscovery {
 		discovery.Message = "已找到可启动的 Codex ACP 入口，可连接本机安装。"
 	case len(discovery.CLI) > 0:
 		discovery.Message = "已发现 Codex CLI，但还需要 ACP 适配器 codex-acp。"
+		discovery.NextStep = "安装 ACP 适配器 codex-acp"
 	default:
 		discovery.Message = "未找到 Codex CLI 或 codex-acp。可安装目录中的 Codex，或手动填写启动命令。"
 	}
@@ -247,6 +249,7 @@ func detectOpenCode() LocalDiscovery {
 		discovery.Message = "已找到本机 OpenCode，可通过 opencode acp 连接。"
 	case discovery.Found:
 		discovery.Message = "已发现 OpenCode 命令行入口，但未找到可直接启动的原生程序。"
+		discovery.NextStep = "安装原生 OpenCode"
 	default:
 		discovery.Message = "未找到本机 OpenCode。可从目录安装 Windows 版本，或手动填写启动命令。"
 	}
