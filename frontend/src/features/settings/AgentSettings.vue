@@ -380,23 +380,28 @@ async function runRegistryOperation(registryID, preparingMessage, doneMessage, o
   return ok;
 }
 
-async function confirmUnverifiedInstall(item) {
-  if (item && !(item.distribution === 'binary' && !item.checksumAvailable)) return true;
+function needsUnverifiedConfirmation(item) {
+  if (!item) return true;
+  return item.distribution === 'binary' && !item.checksumAvailable;
+}
+
+async function confirmUnverifiedInstall(item, action) {
+  if (!needsUnverifiedConfirmation(item)) return true;
   const name = item?.name || '此 Agent';
   const message = item
-    ? `${name} 的目录条目没有 SHA-256。安装时会尝试读取 GitHub Release digest；如果仍无法获取，将跳过完整性校验。是否继续？`
-    : `${name} 的目录信息当前不可用，无法确认安装包的 SHA-256。是否继续下载并安装？`;
+    ? `${name} 的目录条目没有 SHA-256。${action}时会尝试读取 GitHub Release digest；如果仍无法获取，将跳过完整性校验。是否继续？`
+    : `${name} 的目录信息当前不可用，无法确认安装包的 SHA-256。是否继续${action}？`;
   return confirmDanger({
     title: '无法确认安装包完整性',
     message,
-    confirmText: '仍然安装',
+    confirmText: `仍然${action}`,
     cancelText: '取消',
   });
 }
 
 async function installCatalogItem(item) {
   if (props.saving) return;
-  if (!await confirmUnverifiedInstall(item)) return;
+  if (!await confirmUnverifiedInstall(item, '安装')) return;
   await installAgent(item.id);
 }
 
@@ -411,14 +416,14 @@ async function runUpdate(agentID, registryID) {
 async function updateCatalogAgent(item) {
   const agent = installedAgentFor(item, agents.value);
   if (!agent || props.saving) return;
-  if (!await confirmUnverifiedInstall(item)) return;
+  if (!await confirmUnverifiedInstall(item, '更新')) return;
   await runUpdate(agent.id, item.id);
 }
 
 async function updateAgent(agent) {
   if (props.saving) return;
   const item = catalogAgentFor(agent, catalog.value.agents);
-  if (!await confirmUnverifiedInstall(item)) return;
+  if (!await confirmUnverifiedInstall(item, '更新')) return;
   await runUpdate(agent.id, agent.registryId);
 }
 
@@ -427,7 +432,7 @@ async function reinstallAgent(agent) {
   const item = catalogAgentFor(agent, catalog.value.agents);
   if (item) {
     await installCatalogItem(item);
-  } else if (await confirmUnverifiedInstall(null)) {
+  } else if (await confirmUnverifiedInstall(null, '重新安装')) {
     await installAgent(agent.registryId);
   }
 }
