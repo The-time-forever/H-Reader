@@ -432,6 +432,29 @@ func TestACPSessionStatusAfterSuccessfulTurn(t *testing.T) {
 	service.ServiceShutdown()
 }
 
+func TestACPSessionStatusRemainsReadyAfterUserCancel(t *testing.T) {
+	peer, _ := buildACPTestBinaries(t)
+	service := newACPTestService(t)
+	profileID := saveACPTestAgent(t, service, peer, "cancel", filepath.Join(t.TempDir(), "cancel-status.jsonl"))
+	summary, err := service.CreateSessionWithAgent("library", "", "Cancel status", AgentChoice{Kind: "acp", ProfileID: profileID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := captureEvents(service, nil)
+	if err := service.StreamSessionQuestion("library", "", summary.SessionID, "cancel me", nil, "cancel-status"); err != nil {
+		t.Fatal(err)
+	}
+	waitForEvent(t, events, "chat_chunk:cancel-status")
+	if !service.CancelChatQuestion("cancel-status") {
+		t.Fatal("cancel was rejected")
+	}
+	settings := service.GetACPSettings()
+	if len(settings.Agents) != 1 || !settings.Agents[0].SessionReady {
+		t.Fatalf("user cancel cleared session readiness: %+v", settings.Agents)
+	}
+	service.ServiceShutdown()
+}
+
 func TestACPSaveLocalAgentPreservesSource(t *testing.T) {
 	service := newACPTestService(t)
 	if err := service.config.UpdateACPSettings(func(settings *config.ACPSettings) error {

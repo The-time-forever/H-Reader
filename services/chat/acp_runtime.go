@@ -658,7 +658,9 @@ func (c *ChatService) streamACPSessionQuestion(ctx context.Context, emit func(st
 	connection.Client.SetUpdateHandler(func(string, acp.SessionUpdate) {})
 	connection.Client.SetPermissionHandler(nil)
 	if err != nil {
-		c.setACPSessionStatus(connection.ProfileID, false, err)
+		if !errors.Is(err, context.Canceled) {
+			c.setACPSessionStatus(connection.ProfileID, false, err)
+		}
 		if shouldRetireACPConnection(err) || connection.Client.Closed() {
 			c.retireACPConnection(connection)
 		}
