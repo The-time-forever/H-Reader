@@ -365,9 +365,15 @@ func (c *ChatService) ensureACPConnectionLocked(ctx context.Context, scope *chat
 	// removed or updated. New sessions always resolve the current record.
 	if connection != nil && connection.ProfileID == stored.AgentProfileID &&
 		(stored.ACPSessionID == "" || connection.SessionID == stored.ACPSessionID) {
-		c.touchACPConnection(connection)
-		c.setACPSessionStatus(stored.AgentProfileID, true, nil)
-		return connection, nil
+		if connection.Client.Closed() {
+			c.closeACPConnectionLocked(key)
+			c.setACPSessionStatus(stored.AgentProfileID, false, errors.New("外部 Agent 进程已退出"))
+			connection = nil
+		} else {
+			c.touchACPConnection(connection)
+			c.setACPSessionStatus(stored.AgentProfileID, true, nil)
+			return connection, nil
+		}
 	}
 	profile, ok := c.config.ReadACPSettings().Agent(stored.AgentProfileID)
 	if !ok {
