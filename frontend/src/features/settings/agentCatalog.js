@@ -43,6 +43,5 @@ export function canReinstallCatalogItem(item) {
 // catalog. Entries with no platform target must not show the action.
 export function canReinstallAgent(agent, catalogAgents) {
   if (agent.source !== 'registry' || agent.status !== 'missing') return false;
-  const item = catalogAgentFor(agent, catalogAgents);
-  return !!item && !!item.installable && !!item.installed && !item.installedReady;
+  return canReinstallCatalogItem(catalogAgentFor(agent, catalogAgents));
 }
