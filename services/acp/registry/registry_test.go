@@ -346,14 +346,14 @@ func TestBinaryInstallUsesGitHubDigestWhenRegistryOmitsChecksum(t *testing.T) {
 }
 
 func TestDefaultRootFromHandlesBlankDirectories(t *testing.T) {
-	if _, err := defaultRootFrom(userDir{}, userDir{}); err == nil || strings.Contains(err.Error(), "<nil>") {
+	if _, err := defaultRootFrom(dirLookup{}, dirLookup{}); err == nil || strings.Contains(err.Error(), "<nil>") {
 		t.Fatalf("blank directories produced an invalid error: %v", err)
 	}
-	cacheRoot, err := defaultRootFrom(userDir{}, userDir{path: filepath.Join("cache", "dir")})
+	cacheRoot, err := defaultRootFrom(dirLookup{}, dirLookup{path: filepath.Join("cache", "dir")})
 	if err != nil || cacheRoot != filepath.Join("cache", "dir", "hreader", "acp") {
 		t.Fatalf("cache fallback failed: %q, %v", cacheRoot, err)
 	}
-	configRoot, err := defaultRootFrom(userDir{path: filepath.Join("config", "dir")}, userDir{})
+	configRoot, err := defaultRootFrom(dirLookup{path: filepath.Join("config", "dir")}, dirLookup{})
 	if err != nil || configRoot != filepath.Join("config", "dir", "hreader", "acp") {
 		t.Fatalf("config root failed: %q, %v", configRoot, err)
 	}

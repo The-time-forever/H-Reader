@@ -224,7 +224,7 @@ func NewStore(dir string, options ...Option) *Store {
 	return store
 }
 
-type userDir struct {
+type dirLookup struct {
 	path string
 	err  error
 }
@@ -233,10 +233,10 @@ type userDir struct {
 func DefaultRoot() (string, error) {
 	base, err := os.UserConfigDir()
 	cache, cacheErr := os.UserCacheDir()
-	return defaultRootFrom(userDir{path: base, err: err}, userDir{path: cache, err: cacheErr})
+	return defaultRootFrom(dirLookup{path: base, err: err}, dirLookup{path: cache, err: cacheErr})
 }
 
-func defaultRootFrom(configDir, cacheDir userDir) (string, error) {
+func defaultRootFrom(configDir, cacheDir dirLookup) (string, error) {
 	if configDir.err != nil || strings.TrimSpace(configDir.path) == "" {
 		err := configDir.err
 		if err == nil {
